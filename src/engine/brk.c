@@ -177,7 +177,7 @@ typedef struct {
 static brk_event_state_t event_state = {.chromatic_sample = -1, .clock_phase = 12u};
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
- * jump starts from the mark before it (every OV_CK, all the loops' marks in ly_ck) */
+ * jump starts from the mark before it (every OV_CK, all the loops' marks in layer_state.checkpoints) */
 #define OVB 64u
 #define OV_CK 4096u
 #define LY_NCK 192u                      /* (786,432 samples of loops: more than the flash holds) */
@@ -190,7 +190,7 @@ typedef struct {
 } ly_dec_t;
 typedef struct {
     const uint8_t *d;
-    uint32_t len, bars, ck0;             /* ck0: its first mark in ly_ck */
+    uint32_t len, bars, ck0;             /* ck0: its first mark in layer_state.checkpoints */
 } ly_src_t;
 typedef struct {
     float pos, amp, lp;                  /* its place (samples), its fade, its filter */
@@ -206,23 +206,30 @@ typedef struct {
     uint8_t held, rel, cut, chromatic, env_stage, root, note, sustain;
     ly_dec_t dec;
 } ly_shot_t;
-static ly_src_t ly_src[BRK_LY_LOOPS];
-static adpcm_state_t ly_ck[LY_NCK];
-static volatile uint32_t p_ly_gen, p_ly_stop, p_lcfg[BRK_LY_LOOPS], p_lwant[BRK_LY_LOOPS], p_lrestart[BRK_LY_LOOPS], p_scfg[BRK_LY_SHOTS];
-static volatile uint32_t p_ly_nv = 1u | 3u << 4;   /* loop voices | shot voices << 4: GLOBAL's LAYER (the fallback) */
-static volatile float p_ly_lg = 1.0f, p_ly_sg = 1.0f;
-static uint32_t ly_gen_seen, lwant_seen[BRK_LY_LOOPS], lrestart_seen[BRK_LY_LOOPS];
-static ly_loop_t ly_l[BRK_LY_LOOPS];
-static ly_dec_t ly_ld[BRK_LY_LV];        /* the loop voices' decoders */
-static int8_t ly_lv_loop[BRK_LY_LV] = {-1, -1};
-static struct { const uint8_t *d; uint32_t len, rate, bpm_x100; } sh_src[BRK_LY_SHOTS];
-static ly_shot_t ly_s[BRK_LY_SV];
-static volatile ly_sinst_t p_sinst[BRK_LY_SHOTS];
-static struct { int8_t shot; uint8_t q, note; } sh_pend[BRK_LY_SV];
-#define SQ_LEN 16u
-static volatile uint16_t sq[SQ_LEN];    /* shot[0..3] | down[4] | MIDI note[5..11] */
-static volatile uint32_t sq_w, sq_r;
-static float ly_cut = 1.0f, ly_lgain = 1.0f, ly_sgain = 1.0f, *ov_out, *sh_out, ly_ys;
+typedef struct {
+    ly_src_t source[BRK_LY_LOOPS];
+    adpcm_state_t checkpoints[LY_NCK];
+    volatile uint32_t generation, stop, loop_config[BRK_LY_LOOPS], loop_want[BRK_LY_LOOPS], loop_restart[BRK_LY_LOOPS], shot_config[BRK_LY_SHOTS];
+    volatile uint32_t voice_config;
+    volatile float loop_gain, shot_gain;
+    uint32_t generation_seen, loop_want_seen[BRK_LY_LOOPS], loop_restart_seen[BRK_LY_LOOPS];
+    ly_loop_t loops[BRK_LY_LOOPS];
+    ly_dec_t loop_decoders[BRK_LY_LV];
+    int8_t loop_voice_map[BRK_LY_LV];
+    struct { const uint8_t *d; uint32_t len, rate, bpm_x100; } shot_sources[BRK_LY_SHOTS];
+    ly_shot_t shots[BRK_LY_SV];
+    volatile ly_sinst_t instruments[BRK_LY_SHOTS];
+    struct { int8_t shot; uint8_t q, note; } pending_shots[BRK_LY_SV];
+    volatile uint16_t shot_queue[SQ_LEN];
+    volatile uint32_t shot_queue_write, shot_queue_read;
+    float cut, loop_level, shot_level, *overlay_output, *shot_output, overlay_sample;
+} brk_layer_state_t;
+static brk_layer_state_t layer_state = {
+    .voice_config = 1u | 3u << 4,
+    .loop_gain = 1.0f, .shot_gain = 1.0f,
+    .loop_voice_map = {-1, -1},
+    .cut = 1.0f, .loop_level = 1.0f, .shot_level = 1.0f
+};
 /* Break handoff and sample-guard publication. These fields share one ownership domain:
  * control publishes pending ranges/requests; the render snapshots guards and completes handoffs. */
 typedef struct {
@@ -1192,84 +1199,84 @@ BRK_COLD void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32
     uint32_t at, ck0 = 0u, k;
     if (i >= BRK_LY_LOOPS)
         return;
-    ly_src[i].d = 0;                     /* (the render lets go first) */
-    p_ly_gen++;
+    layer_state.source[i].d = 0;                     /* (the render lets go first) */
+    layer_state.generation++;
     for (k = 0; k < BRK_LY_LOOPS; k++)   /* its marks after the other loops' */
-        if (k != i && ly_src[k].d)
-            ck0 = ck0 > ly_src[k].ck0 + (ly_src[k].len + OV_CK - 1u) / OV_CK ? ck0
-                  : ly_src[k].ck0 + (ly_src[k].len + OV_CK - 1u) / OV_CK;
+        if (k != i && layer_state.source[k].d)
+            ck0 = ck0 > layer_state.source[k].ck0 + (layer_state.source[k].len + OV_CK - 1u) / OV_CK ? ck0
+                  : layer_state.source[k].ck0 + (layer_state.source[k].len + OV_CK - 1u) / OV_CK;
     if (!adpcm || len < OVB || !bars || ck0 + (len + OV_CK - 1u) / OV_CK > LY_NCK)
         return;
     for (at = 0; at < len; at += OVB) {
         if (!(at % OV_CK))
-            ly_ck[ck0 + at / OV_CK] = st;
+            layer_state.checkpoints[ck0 + at / OV_CK] = st;
         adpcm_decode(&st, adpcm + at / 2u, tmp, len - at < OVB ? len - at : OVB);
     }
-    ly_src[i].len = len;
-    ly_src[i].bars = bars;
-    ly_src[i].ck0 = ck0;
-    ly_src[i].d = adpcm;
-    p_ly_gen++;
+    layer_state.source[i].len = len;
+    layer_state.source[i].bars = bars;
+    layer_state.source[i].ck0 = ck0;
+    layer_state.source[i].d = adpcm;
+    layer_state.generation++;
 }
-BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) p_lcfg[i] = cfg; }
+BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) layer_state.loop_config[i] = cfg; }
 void brk_ly_want(uint32_t i, int on, uint32_t q)
 {
     if (i < BRK_LY_LOOPS)
-        p_lwant[i] = ((p_lwant[i] >> 8) + 1u) << 8 | (q & 3u) << 1 | (on != 0);
+        layer_state.loop_want[i] = ((layer_state.loop_want[i] >> 8) + 1u) << 8 | (q & 3u) << 1 | (on != 0);
 }
 void brk_ly_restart(uint32_t i)
 {
     if (i < BRK_LY_LOOPS)
-        p_lrestart[i]++;
+        layer_state.loop_restart[i]++;
 }
 BRK_COLD void brk_ly_shot(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100)
 {
     if (i >= BRK_LY_SHOTS)
         return;
-    sh_src[i].d = 0;
-    sh_src[i].len = len;
-    sh_src[i].rate = rate >= 4000u && rate <= 48000u ? rate : 22050u;
-    sh_src[i].bpm_x100 = bpm_x100;
+    layer_state.shot_sources[i].d = 0;
+    layer_state.shot_sources[i].len = len;
+    layer_state.shot_sources[i].rate = rate >= 4000u && rate <= 48000u ? rate : 22050u;
+    layer_state.shot_sources[i].bpm_x100 = bpm_x100;
     if (adpcm && len >= 2u)
-        sh_src[i].d = adpcm;
+        layer_state.shot_sources[i].d = adpcm;
 }
-BRK_COLD void brk_ly_shot_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) p_scfg[i] = cfg; }
+BRK_COLD void brk_ly_shot_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) layer_state.shot_config[i] = cfg; }
 BRK_COLD void brk_ly_shot_instrument(uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release)
 {
     if (i >= BRK_LY_SHOTS) return;
-    p_sinst[i].chromatic = chromatic ? 1u : 0u; p_sinst[i].root = root & 127u;
-    p_sinst[i].attack = attack & 127u; p_sinst[i].decay = decay & 127u;
-    p_sinst[i].sustain = sustain & 127u; p_sinst[i].release = release & 127u;
+    layer_state.instruments[i].chromatic = chromatic ? 1u : 0u; layer_state.instruments[i].root = root & 127u;
+    layer_state.instruments[i].attack = attack & 127u; layer_state.instruments[i].decay = decay & 127u;
+    layer_state.instruments[i].sustain = sustain & 127u; layer_state.instruments[i].release = release & 127u;
 }
 void brk_ly_note(uint32_t i, uint8_t note, int down)
 {
-    if (i >= BRK_LY_SHOTS || sq_w - sq_r >= SQ_LEN) return;
-    sq[sq_w % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
-    sq_w++;
+    if (i >= BRK_LY_SHOTS || layer_state.shot_queue_write - layer_state.shot_queue_read >= SQ_LEN) return;
+    layer_state.shot_queue[layer_state.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
+    layer_state.shot_queue_write++;
 }
 void brk_ly_hit(uint32_t i, int down)
 {
-    if (i >= BRK_LY_SHOTS || sq_w - sq_r >= SQ_LEN)
+    if (i >= BRK_LY_SHOTS || layer_state.shot_queue_write - layer_state.shot_queue_read >= SQ_LEN)
         return;
-    sq[sq_w % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(p_sinst[i].root & 127u) << 5));
-    sq_w++;
+    layer_state.shot_queue[layer_state.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(layer_state.instruments[i].root & 127u) << 5));
+    layer_state.shot_queue_write++;
 }
 BRK_COLD void brk_ly_voices(uint32_t loops, uint32_t shots)
 {
     loops = loops < 1u ? 1u : loops > BRK_LY_LV ? BRK_LY_LV : loops;
     shots = shots < 1u ? 1u : shots > BRK_LY_SV ? BRK_LY_SV : shots;
-    p_ly_nv = loops | shots << 4;
+    layer_state.voice_config = loops | shots << 4;
 }
-BRK_COLD void brk_ly_gain(float loops, float shots) { p_ly_lg = loops; p_ly_sg = shots; }
-BRK_COLD void brk_ly_stop(void) { p_ly_stop = 1u; }
+BRK_COLD void brk_ly_gain(float loops, float shots) { layer_state.loop_gain = loops; layer_state.shot_gain = shots; }
+BRK_COLD void brk_ly_stop(void) { layer_state.stop = 1u; }
 BRK_COLD void brk_ly_clear(void)
 {
     uint32_t i;
     for (i = 0; i < BRK_LY_LOOPS; i++)
-        ly_src[i].d = 0;
+        layer_state.source[i].d = 0;
     for (i = 0; i < BRK_LY_SHOTS; i++)
-        sh_src[i].d = 0;
-    p_ly_gen++;
+        layer_state.shot_sources[i].d = 0;
+    layer_state.generation++;
 }
 void brk_ly_status(brk_ly_status_t *s) { *s = ly_st; }
 
@@ -1281,13 +1288,13 @@ BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars)
     brk_ly_want(0u, 1, LYQ_NOW);
 }
 void brk_overlay_on(int on) { p_ov_on = on != 0; }
-void brk_overlay_out(float *o) { ov_out = o; }
-void brk_shots_out(float *o) { sh_out = o; }
+void brk_overlay_out(float *o) { layer_state.overlay_output = o; }
+void brk_shots_out(float *o) { layer_state.shot_output = o; }
 
 /* a loop's window: its first bar and its bars (cfg), inside the loop */
 static uint32_t ly_win(uint32_t i, uint32_t *wl)
 {
-    uint32_t c = p_lcfg[i], bars = ly_src[i].bars, ws = c >> 14 & 15u, w = (c >> 18 & 15u) + 1u;
+    uint32_t c = layer_state.loop_config[i], bars = layer_state.source[i].bars, ws = c >> 14 & 15u, w = (c >> 18 & 15u) + 1u;
     if (ws >= bars)
         ws = 0u;
     if (w > bars - ws)
@@ -1299,51 +1306,51 @@ static uint32_t ly_win(uint32_t i, uint32_t *wl)
 static void ly_bar(uint32_t i, uint32_t bar_n)
 {
     uint32_t wl, ws = ly_win(i, &wl);
-    if (ly_src[i].d)
-        ly_l[i].pos = (float)(ws + bar_n % wl) * (float)ly_src[i].len / (float)ly_src[i].bars;
+    if (layer_state.source[i].d)
+        layer_state.loops[i].pos = (float)(ws + bar_n % wl) * (float)layer_state.source[i].len / (float)layer_state.source[i].bars;
 }
 static ly_shot_t *ly_start_shot(uint32_t s, uint32_t note)
 {
-    uint32_t c = p_scfg[s], nv = p_ly_nv >> 4, v, best = 0u, ch = c >> 20 & 7u;
+    uint32_t c = layer_state.shot_config[s], nv = layer_state.voice_config >> 4, v, best = 0u, ch = c >> 20 & 7u;
     ly_shot_t *o;
     float sec;
-    if (!sh_src[s].d)
+    if (!layer_state.shot_sources[s].d)
         return 0;
     best = nv < BRK_LY_SV ? nv : BRK_LY_SV;
     for (v = 0; v < nv && v < BRK_LY_SV; v++) {   /* a transition fill owns its voice until its last sample */
-        ly_shot_t *x = &ly_s[v];
+        ly_shot_t *x = &layer_state.shots[v];
         if (handoff_state.cut_active_shot >= 0 && x->shot == handoff_state.cut_active_shot)
             continue;
-        if (x->shot >= 0 && ((x->shot == (int8_t)s && (!p_sinst[s].chromatic || x->note == (uint8_t)note)) ||
-            (ch && (p_scfg[x->shot] >> 20 & 7u) == ch)))
+        if (x->shot >= 0 && ((x->shot == (int8_t)s && (!layer_state.instruments[s].chromatic || x->note == (uint8_t)note)) ||
+            (ch && (layer_state.shot_config[x->shot] >> 20 & 7u) == ch)))
             x->rel = 1u;
     }
     for (v = 0; v < nv && v < BRK_LY_SV; v++) {   /* a free voice, else the oldest non-transition voice */
-        if (handoff_state.cut_active_shot >= 0 && ly_s[v].shot == handoff_state.cut_active_shot)
+        if (handoff_state.cut_active_shot >= 0 && layer_state.shots[v].shot == handoff_state.cut_active_shot)
             continue;
-        if (ly_s[v].shot < 0) {
+        if (layer_state.shots[v].shot < 0) {
             best = v;
             break;
         }
-        if (best >= BRK_LY_SV || (int32_t)(ly_s[v].age - ly_s[best].age) < 0)
+        if (best >= BRK_LY_SV || (int32_t)(layer_state.shots[v].age - layer_state.shots[best].age) < 0)
             best = v;
     }
     if (best >= BRK_LY_SV)
         return 0;                         /* the fill is the only allowed shot voice */
-    o = &ly_s[best];
+    o = &layer_state.shots[best];
     ly_st.starts++;
     o->shot = (int8_t)s;
     o->pos = 0.0f;
     o->amp = 0.0f;
-    o->chromatic = p_sinst[s].chromatic ? 1u : 0u;
-    o->root = p_sinst[s].root & 127u;
+    o->chromatic = layer_state.instruments[s].chromatic ? 1u : 0u;
+    o->root = layer_state.instruments[s].root & 127u;
     o->note = (uint8_t)(note & 127u);
-    o->sustain = p_sinst[s].sustain & 127u;
+    o->sustain = layer_state.instruments[s].sustain & 127u;
     o->env_stage = o->chromatic ? 1u : 0u;
     o->env = o->chromatic ? 0.0f : 1.0f;
-    o->env_a = 1.0f / (float)((uint32_t)(1u + p_sinst[s].attack * p_sinst[s].attack * 2000u / 16129u) * BRK_SR / 1000u);
-    o->env_d = (1.0f - (float)o->sustain / 127.0f) / (float)((uint32_t)(1u + p_sinst[s].decay * p_sinst[s].decay * 2000u / 16129u) * BRK_SR / 1000u);
-    o->env_r = 1.0f / (float)((uint32_t)(5u + p_sinst[s].release * p_sinst[s].release * 3000u / 16129u) * BRK_SR / 1000u);
+    o->env_a = 1.0f / (float)((uint32_t)(1u + layer_state.instruments[s].attack * layer_state.instruments[s].attack * 2000u / 16129u) * BRK_SR / 1000u);
+    o->env_d = (1.0f - (float)o->sustain / 127.0f) / (float)((uint32_t)(1u + layer_state.instruments[s].decay * layer_state.instruments[s].decay * 2000u / 16129u) * BRK_SR / 1000u);
+    o->env_r = 1.0f / (float)((uint32_t)(5u + layer_state.instruments[s].release * layer_state.instruments[s].release * 3000u / 16129u) * BRK_SR / 1000u);
     o->held = 1u;
     o->rel = 0u;
     o->cut = (uint8_t)(c >> 25 & 1u);
@@ -1351,173 +1358,173 @@ static ly_shot_t *ly_start_shot(uint32_t s, uint32_t note)
     o->dec.b0 = LY_NONE;
     sec = (c >> 13 & 31u) ? 0.03f * brk_exp2f_c((float)(31u - (c >> 13 & 31u)) * 0.25f) : 0.0f;
     o->dk = sec > 0.0f ? brk_exp2f_c(-1.4427f / (sec * (float)BRK_SR)) : 1.0f;
-    o->inc = (float)sh_src[s].rate / (float)BRK_SR * brk_exp2f_c((float)((int32_t)(c >> 7 & 63u) - 24 + (o->chromatic ? (int32_t)o->note - (int32_t)o->root : 0)) * (1.0f / 12.0f));
-    if (sh_src[s].bpm_x100 >= 4000u)     /* a tempo: it follows the tempo (a fill) */
-        o->inc *= p_tempo * 100.0f / (float)sh_src[s].bpm_x100;
+    o->inc = (float)layer_state.shot_sources[s].rate / (float)BRK_SR * brk_exp2f_c((float)((int32_t)(c >> 7 & 63u) - 24 + (o->chromatic ? (int32_t)o->note - (int32_t)o->root : 0)) * (1.0f / 12.0f));
+    if (layer_state.shot_sources[s].bpm_x100 >= 4000u)     /* a tempo: it follows the tempo (a fill) */
+        o->inc *= p_tempo * 100.0f / (float)layer_state.shot_sources[s].bpm_x100;
     return o;
 }
 /* the keys of the shots, and the voices for the loops: at each render's start */
 static void ly_block(int playing)
 {
-    uint32_t i, v, nlv = p_ly_nv & 15u, nsv = p_ly_nv >> 4;
-    if (p_ly_stop) {                      /* flash write requested: stop new triggers, then let the render fade */
-        p_ly_stop = 0u;
-        sq_r = sq_w;
+    uint32_t i, v, nlv = layer_state.voice_config & 15u, nsv = layer_state.voice_config >> 4;
+    if (layer_state.stop) {                      /* flash write requested: stop new triggers, then let the render fade */
+        layer_state.stop = 0u;
+        layer_state.shot_queue_read = layer_state.shot_queue_write;
         for (i = 0; i < BRK_LY_LOOPS; i++) {
-            ly_l[i].on = ly_l[i].pon = ly_l[i].pend = 0u;
+            layer_state.loops[i].on = layer_state.loops[i].pon = layer_state.loops[i].pend = 0u;
         }
         for (v = 0; v < BRK_LY_SV; v++) {
-            sh_pend[v].shot = -1;
-            if (ly_s[v].shot >= 0) {
-                ly_s[v].held = 0u;
-                ly_s[v].rel = 1u;
+            layer_state.pending_shots[v].shot = -1;
+            if (layer_state.shots[v].shot >= 0) {
+                layer_state.shots[v].held = 0u;
+                layer_state.shots[v].rel = 1u;
             }
         }
     }
-    if (p_ly_gen != ly_gen_seen) {       /* new sources: every voice from its mark again */
-        ly_gen_seen = p_ly_gen;
+    if (layer_state.generation != layer_state.generation_seen) {       /* new sources: every voice from its mark again */
+        layer_state.generation_seen = layer_state.generation;
         for (v = 0; v < BRK_LY_LV; v++)
-            ly_ld[v].b0 = LY_NONE;
+            layer_state.loop_decoders[v].b0 = LY_NONE;
         for (i = 0; i < BRK_LY_LOOPS; i++)
             ly_bar(i, event_state.steps_total ? (event_state.steps_total - 1u) >> 4 : 0u);
         for (v = 0; v < BRK_LY_SV; v++)
-            if (ly_s[v].shot >= 0 && (!sh_src[ly_s[v].shot].d || ly_s[v].shot == handoff_state.cut_active_shot)) {
-                if (ly_s[v].shot == handoff_state.cut_active_shot)
+            if (layer_state.shots[v].shot >= 0 && (!layer_state.shot_sources[layer_state.shots[v].shot].d || layer_state.shots[v].shot == handoff_state.cut_active_shot)) {
+                if (layer_state.shots[v].shot == handoff_state.cut_active_shot)
                     handoff_state.cut_complete = 1u;        /* a pack/source refresh completes the handoff instead of stranding it */
-                ly_s[v].shot = -1;
+                layer_state.shots[v].shot = -1;
             }
     }
     for (i = 0; i < BRK_LY_LOOPS; i++) { /* the main loop's wants: at once, or at their point (stopped: at once) */
-        uint32_t w = p_lwant[i];
-        if (w >> 8 != lwant_seen[i]) {
+        uint32_t w = layer_state.loop_want[i];
+        if (w >> 8 != layer_state.loop_want_seen[i]) {
             uint32_t j, q;
-            lwant_seen[i] = w >> 8;
-            ly_l[i].pon = (uint8_t)(w & 1u);
-            ly_l[i].pq = (uint8_t)(w >> 1 & 3u);
-            ly_l[i].pend = 1u;
-            if (ly_l[i].pon) {
-                uint32_t group = p_lcfg[i] >> 26 & 3u;
+            layer_state.loop_want_seen[i] = w >> 8;
+            layer_state.loops[i].pon = (uint8_t)(w & 1u);
+            layer_state.loops[i].pq = (uint8_t)(w >> 1 & 3u);
+            layer_state.loops[i].pend = 1u;
+            if (layer_state.loops[i].pon) {
+                uint32_t group = layer_state.loop_config[i] >> 26 & 3u;
                 for (j = 0; j < BRK_LY_LOOPS; j++) {
-                    if (j == i || (p_lcfg[j] >> 26 & 3u) != group ||
-                        (!ly_l[j].on && !(ly_l[j].pend && ly_l[j].pon)))
+                    if (j == i || (layer_state.loop_config[j] >> 26 & 3u) != group ||
+                        (!layer_state.loops[j].on && !(layer_state.loops[j].pend && layer_state.loops[j].pon)))
                         continue;
-                    q = ly_l[i].pq;
+                    q = layer_state.loops[i].pq;
                     if (!playing || !q)
-                        ly_l[j].on = ly_l[j].pon = ly_l[j].pend = 0u;
+                        layer_state.loops[j].on = layer_state.loops[j].pon = layer_state.loops[j].pend = 0u;
                     else {
-                        ly_l[j].pon = 0u;
-                        ly_l[j].pq = (uint8_t)q;
-                        ly_l[j].pend = 1u;
+                        layer_state.loops[j].pon = 0u;
+                        layer_state.loops[j].pq = (uint8_t)q;
+                        layer_state.loops[j].pend = 1u;
                     }
                 }
             }
-            if (!playing || !ly_l[i].pq || ly_l[i].pon == ly_l[i].on) {
-                ly_l[i].pend = 0u;
-                if (ly_l[i].pon && !ly_l[i].on)
-                    ly_l[i].age = n_renders;
-                ly_l[i].on = ly_l[i].pon;
+            if (!playing || !layer_state.loops[i].pq || layer_state.loops[i].pon == layer_state.loops[i].on) {
+                layer_state.loops[i].pend = 0u;
+                if (layer_state.loops[i].pon && !layer_state.loops[i].on)
+                    layer_state.loops[i].age = n_renders;
+                layer_state.loops[i].on = layer_state.loops[i].pon;
             }
         }
-        if (p_lrestart[i] != lrestart_seen[i]) {
-            lrestart_seen[i] = p_lrestart[i];
-            ly_l[i].pon = 1u;
-            ly_l[i].pq = LYQ_BAR;
-            ly_l[i].pend = (uint8_t)playing;
-            ly_l[i].restart = 1u;
+        if (layer_state.loop_restart[i] != layer_state.loop_restart_seen[i]) {
+            layer_state.loop_restart_seen[i] = layer_state.loop_restart[i];
+            layer_state.loops[i].pon = 1u;
+            layer_state.loops[i].pq = LYQ_BAR;
+            layer_state.loops[i].pend = (uint8_t)playing;
+            layer_state.loops[i].restart = 1u;
             if (!playing) {
-                ly_l[i].on = 1u;
-                ly_l[i].restart = 0u;
+                layer_state.loops[i].on = 1u;
+                layer_state.loops[i].restart = 0u;
                 ly_bar(i, 0u);
             }
         }
     }
     for (v = 0; v < BRK_LY_LV; v++)      /* a voice quiet whose loop is off (or beyond the voices allowed): free */
-        if (ly_lv_loop[v] >= 0) {
-            ly_loop_t *l = &ly_l[ly_lv_loop[v]];
-            if ((!l->on || !ly_src[ly_lv_loop[v]].d || v >= nlv) && l->amp <= 0.0f) {
+        if (layer_state.loop_voice_map[v] >= 0) {
+            ly_loop_t *l = &layer_state.loops[layer_state.loop_voice_map[v]];
+            if ((!l->on || !layer_state.source[layer_state.loop_voice_map[v]].d || v >= nlv) && l->amp <= 0.0f) {
                 l->vox = -1;
-                ly_lv_loop[v] = -1;
+                layer_state.loop_voice_map[v] = -1;
             } else if (v >= nlv)
                 l->on = 0u;
         }
     for (i = 0; i < BRK_LY_LOOPS; i++) { /* a loop on without a voice: a free one, else the oldest gives its up */
-        ly_loop_t *l = &ly_l[i];
+        ly_loop_t *l = &layer_state.loops[i];
         int32_t old = -1;
-        if (!l->on || l->vox >= 0 || !ly_src[i].d)
+        if (!l->on || l->vox >= 0 || !layer_state.source[i].d)
             continue;
         for (v = 0; v < nlv; v++)
-            if (ly_lv_loop[v] < 0)
+            if (layer_state.loop_voice_map[v] < 0)
                 break;
         if (v < nlv) {
-            ly_lv_loop[v] = (int8_t)i;
+            layer_state.loop_voice_map[v] = (int8_t)i;
             l->vox = (int8_t)v;
             l->amp = 0.0f;
-            ly_ld[v].b0 = LY_NONE;
+            layer_state.loop_decoders[v].b0 = LY_NONE;
             continue;
         }
         for (v = 0; v < nlv; v++)
-            if (ly_l[ly_lv_loop[v]].on &&
-                (old < 0 || (int32_t)(ly_l[ly_lv_loop[v]].age - ly_l[ly_lv_loop[old]].age) < 0))
+            if (layer_state.loops[layer_state.loop_voice_map[v]].on &&
+                (old < 0 || (int32_t)(layer_state.loops[layer_state.loop_voice_map[v]].age - layer_state.loops[layer_state.loop_voice_map[old]].age) < 0))
                 old = (int32_t)v;
-        if (old >= 0 && (int32_t)(ly_l[ly_lv_loop[old]].age - l->age) < 0)
-            ly_l[ly_lv_loop[old]].on = 0u;   /* (it fades, then its voice is this one's) */
+        if (old >= 0 && (int32_t)(layer_state.loops[layer_state.loop_voice_map[old]].age - l->age) < 0)
+            layer_state.loops[layer_state.loop_voice_map[old]].on = 0u;   /* (it fades, then its voice is this one's) */
     }
-    while (sq_r != sq_w) {               /* the shots' keys */
-        uint32_t e = sq[sq_r % SQ_LEN], s = e & 15u, note = e >> 5 & 127u, q = p_scfg[s] >> 23 & 3u, md = p_scfg[s] >> 18 & 3u;
-        sq_r++;
+    while (layer_state.shot_queue_read != layer_state.shot_queue_write) {               /* the shots' keys */
+        uint32_t e = layer_state.shot_queue[layer_state.shot_queue_read % SQ_LEN], s = e & 15u, note = e >> 5 & 127u, q = layer_state.shot_config[s] >> 23 & 3u, md = layer_state.shot_config[s] >> 18 & 3u;
+        layer_state.shot_queue_read++;
         if (e & 16u) {
             if (!playing || q == SHQ_NOW)
                 ly_start_shot(s, note);
             else {
                 for (v = 0; v < BRK_LY_SV; v++)
-                    if (sh_pend[v].shot < 0 || (sh_pend[v].shot == (int8_t)s && sh_pend[v].note == (uint8_t)note))
+                    if (layer_state.pending_shots[v].shot < 0 || (layer_state.pending_shots[v].shot == (int8_t)s && layer_state.pending_shots[v].note == (uint8_t)note))
                         break;
                 if (v < BRK_LY_SV) {
-                    sh_pend[v].shot = (int8_t)s;
-                    sh_pend[v].q = (uint8_t)q;
-                    sh_pend[v].note = (uint8_t)note;
+                    layer_state.pending_shots[v].shot = (int8_t)s;
+                    layer_state.pending_shots[v].q = (uint8_t)q;
+                    layer_state.pending_shots[v].note = (uint8_t)note;
                 }
             }
         } else {
             for (v = 0; v < BRK_LY_SV; v++) {
-                if (ly_s[v].shot == (int8_t)s && (!ly_s[v].chromatic || ly_s[v].note == (uint8_t)note))
-                    ly_s[v].held = 0u;
-                if (sh_pend[v].shot == (int8_t)s && sh_pend[v].note == (uint8_t)note && (md != SHM_ONE || p_sinst[s].chromatic))
-                    sh_pend[v].shot = -1;   /* (let go before its point: never heard) */
+                if (layer_state.shots[v].shot == (int8_t)s && (!layer_state.shots[v].chromatic || layer_state.shots[v].note == (uint8_t)note))
+                    layer_state.shots[v].held = 0u;
+                if (layer_state.pending_shots[v].shot == (int8_t)s && layer_state.pending_shots[v].note == (uint8_t)note && (md != SHM_ONE || layer_state.instruments[s].chromatic))
+                    layer_state.pending_shots[v].shot = -1;   /* (let go before its point: never heard) */
             }
         }
     }
     for (v = nsv; v < BRK_LY_SV; v++)    /* the voices beyond those allowed: quiet */
-        if (ly_s[v].shot >= 0)
-            ly_s[v].rel = 1u;
+        if (layer_state.shots[v].shot >= 0)
+            layer_state.shots[v].rel = 1u;
 }
 /* a step begins (playing): the loops' and shots' points, the loops on their bars */
 static void ly_step(uint32_t st)
 {
     uint32_t i, wl, e = step >= 0 && step < (int32_t)BRK_MAX_STEPS ? pat[step].rsv[0] : 0u;
     for (i = 0; i < BRK_LY_SV; i++)      /* the pattern's last hit (GATE, LOOP): a step long */
-        if (ly_s[i].held == 2u)
-            ly_s[i].held = 0u;
+        if (layer_state.shots[i].held == 2u)
+            layer_state.shots[i].held = 0u;
     if (e > BRK_EV_SHOT0 + BRK_LY_SHOTS && e <= BRK_EV_OFF0 + BRK_LY_LOOPS) {   /* a loop on (its group's others
                                           * off) or off, here: the step is its point */
         uint32_t j = (e - BRK_EV_SHOT0 - BRK_LY_SHOTS - 1u) % BRK_LY_LOOPS, on = e <= BRK_EV_ON0 + BRK_LY_LOOPS,
-                 g = p_lcfg[j] >> 26 & 3u;
+                 g = layer_state.loop_config[j] >> 26 & 3u;
         if (on)
             for (i = 0; i < BRK_LY_LOOPS; i++)
-                if (i != j && (p_lcfg[i] >> 26 & 3u) == g)
-                    ly_l[i].on = ly_l[i].pon = ly_l[i].pend = 0u;
-        if (on && !ly_l[j].on)
-            ly_l[j].age = n_renders;
-        ly_l[j].on = ly_l[j].pon = (uint8_t)on;
-        ly_l[j].pend = 0u;
+                if (i != j && (layer_state.loop_config[i] >> 26 & 3u) == g)
+                    layer_state.loops[i].on = layer_state.loops[i].pon = layer_state.loops[i].pend = 0u;
+        if (on && !layer_state.loops[j].on)
+            layer_state.loops[j].age = n_renders;
+        layer_state.loops[j].on = layer_state.loops[j].pon = (uint8_t)on;
+        layer_state.loops[j].pend = 0u;
     }
     for (i = 0; i < BRK_LY_LOOPS; i++) {
-        ly_loop_t *l = &ly_l[i];
+        ly_loop_t *l = &layer_state.loops[i];
         if (l->pend) {
             uint32_t q = l->pq;
             ly_win(i, &wl);
             if ((q == LYQ_BEAT && !(st & 3u)) || (q == LYQ_BAR && !(st & 15u)) ||
-                (q == LYQ_LOOP && !(st % (16u * (ly_src[i].d ? wl : 1u))))) {
+                (q == LYQ_LOOP && !(st % (16u * (layer_state.source[i].d ? wl : 1u))))) {
                 l->pend = 0u;
                 if (l->pon && !l->on)
                     l->age = n_renders;
@@ -1533,13 +1540,13 @@ static void ly_step(uint32_t st)
         }
     }
     for (i = 0; i < BRK_LY_SV; i++)
-        if (sh_pend[i].shot >= 0 && (sh_pend[i].q == SHQ_16 || !(st & 3u))) {
-            ly_start_shot((uint32_t)sh_pend[i].shot, sh_pend[i].note);
-            sh_pend[i].shot = -1;
+        if (layer_state.pending_shots[i].shot >= 0 && (layer_state.pending_shots[i].q == SHQ_16 || !(st & 3u))) {
+            ly_start_shot((uint32_t)layer_state.pending_shots[i].shot, layer_state.pending_shots[i].note);
+            layer_state.pending_shots[i].shot = -1;
         }
     if (e > BRK_EV_SHOT0 && e <= BRK_EV_SHOT0 + BRK_LY_SHOTS) {   /* the pattern's shot: at once (the step is its
                                           * point), let go at the next step */
-        ly_shot_t *o = ly_start_shot(e - BRK_EV_SHOT0 - 1u, p_sinst[e - BRK_EV_SHOT0 - 1u].root);
+        ly_shot_t *o = ly_start_shot(e - BRK_EV_SHOT0 - 1u, layer_state.instruments[e - BRK_EV_SHOT0 - 1u].root);
         if (o)
             o->held = 2u;
     }
@@ -1548,23 +1555,23 @@ static void ly_step(uint32_t st)
 static float ly_sample(int playing, float sl, float half, float tape)
 {
     float y = 0.0f, ys = 0.0f, cut = 1.0f;
-    uint32_t i, v, nsv = p_ly_nv >> 4;
+    uint32_t i, v, nsv = layer_state.voice_config >> 4;
     for (i = 0; i < BRK_LY_LOOPS; i++) {
-        ly_loop_t *l = &ly_l[i];
-        const uint8_t *d = ly_src[i].d;
-        uint32_t c = p_lcfg[i];
+        ly_loop_t *l = &layer_state.loops[i];
+        const uint8_t *d = layer_state.source[i].d;
+        uint32_t c = layer_state.loop_config[i];
         if (!d)
             continue;
         if (l->vox >= 0) {
             float want = l->on && playing && p_ov_on ? (float)(c & 127u) * 0.01f : 0.0f, x;
             int32_t f = (int32_t)(c >> 7 & 127u) - 50;
-            uint32_t len = ly_src[i].len, ip;
+            uint32_t len = layer_state.source[i].len, ip;
             l->amp += l->amp < want ? LY_FADE : l->amp > want ? -LY_FADE : 0.0f;
             if (l->amp < 0.0f || (want <= 0.0f && l->amp < LY_FADE))
                 l->amp = l->amp < 0.0f || want <= 0.0f ? 0.0f : l->amp;
             if (l->amp > 0.0f) {
-                ly_dec_t *dv = &ly_ld[l->vox];
-                const adpcm_state_t *ck = ly_ck + ly_src[i].ck0;
+                ly_dec_t *dv = &layer_state.loop_decoders[l->vox];
+                const adpcm_state_t *ck = layer_state.checkpoints + layer_state.source[i].ck0;
                 float fr;
                 if (l->pos >= (float)len || l->pos < 0.0f)
                     l->pos = 0.0f;
@@ -1582,10 +1589,10 @@ static float ly_sample(int playing, float sl, float half, float tape)
             }
         }
         if (playing)                     /* on the bars, with the tempo, HALF and the tape */
-            l->pos += (float)ly_src[i].len / ((float)ly_src[i].bars * 16.0f * sl) * half * tape;
+            l->pos += (float)layer_state.source[i].len / ((float)layer_state.source[i].bars * 16.0f * sl) * half * tape;
     }
     for (v = 0; v < BRK_LY_SV; v++) {
-        ly_shot_t *o = &ly_s[v];
+        ly_shot_t *o = &layer_state.shots[v];
         if (v >= nsv && o->shot != handoff_state.cut_active_shot)
             continue;                /* keep a transition fill alive if the user lowers the shot voice count */
         uint32_t c, len, ip, md;
@@ -1593,9 +1600,9 @@ static float ly_sample(int playing, float sl, float half, float tape)
         float x, fr;
         if (o->shot < 0)
             continue;
-        c = p_scfg[o->shot];
-        d = sh_src[o->shot].d;
-        len = sh_src[o->shot].len;
+        c = layer_state.shot_config[o->shot];
+        d = layer_state.shot_sources[o->shot].d;
+        len = layer_state.shot_sources[o->shot].len;
         md = c >> 18 & 3u;
         if (!d) {
             if (handoff_state.cut_active_shot == o->shot)
@@ -1607,7 +1614,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
             o->rel = 0u;                  /* a queued break handoff must not be stranded by STOP / choke */
         if (o->chromatic) {
             if ((o->rel || !o->held) && o->env_stage != 3u) {
-                uint32_t rs = (uint32_t)(5u + p_sinst[(uint32_t)o->shot].release * p_sinst[(uint32_t)o->shot].release * 3000u / 16129u) * BRK_SR / 1000u;
+                uint32_t rs = (uint32_t)(5u + layer_state.instruments[(uint32_t)o->shot].release * layer_state.instruments[(uint32_t)o->shot].release * 3000u / 16129u) * BRK_SR / 1000u;
                 o->env_stage = 3u; o->env_r = o->env / (float)(rs ? rs : 1u);
             }
             if (o->env_stage == 1u) { o->env += o->env_a; if (o->env >= 1.0f) { o->env = 1.0f; o->env_stage = 2u; } }
@@ -1633,7 +1640,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
             x += ((float)ly_at(&o->dec, d, len, ip + 1u, 0) - x) * fr;
         ys += x * o->amp * o->env * (float)(c & 127u) * 0.01f;
         if (!o->chromatic) o->env *= o->dk;
-        o->pos += o->inc * tape * (sh_src[o->shot].bpm_x100 >= 4000u ? half : 1.0f);
+        o->pos += o->inc * tape * (layer_state.shot_sources[o->shot].bpm_x100 >= 4000u ? half : 1.0f);
         if (o->pos >= (float)len) {
             if (md == SHM_LOOP && (o->held || (o->chromatic && o->env_stage == 3u)) && !o->rel) {
                 o->pos -= (float)len;
@@ -1647,15 +1654,15 @@ static float ly_sample(int playing, float sl, float half, float tape)
             }
         }
     }
-    ly_cut += cut > ly_cut ? LY_FADE : cut < ly_cut ? -LY_FADE : 0.0f;
-    if (ly_cut < 0.0f)
-        ly_cut = 0.0f;
-    if (ly_cut > 1.0f)
-        ly_cut = 1.0f;
-    ly_lgain += (p_ly_lg - ly_lgain) * 0.002f;
-    ly_sgain += (p_ly_sg - ly_sgain) * 0.002f;
-    ly_ys = ys * ly_sgain;               /* (the shots alone, for brk_shots_out) */
-    return y * ly_lgain + ly_ys;
+    layer_state.cut += cut > layer_state.cut ? LY_FADE : cut < layer_state.cut ? -LY_FADE : 0.0f;
+    if (layer_state.cut < 0.0f)
+        layer_state.cut = 0.0f;
+    if (layer_state.cut > 1.0f)
+        layer_state.cut = 1.0f;
+    layer_state.loop_level += (layer_state.loop_gain - layer_state.loop_level) * 0.002f;
+    layer_state.shot_level += (layer_state.shot_gain - layer_state.shot_level) * 0.002f;
+    layer_state.overlay_sample = ys * layer_state.shot_level;               /* (the shots alone, for brk_shots_out) */
+    return y * layer_state.loop_level + layer_state.overlay_sample;
 }
 static void ly_status(void)
 {
@@ -1663,20 +1670,20 @@ static void ly_status(void)
     ly_st.on = ly_st.pend = ly_st.busy = 0u;
     for (i = 0; i < BRK_LY_LOOPS; i++) {
         uint32_t ws = ly_win(i, &wl);
-        float a = ly_src[i].d ? (float)ly_src[i].len / (float)ly_src[i].bars : 1.0f;
-        ly_st.on |= (uint8_t)((ly_l[i].on && ly_src[i].d) << i);
-        ly_st.pend |= (uint8_t)(ly_l[i].pend << i);
-        if (ly_l[i].amp > 0.0001f)
+        float a = layer_state.source[i].d ? (float)layer_state.source[i].len / (float)layer_state.source[i].bars : 1.0f;
+        ly_st.on |= (uint8_t)((layer_state.loops[i].on && layer_state.source[i].d) << i);
+        ly_st.pend |= (uint8_t)(layer_state.loops[i].pend << i);
+        if (layer_state.loops[i].amp > 0.0001f)
             ly_st.busy = 1u;
-        ly_st.ph[i] = (uint8_t)brk_clampf((ly_l[i].pos / a - (float)ws) / (float)wl * 256.0f, 0.0f, 255.0f);
+        ly_st.ph[i] = (uint8_t)brk_clampf((layer_state.loops[i].pos / a - (float)ws) / (float)wl * 256.0f, 0.0f, 255.0f);
     }
     ly_st.shots = 0u;
     for (v = 0; v < BRK_LY_SV; v++)
-        if (ly_s[v].shot >= 0) {
-            ly_st.shots |= (uint16_t)(1u << ly_s[v].shot);
+        if (layer_state.shots[v].shot >= 0) {
+            ly_st.shots |= (uint16_t)(1u << layer_state.shots[v].shot);
             ly_st.busy = 1u;
         }
-    ly_st.cut = ly_cut < 0.5f;
+    ly_st.cut = layer_state.cut < 0.5f;
 }
 
 /* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
@@ -1795,10 +1802,10 @@ void brk_render(float *out, uint32_t n)
     if (!b || !b->len || !b->nslices) {
         for (i = 0; i < n; i++) {
             out[i] = 0.0f;
-            if (ov_out)
-                ov_out[i] = 0.0f;
-            if (sh_out)
-                sh_out[i] = 0.0f;
+            if (layer_state.overlay_output)
+                layer_state.overlay_output[i] = 0.0f;
+            if (layer_state.shot_output)
+                layer_state.shot_output[i] = 0.0f;
             if (send_echo)
                 send_echo[i] = 0.0f;
             if (send_verb)
@@ -1818,7 +1825,7 @@ void brk_render(float *out, uint32_t n)
     ly_block(playing);
     if (p_reset != reset_seen) {
         for (i = 0; i < BRK_LY_LOOPS; i++)
-            ly_l[i].pos = 0.0f;
+            layer_state.loops[i].pos = 0.0f;
         reset_seen = p_reset;
         step = -1;
         bar = 0u;
@@ -1836,7 +1843,7 @@ void brk_render(float *out, uint32_t n)
         roll_arm = 0u;
         rat_count = 0u;
         for (j = 0; j < BRK_LY_LOOPS; j++)   /* (the loops too: PLAY starts the AUTO ones again) */
-            ly_l[j].on = ly_l[j].pend = 0u;
+            layer_state.loops[j].on = layer_state.loops[j].pend = 0u;
         for (j = 0; j < 2u; j++) {
             kl[j].pending = BRK_NO_SLICE;
             if (kl[j].slice < 0)
@@ -1853,9 +1860,9 @@ void brk_render(float *out, uint32_t n)
     if (!was_playing && playing) {       /* started: the AUTO loops on (the overlay of 1.7 is one) */
         uint32_t j;
         for (j = 0; j < BRK_LY_LOOPS; j++)
-            if (p_lcfg[j] >> 25 & 1u && ly_src[j].d && !ly_l[j].on) {
-                ly_l[j].on = 1u;
-                ly_l[j].age = n_renders;
+            if (layer_state.loop_config[j] >> 25 & 1u && layer_state.source[j].d && !layer_state.loops[j].on) {
+                layer_state.loops[j].on = 1u;
+                layer_state.loops[j].age = n_renders;
             }
     }
     was_playing = playing;
@@ -1973,10 +1980,10 @@ void brk_render(float *out, uint32_t n)
                     handoff_state.cut_active_dest = dest;     /* publish busy before clearing the pending request */
                     handoff_state.cut_request = 0u;
                     handoff_state.cut_request_dest = 0;
-                    if (dest && fs < BRK_LY_SHOTS && ly_start_shot(fs, p_sinst[fs].root)) {
+                    if (dest && fs < BRK_LY_SHOTS && ly_start_shot(fs, layer_state.instruments[fs].root)) {
                         handoff_state.cut_active_shot = (int32_t)fs;
                         handoff_state.cut_complete = 0u;
-                        ly_cut = 0.0f;     /* the old PCM buffer is already the destination: never leak it */
+                        layer_state.cut = 0.0f;     /* the old PCM buffer is already the destination: never leak it */
                         p_mute = 0;
                     } else if (dest) {
                         handoff_state.cut_active_dest = 0;
@@ -2161,23 +2168,23 @@ void brk_render(float *out, uint32_t n)
                     handoff_state.cut_active_dest = 0;
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
-                    ly_cut = 0.0f;       /* fade the destination in, not a stale sample from the overwritten buffer */
+                    layer_state.cut = 0.0f;       /* fade the destination in, not a stale sample from the overwritten buffer */
                     handoff_state.cut_complete = 0u;
                     handoff_state.cut_active_shot = -1;
                 }
-                if (ov_out) {            /* the layer: the loops on their bars, the shots; STOP fades it */
+                if (layer_state.overlay_output) {            /* the layer: the loops on their bars, the shots; STOP fades it */
                     float kl = (1.0f / 32768.0f) * mute_amp * (tape < 0.02f ? tape * 50.0f : 1.0f);
-                    if (sh_out) {        /* (ROUTE: the shots on their own bus) */
-                        sh_out[i] = ly_ys * kl;
-                        layer -= ly_ys;
+                    if (layer_state.shot_output) {        /* (ROUTE: the shots on their own bus) */
+                        layer_state.shot_output[i] = layer_state.overlay_sample * kl;
+                        layer -= layer_state.overlay_sample;
                     }
-                    ov_out[i] = layer * kl;
+                    layer_state.overlay_output[i] = layer * kl;
                 }
             }
-            if (ly_cut < 1.0f) {         /* a CUT shot sounding: the break silent under it (a fill) */
-                out[i] *= ly_cut;
-                ea *= ly_cut;
-                va *= ly_cut;
+            if (layer_state.cut < 1.0f) {         /* a CUT shot sounding: the break silent under it (a fill) */
+                out[i] *= layer_state.cut;
+                ea *= layer_state.cut;
+                va *= layer_state.cut;
             }
             if (send_echo)               /* the slices' throws, for the effects' delay and reverb */
                 send_echo[i] = ea * k;
@@ -2254,21 +2261,21 @@ BRK_COLD void brk_init(void)
     uint32_t j;
     pattern_defaults();
     for (j = 0; j < BRK_LY_LOOPS; j++) { /* the layer: nothing on, nothing sounding */
-        ly_l[j].vox = -1;
-        ly_l[j].on = ly_l[j].pend = 0u;
-        ly_src[j].d = 0;
-        lwant_seen[j] = p_lwant[j] >> 8;
+        layer_state.loops[j].vox = -1;
+        layer_state.loops[j].on = layer_state.loops[j].pend = 0u;
+        layer_state.source[j].d = 0;
+        layer_state.loop_want_seen[j] = layer_state.loop_want[j] >> 8;
     }
     for (j = 0; j < BRK_LY_LV; j++)
-        ly_lv_loop[j] = -1;
+        layer_state.loop_voice_map[j] = -1;
     for (j = 0; j < BRK_LY_SV; j++) {
-        ly_s[j].shot = -1;
-        sh_pend[j].shot = -1;
+        layer_state.shots[j].shot = -1;
+        layer_state.pending_shots[j].shot = -1;
     }
     for (j = 0; j < BRK_LY_SHOTS; j++)
-        sh_src[j].d = 0;
-    sq_r = sq_w;
-    ly_cut = 1.0f;
+        layer_state.shot_sources[j].d = 0;
+    layer_state.shot_queue_read = layer_state.shot_queue_write;
+    layer_state.cut = 1.0f;
     v[0].active = v[1].active = lv[0].active = lv[1].active = 0u;
     v[0].loop = v[1].loop = lv[0].loop = lv[1].loop = 0u;
     {
@@ -2445,8 +2452,8 @@ BRK_COLD void brk_swap_break(const brk_break_t *b)
 }
 BRK_COLD int brk_cut_swap(uint32_t shot, const brk_break_t *b)
 {
-    if (!b || shot >= BRK_LY_SHOTS || !sh_src[shot].d || sh_src[shot].len < 2u ||
-        !(p_scfg[shot] >> 25 & 1u) || ((p_scfg[shot] >> 18 & 3u) != SHM_ONE) || handoff_state.cut_request || handoff_state.cut_active_dest)
+    if (!b || shot >= BRK_LY_SHOTS || !layer_state.shot_sources[shot].d || layer_state.shot_sources[shot].len < 2u ||
+        !(layer_state.shot_config[shot] >> 25 & 1u) || ((layer_state.shot_config[shot] >> 18 & 3u) != SHM_ONE) || handoff_state.cut_request || handoff_state.cut_active_dest)
         return 0;
     handoff_state.cut_request_dest = b;
     handoff_state.cut_request = shot + 1u;               /* publish last: the render sees the pointer and request together */
