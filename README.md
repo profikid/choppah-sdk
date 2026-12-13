@@ -2,7 +2,7 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. The break playback engine remains process-global. FX also exposes caller-owned brk_fx_context_t instances; this isolates FX graphs, not complete instrument/playback engines.
+> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. Playback and FX both expose caller-owned opaque contexts; pair one FX context with each playback context. Legacy APIs remain wrappers over default instances.
 
 ## What it is
 
@@ -14,12 +14,12 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 
 | Module | Header | CMake target | Independently linkable |
 | --- | --- | --- | --- |
-| Break engine + FX | `brk.h`, `brk_fx.h` | `choppah::core` | Yes, as the complete runtime only |
+| Break engine + FX | `brk.h`, `brk_context.h`, `brk_fx.h` | `choppah::core` | Yes, as the complete runtime; each playback/FX instance is caller-owned |
 | DSP math | `brk_math.h` | `choppah::math` | Yes |
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
 
-Playback and FX are not yet separate targets. Playback remains process-global; the FX context API is independently instantiable but is not a full playback-engine context. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
+Playback and FX remain one linkable runtime target, but both now support independent caller-owned contexts. The application pairs one playback context with one FX context and supplies unique external work buffers. See [Playback contexts](docs/PLAYBACK_CONTEXTS.md), [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
 
 ## Build from source
 
@@ -50,14 +50,14 @@ target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
 
 Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahCore` and the targets `choppah::core`, `choppah::math`, `choppah::adpcm` and `choppah::sample_tools`.
 
-See [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, audio callback, sample lifetime, FX memory and validation guidance.
+See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup and [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, callback, sample lifetime, FX memory and validation guidance.
 
 ## Important constraints
 
-- **Context boundary:** playback/transport remains a single process-global instance. FX supports independent caller-owned contexts through brk_fx_context_size(), brk_fx_context_init() and brk_fx_*_ctx functions; legacy brk_fx_* functions still address the default FX context.
+- **Context boundary:** playback uses `brk_engine_context_size/alignment/init/reset/render` and `brk_*_ctx` functions. FX uses `brk_fx_context_size/init` and `brk_fx_*_ctx` functions. Legacy APIs still address their default compatibility instances.
 - **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
 - **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
-- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block plus separate external DUB delay and pad-slot buffers.
+- **Memory:** break PCM, slice metadata and layer ADPCM are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block and unique DUB delay/pad-slot buffers when those features are used.
 - **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
 
 Read [API contract](docs/API_CONTRACT.md) before integrating. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
