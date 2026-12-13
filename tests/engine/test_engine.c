@@ -2825,7 +2825,7 @@ static void test_pad_fx(void)
     CHECK(ok, "PAD FX: every effect on four pads at once stays in range");
     {   /* a pad's TARGET (LY-035): the break an 8 kHz tone, the layer (joined after the chain) a 6 kHz one; a low-pass
          * pad on the LAYER takes the layer's away and leaves the break's, on the BREAK the other way round */
-        static float lay[BRK_SR / 4u];
+        static float lay[((BRK_SR / 4u + BLOCK - 1u) / BLOCK) * BLOCK];
         float both, lay_only, brk_only, lp_layer_b, lp_layer_l, lp_break_b, lp_break_l;
         uint32_t j;
         for (j = 0; j < BRK_SR / 4u; j++)
