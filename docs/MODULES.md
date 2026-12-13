@@ -2,34 +2,45 @@
 
 This guide explains where to look and how to consume the public modules. Public declarations live under `include/choppah/engine/`; implementation files live under `src/engine/`.
 
-## Public headers
+## Public headers and link targets
 
-| Header | Use it for | Notes |
-| --- | --- | --- |
-| `brk.h` | Main playback engine, break descriptors, keys, pads, patterns, layers, events and render | Central API. Most applications start here. |
-| `brk_fx.h` | FX types, chain/pad configuration, external work buffers, routing and meters | FX memory must be supplied by the application. |
-| `brk_math.h` | Shared math and DSP primitives | Primarily support code for other modules; not a high-level instrument API. |
-| `brk_split.h` | Offline/sample-preparation helpers for resampling, fades, chopping and role analysis | Preparation functions are not an audio backend. |
-| `adpcm.h` | ADPCM decoder state and decode function | Caller supplies compressed input and decoded output storage. |
+| Header | CMake target | Use it for | Notes |
+| --- | --- | --- | --- |
+| `brk.h` | `choppah::core` | Main playback engine, break descriptors, keys, pads, patterns, layers, events and render | Process-global single engine. |
+| `brk_fx.h` | `choppah::core` | FX types, chain/pad configuration, external work buffers, routing and meters | FX memory must be supplied by the application. |
+| `brk_math.h` | `choppah::math` | Shared math and DSP primitives | Standalone utility target. |
+| `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and role analysis | Depends on `choppah::math`; not an audio backend. |
+| `adpcm.h` | `choppah::adpcm` | ADPCM decoder state and decode function | Standalone; caller supplies compressed input and decoded output storage. |
 
 All public headers are C99 and provide C++ linkage guards. Include the namespaced path, for example:
 
 ```c
-#include <choppah/engine/brk.h>
-#include <choppah/engine/brk_fx.h>
+#include <choppah/engine/adpcm.h>
+#include <choppah/engine/brk_split.h>
 ```
 
-## Recommended inclusion
+## Link only what you use
 
-- A normal player includes `brk.h` and `brk_fx.h`.
-- A pack/sample loader may additionally include `adpcm.h` and `brk_split.h`.
-- Include `brk_math.h` only when the application genuinely needs the exposed low-level math helpers. It is not a replacement for a general math library.
+A player links the complete runtime:
+
+```cmake
+find_package(ChoppahCore CONFIG REQUIRED)
+target_link_libraries(my_player PRIVATE choppah::core)
+```
+
+A pack/sample loader can link preparation utilities without pulling in the playback engine:
+
+```cmake
+find_package(ChoppahCore CONFIG REQUIRED)
+target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
+```
+
+The exported CMake targets carry their public include paths and transitive dependencies. Do not manually cherry-pick source files.
 
 ## What is not a module
 
 The following are deliberately outside the SDK:
-- sample file parsing and decoding other than the exposed ADPCM primitive;
-- pack manifests, ZIP handling, download and installation;
+- sample file parsing and pack manifests, ZIP handling, download and installation;
 - filesystem, persistence and settings migration;
 - MIDI parsing, transport and device discovery;
 - audio-device negotiation, stereo conversion and output;

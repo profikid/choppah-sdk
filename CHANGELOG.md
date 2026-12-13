@@ -2,18 +2,12 @@
 
 ## Unreleased
 
-- Documented the SDK's logical module boundaries, package/linking model and device-adapter responsibilities.
-- Added architecture, module and device integration guides.
-- Expanded the preview API contract with real-time, memory ownership, portability and 1.0 readiness requirements.
-- Clarified that the five source modules are not independently linkable in the current preview; consumers use the complete `choppah::core` target.
+- Split stateless math, ADPCM and sample-preparation utilities into independently linkable CMake components.
+- Keep playback and FX together as `choppah::core` until engine state ownership is context-based.
+- Add standalone and installed-package component link tests.
 
-## 0.2.0-preview.1
+## 0.2.0-preview
 
-Initial public SDK packaging candidate, extracted from the reviewed CHOPPAH Core C99 engine.
-
-- Publishes five engine implementation units and five public headers.
-- Exports the CMake package `ChoppahCore` and target `choppah::core`.
-- Adds C99, C++ consumer, installed-package and AArch64 compile checks.
-- Explicitly documents single-instance state, 44.1 kHz render rate, caller-owned sample memory and threading constraints.
-
-This is a preview, not a stable 1.0 API/ABI. No physical-device acceptance is implied.
+- Initial public C99 SDK package and complete `choppah::core` target.
+- C and C++ smoke tests, installed-consumer test and AArch64 cross-compilation.
+- Architecture, API contract, module and device integration documentation.
