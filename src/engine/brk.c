@@ -32,7 +32,6 @@ static volatile uint32_t p_keys[BRK_KEYS];   /* the white keys' settings, a brk_
 static volatile uint32_t p_slx[BRK_KEYS];    /* each slice's effect, a brk_slicefx_t a word */
 typedef union { uint32_t w; brk_slicefx_t f; } slxword_t;
 const char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};
-static float *send_echo, *send_verb;     /* the render's throws (brk_sends) */
 typedef union { uint32_t w; brk_keyset_t k; } keyword_t;
 
 /* Keep the first eight IDs: settings and CHPK packs already store them. New rates are appended. */
@@ -67,10 +66,6 @@ typedef struct {
     float fg;                            /* DRIVE: gain */
 } voice_t;
 
-static voice_t v[2];
-static int cur;                          /* the voice that plays; the other fades out */
-static voice_t lv[2];                    /* the layer's two voices (a key held in the split's other half, PRD S-032) */
-static int lcur;
 static int32_t step = -1, last_slice = -1;
 static uint32_t bar, held_mask, reset_seen, pads_now, rng = 0x1234567u;
 static float tape = 1.0f;                /* tape stop: 1 running .. 0 stopped */
@@ -164,10 +159,26 @@ typedef struct {
     uint32_t n;                          /* repeats since the key went down */
     float vel;                           /* its hit's level (the velocity it was played at), 0..1 */
 } lane_t;
-static lane_t kl[2] = {{v, &cur, -1, BRK_NO_SLICE, 0u, -1.0f, {3u, 0, 0u, 0u}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 1.0f},
-                       {lv, &lcur, -1, BRK_NO_SLICE, 0u, -1.0f, {3u, 0, 0u, 0u}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 1.0f}};
-#define K0 (&kl[0])
-#define K1 (&kl[1])
+/* The key lanes point into this same voice graph. Keep voice arrays, active indices, lane pointers and
+ * per-render send buffers in one owner so an eventual playback context cannot split their lifetimes. */
+typedef struct {
+    voice_t voices[2];
+    int current;
+    voice_t layer_voices[2];
+    int layer_current;
+    lane_t lanes[2];
+    float *voice_state.send_echo, *voice_state.send_verb;
+} brk_voice_state_t;
+static brk_voice_state_t voice_state = {
+    .lanes = {
+        {.pv = voice_state.voices, .pc = &voice_state.current, .slice = -1, .pending = BRK_NO_SLICE,
+         .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f},
+        {.pv = voice_state.layer_voices, .pc = &voice_state.layer_current, .slice = -1, .pending = BRK_NO_SLICE,
+         .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f}
+    }
+};
+#define K0 (&voice_state.lanes[0])
+#define K1 (&voice_state.lanes[1])
 /* the split (PRD S-030): brk_break_t.split */
 static volatile int p_half = -1;         /* the half asked for: -1 both, 0 the first, 1 the second */
 static volatile uint32_t p_phrase;       /* the split's PHRASE (brk_phrase): bit k the half of bar k, n << 16 bars */
@@ -449,12 +460,12 @@ static void voice_start_in(voice_t *pv, int *pc, const brk_break_t *b, int32_t s
     n->gate_left = -1.0f;
     voice_fx(n, b, s);
     n->active = 1;
-    if (pv == v)
+    if (pv == voice_state.voices)
         last_slice = s;
 }
 static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
-    voice_start_in(v, &cur, b, s, rev, at, gain);
+    voice_start_in(voice_state.voices, &voice_state.current, b, s, rev, at, gain);
 }
 
 static void role_ev(int32_t s)            /* slice s begins now: its roles, for the effects (brk_role_events) */
@@ -466,7 +477,7 @@ static void role_ev(int32_t s)            /* slice s begins now: its roles, for 
 }
 static void trigger(const brk_break_t *b, int32_t s, int rev)
 {
-    voice_t *c = &v[cur];
+    voice_t *c = &voice_state.voices[voice_state.current];
     if (!b || s < 0 || (uint32_t)s >= b->nslices)
         return;
     role_ev(s);
@@ -490,7 +501,7 @@ static void trigger(const brk_break_t *b, int32_t s, int rev)
     if (c)
         voice_start(b, s, rev, -1.0f, 1.0f);
     if (p_gate < 0.999f)                 /* the gate: this much of the slice, then a short fade */
-        v[cur].gate_left = p_gate * (float)(b->slice[s + 1] - b->slice[s]);
+        voice_state.voices[voice_state.current].gate_left = p_gate * (float)(b->slice[s + 1] - b->slice[s]);
 }
 
 static brk_keyset_t keyset_of(int32_t s)
@@ -651,7 +662,7 @@ static int suppressed(void)              /* pads that own the voice: the sequenc
 
 static void roll_begin(const brk_break_t *b)   /* the roll repeats the slice sounding, from its start */
 {
-    const voice_t *c = &v[cur];
+    const voice_t *c = &voice_state.voices[voice_state.current];
     repeat_state.roll_arm = 0u;
     if (!c->active || c->slice < 0)
         return;
@@ -726,7 +737,7 @@ static void chop_hit(const brk_break_t *b, int32_t s, float gain, int rev, uint3
         return;
     role_ev(s);
     voice_start(b, s, rev, -1.0f, gain);
-    n = &v[cur];
+    n = &voice_state.voices[voice_state.current];
     if (!p_playing) {  /* (dry: to the slice's end) */
         n->hi = (float)b->slice[s + 1];
         n->wrap = 0u;
@@ -908,7 +919,7 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
         float ge = (float)b->len * (float)(at + gs > n ? n : at + gs) / (float)n;
         int32_t se = (int32_t)(((at + gs > n ? n : at + gs) * b->nslices + n - 1u) / n) - 1;
         voice_start(b, fold(b, se < 0 ? 0 : se), 1, ge - 1.0f, 1.0f);
-        v[cur].lo = gp;
+        voice_state.voices[voice_state.current].lo = gp;
         break;
     }
     case GK_BEND_DOWN:                   /* from where the loop is, the pitch bent across the part */
@@ -1025,7 +1036,7 @@ static void on_step(const brk_break_t *b)
 static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
 {
     uint32_t on = now & ~pads_now, off = pads_now & ~now;
-    voice_t *c = &v[cur];
+    voice_t *c = &voice_state.voices[voice_state.current];
     uint32_t rolls = now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32), k;
     pads_now = now;
     for (k = 0; k < 3u; k++)             /* the roll pad pressed last sets the rate */
@@ -1069,7 +1080,7 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     if (on & 1u << PAD_TAPESTOP && p_ps.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
             voice_start(b, last_slice >= 0 && (uint32_t)last_slice < b->nslices ? last_slice : 0, 0, -1.0f, 1.0f);
-            c = &v[cur];
+            c = &voice_state.voices[voice_state.current];
         }
         c->lo = 0.0f;
         c->hi = (float)b->len;
@@ -1736,7 +1747,7 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
     }
     dx = dxf + scratch_state.velocity;
     for (k = 0; k < 2u; k++) {
-        voice_t *o = &v[k];
+        voice_t *o = &voice_state.voices[k];
         voice_tick(b, o, dx, 1.0f, &a, &e, &w);
         while (o->pos < 0.0f)            /* round the break, either way */
             o->pos += n;
@@ -1788,10 +1799,10 @@ static void read_span(const brk_break_t *b, uint32_t *lo, uint32_t *hi)
     l = (float)b->len;
     h = 0.0f;
     ahead = (float)b->len / 16.0f;       /* (two of its 16ths: the rest of this one at any tempo, and some) */
-    read_span_of(&v[0], ahead, &l, &h);
-    read_span_of(&v[1], ahead, &l, &h);
-    read_span_of(&lv[0], ahead, &l, &h);
-    read_span_of(&lv[1], ahead, &l, &h);
+    read_span_of(&voice_state.voices[0], ahead, &l, &h);
+    read_span_of(&voice_state.voices[1], ahead, &l, &h);
+    read_span_of(&voice_state.layer_voices[0], ahead, &l, &h);
+    read_span_of(&voice_state.layer_voices[1], ahead, &l, &h);
     if (h <= 0.0f)
         return;                          /* (none) */
     l -= 4.0f;                           /* (Hermite's reach) */
@@ -1832,10 +1843,10 @@ void brk_render(float *out, uint32_t n)
                 layer_state.overlay_output[i] = 0.0f;
             if (layer_state.shot_output)
                 layer_state.shot_output[i] = 0.0f;
-            if (send_echo)
-                send_echo[i] = 0.0f;
-            if (send_verb)
-                send_verb[i] = 0.0f;
+            if (voice_state.send_echo)
+                voice_state.send_echo[i] = 0.0f;
+            if (voice_state.send_verb)
+                voice_state.send_verb[i] = 0.0f;
         }
         return;
     }
@@ -1871,10 +1882,10 @@ void brk_render(float *out, uint32_t n)
         for (j = 0; j < BRK_LY_LOOPS; j++)   /* (the loops too: PLAY starts the AUTO ones again) */
             layer_state.loops[j].on = layer_state.loops[j].pend = 0u;
         for (j = 0; j < 2u; j++) {
-            kl[j].pending = BRK_NO_SLICE;
-            if (kl[j].slice < 0)
+            voice_state.lanes[j].pending = BRK_NO_SLICE;
+            if (voice_state.lanes[j].slice < 0)
                 for (k = 0; k < 2u; k++) {
-                    voice_t *o = &kl[j].pv[k];
+                    voice_t *o = &voice_state.lanes[j].pv[k];
                     if (o->active) {
                         o->amp_to = 0.0f;
                         o->amp_step = o->amp / FADE_OUT + 1e-6f;
@@ -1906,7 +1917,7 @@ void brk_render(float *out, uint32_t n)
             uint32_t j;
             held_mask &= ~(1u << e.slice);
             for (j = 0; j < 2u; j++) {   /* the key looping let go: another still held takes over, or none */
-                lane_t *k = &kl[j], *o = &kl[j ^ 1u];
+                lane_t *k = &voice_state.lanes[j], *o = &voice_state.lanes[j ^ 1u];
                 uint32_t m = held_mask;
                 if (e.slice != k->slice)
                     continue;
@@ -2074,7 +2085,7 @@ void brk_render(float *out, uint32_t n)
         {
             uint32_t j;
             for (j = 0; j < 2u; j++) {   /* (the pads that own the loop's voice hold lane 0, not the layer) */
-                lane_t *k = &kl[j];
+                lane_t *k = &voice_state.lanes[j];
                 int go = j || !suppressed();
                 if (j && glitch_state.chromatic_active)
                     continue;            /* its layer voice is the chromatic keyboard, not the split key */
@@ -2152,26 +2163,26 @@ void brk_render(float *out, uint32_t n)
             }
             if (glitch_state.on && glitch_state.kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
                 float a = 0.0f;
-                voice_tick(b, &v[0], di, dp, &a, &ea, &va);
-                voice_tick(b, &v[1], di, dp, &a, &ea, &va);
+                voice_tick(b, &voice_state.voices[0], di, dp, &a, &ea, &va);
+                voice_tick(b, &voice_state.voices[1], di, dp, &a, &ea, &va);
                 if (++glitch_state.crush_counter >= 6u) {
                     glitch_state.crush_counter = 0u;
                     glitch_state.held_sample = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
                 }
                 acc += glitch_state.held_sample;
             } else {
-                voice_tick(b, &v[0], di, dp, &acc, &ea, &va);
-                voice_tick(b, &v[1], di, dp, &acc, &ea, &va);
+                voice_tick(b, &voice_state.voices[0], di, dp, &acc, &ea, &va);
+                voice_tick(b, &voice_state.voices[1], di, dp, &acc, &ea, &va);
             }
         }
-        if (lv[0].active | lv[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
+        if (voice_state.layer_voices[0].active | voice_state.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
             float lpf = brk_exp2f((p_pitch + K1->pitch) * (1.0f / 12.0f)), linc = ratio * half * tape;
             if (!keep) {
                 linc *= lpf;
                 lpf = 1.0f;
             }
-            voice_tick(b, &lv[0], linc, lpf, &acc, &ea, &va);
-            voice_tick(b, &lv[1], linc, lpf, &acc, &ea, &va);
+            voice_tick(b, &voice_state.layer_voices[0], linc, lpf, &acc, &ea, &va);
+            voice_tick(b, &voice_state.layer_voices[1], linc, lpf, &acc, &ea, &va);
         }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
@@ -2212,17 +2223,17 @@ void brk_render(float *out, uint32_t n)
                 ea *= layer_state.cut;
                 va *= layer_state.cut;
             }
-            if (send_echo)               /* the slices' throws, for the effects' delay and reverb */
-                send_echo[i] = ea * k;
-            if (send_verb)
-                send_verb[i] = va * k;
+            if (voice_state.send_echo)               /* the slices' throws, for the effects' delay and reverb */
+                voice_state.send_echo[i] = ea * k;
+            if (voice_state.send_verb)
+                voice_state.send_verb[i] = va * k;
         }
     }
     ly_status();
     status.step = step;
-    status.slice = v[cur].active ? v[cur].slice : -1;
+    status.slice = voice_state.voices[voice_state.current].active ? voice_state.voices[voice_state.current].slice : -1;
     status.bar = bar;
-    status.pos = v[cur].pos;
+    status.pos = voice_state.voices[voice_state.current].pos;
     status.pads = pads_now;
     status.playing = (uint8_t)playing;
     status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
@@ -2251,9 +2262,9 @@ void brk_render(float *out, uint32_t n)
     status.layer_w = K1->w;
     status.layer_phase = K1->slice >= 0 && K1->steps > 0.0f
                          ? brk_clampf(1.0f - K1->left / (K1->steps * sl), 0.0f, 1.0f) : 0.0f;
-    status.layer_pos = lv[lcur].active ? lv[lcur].pos : -1.0f;
+    status.layer_pos = voice_state.layer_voices[voice_state.layer_current].active ? voice_state.layer_voices[voice_state.layer_current].pos : -1.0f;
     status.half = (int8_t)split_state.active_half;
-    status.key_rev = (uint8_t)(v[cur].dir < 0.0f);
+    status.key_rev = (uint8_t)(voice_state.voices[voice_state.current].dir < 0.0f);
     status.bar16 = event_state.steps_total ? (int8_t)((event_state.steps_total - 1u) & 15u) : (int8_t)-1;
     status.steps = event_state.steps_total;
     status.silent_at = chg_silent;
@@ -2302,8 +2313,8 @@ BRK_COLD void brk_init(void)
         layer_state.shot_sources[j].d = 0;
     layer_state.shot_queue_read = layer_state.shot_queue_write;
     layer_state.cut = 1.0f;
-    v[0].active = v[1].active = lv[0].active = lv[1].active = 0u;
-    v[0].loop = v[1].loop = lv[0].loop = lv[1].loop = 0u;
+    voice_state.voices[0].active = voice_state.voices[1].active = voice_state.layer_voices[0].active = voice_state.layer_voices[1].active = 0u;
+    voice_state.voices[0].loop = voice_state.voices[1].loop = voice_state.layer_voices[0].loop = voice_state.layer_voices[1].loop = 0u;
     {
         uint32_t l;
         for (l = 0; l < BRK_MAX_SLICES; l++)
@@ -2318,11 +2329,11 @@ BRK_COLD void brk_init(void)
     {
         uint32_t j;
         for (j = 0; j < 2u; j++) {
-            kl[j].slice = -1;
-            kl[j].pending = BRK_NO_SLICE;
-            kl[j].pending_wait = -1.0f;
-            kl[j].pitch = 0.0f;
-            kl[j].n = 0u;
+            voice_state.lanes[j].slice = -1;
+            voice_state.lanes[j].pending = BRK_NO_SLICE;
+            voice_state.lanes[j].pending_wait = -1.0f;
+            voice_state.lanes[j].pitch = 0.0f;
+            voice_state.lanes[j].n = 0u;
         }
     }
     p_half = split_state.active_half = -1;
@@ -2413,8 +2424,8 @@ BRK_COLD void brk_slicefx(uint32_t slice, const brk_slicefx_t *f)
 
 void brk_sends(float *echo, float *verb)
 {
-    send_echo = echo;
-    send_verb = verb;
+    voice_state.send_echo = echo;
+    voice_state.send_verb = verb;
 }
 
 BRK_COLD void brk_keyset_defaults(brk_keyset_t *k)
@@ -2493,11 +2504,11 @@ static const brk_break_t *swap_now(void)
     brk_now = p_swap;
     p_swap = 0;
     p_chg_lead = 0u;                     /* (the change is in: the next bar plays on) */
-    v[0].active = v[1].active = lv[0].active = lv[1].active = 0u;
-    if (kl[0].slice >= 0)
-        kl[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
-    if (kl[1].slice >= 0)
-        kl[1].left = 0.0f;
+    voice_state.voices[0].active = voice_state.voices[1].active = voice_state.layer_voices[0].active = voice_state.layer_voices[1].active = 0u;
+    if (voice_state.lanes[0].slice >= 0)
+        voice_state.lanes[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
+    if (voice_state.lanes[1].slice >= 0)
+        voice_state.lanes[1].left = 0.0f;
     p_mute = 0;
     mute_amp = 1.0f;
     return brk_now;
