@@ -161,9 +161,12 @@ static lane_t kl[2] = {{v, &cur, -1, BRK_NO_SLICE, 0u, -1.0f, {3u, 0, 0u, 0u}, 0
 #define K1 (&kl[1])
 /* the split (PRD S-030): brk_break_t.split */
 static volatile int p_half = -1;         /* the half asked for: -1 both, 0 the first, 1 the second */
-static int half_on = -1;                 /* the half in force: it changes at a bar line */
 static volatile uint32_t p_phrase;       /* the split's PHRASE (brk_phrase): bit k the half of bar k, n << 16 bars */
-static uint32_t phr_bar;                 /* bar lines since PLAY (the phrase's place) */
+typedef struct {
+    int active_half;
+    uint32_t phrase_bar;
+} brk_split_state_t;
+static brk_split_state_t split_state = {.active_half = -1};
 /* MIDI clock */
 #define CLK_MAX 32u
 #define EV_MAX 8u
@@ -590,8 +593,8 @@ static lane_t *lane_for(const brk_break_t *b, int32_t s)
 /* the half in force keeps the loop's own slices in it: one of the other half folds over */
 static int32_t fold(const brk_break_t *b, int32_t s)
 {
-    uint32_t lo = half_on ? b->split : 0u, hi = half_on ? b->nslices : b->split;
-    if (half_on < 0 || s < 0 || hi <= lo || b->split >= b->nslices)
+    uint32_t lo = split_state.active_half ? b->split : 0u, hi = split_state.active_half ? b->nslices : b->split;
+    if (split_state.active_half < 0 || s < 0 || hi <= lo || b->split >= b->nslices)
         return s;
     return (uint32_t)s >= lo && (uint32_t)s < hi ? s : (int32_t)(lo + (uint32_t)s % (hi - lo));
 }
@@ -826,9 +829,9 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         uint32_t r = (w >> 8) & 255u, o;
         r = r < 1u ? 1u : r > BRK_RND_RANGE ? BRK_RND_RANGE : r;
         uint32_t lo = 0u, m = n;
-        if (half_on >= 0 && b->split && b->split < b->nslices) {   /* (one half in force: round that half) */
-            lo = half_on ? b->split : 0u;
-            m = half_on ? b->nslices - b->split : b->split;
+        if (split_state.active_half >= 0 && b->split && b->split < b->nslices) {   /* (one half in force: round that half) */
+            lo = split_state.active_half ? b->split : 0u;
+            m = split_state.active_half ? b->nslices - b->split : b->split;
         }
         g = fold(b, g);
         o = 1u + brk_rand(&rng) % r;
@@ -912,18 +915,18 @@ static void on_step(const brk_break_t *b)
     int32_t s = BRK_NO_SLICE;
     int rev = (pads_now >> PAD_REVERSE) & 1u;
     if (step < 0)
-        phr_bar = 0u;                    /* (PLAY: the phrase from its first bar) */
+        split_state.phrase_bar = 0u;                    /* (PLAY: the phrase from its first bar) */
     step = (int32_t)(((uint32_t)(step + 1)) % n);
     if (hl && !((uint32_t)step % hl)) {  /* a bar line (a split's halves are its bars): the half asked for */
         uint32_t ph = p_phrase, pn = ph >> 16;
-        half_on = b->split ? p_half : -1;
-        if (b->split && half_on < 0 && pn)   /* no half latched: the PHRASE's half for this bar */
-            half_on = (int)((ph >> (phr_bar % pn)) & 1u);
-        phr_bar++;
-        if (half_on >= 0 && (uint32_t)step / hl != (uint32_t)half_on)
-            step = (int32_t)((uint32_t)half_on * hl);   /* one half alone: round that bar again */
+        split_state.active_half = b->split ? p_half : -1;
+        if (b->split && split_state.active_half < 0 && pn)   /* no half latched: the PHRASE's half for this bar */
+            split_state.active_half = (int)((ph >> (split_state.phrase_bar % pn)) & 1u);
+        split_state.phrase_bar++;
+        if (split_state.active_half >= 0 && (uint32_t)step / hl != (uint32_t)split_state.active_half)
+            step = (int32_t)((uint32_t)split_state.active_half * hl);   /* one half alone: round that bar again */
     }
-    if (step == (half_on > 0 ? (int32_t)hl : 0))
+    if (step == (split_state.active_half > 0 ? (int32_t)hl : 0))
         bar++;
     step_age = 0.0f;
     repeat_state.ratchet_count = 0u;
@@ -2238,7 +2241,7 @@ void brk_render(float *out, uint32_t n)
     status.layer_phase = K1->slice >= 0 && K1->steps > 0.0f
                          ? brk_clampf(1.0f - K1->left / (K1->steps * sl), 0.0f, 1.0f) : 0.0f;
     status.layer_pos = lv[lcur].active ? lv[lcur].pos : -1.0f;
-    status.half = (int8_t)half_on;
+    status.half = (int8_t)split_state.active_half;
     status.key_rev = (uint8_t)(v[cur].dir < 0.0f);
     status.bar16 = event_state.steps_total ? (int8_t)((event_state.steps_total - 1u) & 15u) : (int8_t)-1;
     status.steps = event_state.steps_total;
@@ -2311,7 +2314,7 @@ BRK_COLD void brk_init(void)
             kl[j].n = 0u;
         }
     }
-    p_half = half_on = -1;
+    p_half = split_state.active_half = -1;
     bar = held_mask = pads_now = p_pads = 0u;
     p_playing = 0;
     to_next = 0.0f;
@@ -2659,8 +2662,8 @@ void brk_sync(uint32_t n24, float age)
         uint32_t n = loop_steps(brk_now);
         uint32_t want = n24 / 6u + (uint32_t)(age / sl) + 1u;
         step = (int32_t)((want + n - 1u) % n);
-        if (half_on >= 0)
-            step = (int32_t)((uint32_t)half_on * (n / 2u) + ((uint32_t)step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
+        if (split_state.active_half >= 0)
+            step = (int32_t)((uint32_t)split_state.active_half * (n / 2u) + ((uint32_t)step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
         event_state.steps_total = want;
         to_next = 1.0f;
         event_state.clock_phase = 12u;
