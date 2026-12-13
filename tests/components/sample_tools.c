@@ -1,5 +1,4 @@
 #include "choppah/engine/brk_split.h"
-#include <math.h>
 #include <string.h>
 
 int main(void)
@@ -31,9 +30,8 @@ int main(void)
         b.slice[i] = i * 1024u;
     for (i = 0; i < b.len; ++i) {
         uint32_t slice = i / 1024u;
-        float hz = slice == 0u ? 80.0f : slice == 1u ? 1000.0f : slice == 2u ? 10000.0f : 400.0f;
-        float phase = 6.28318530718f * hz * (float)i / (float)b.rate;
-        pcm[i] = (int16_t)(sinf(phase) * 12000.0f);
+        uint32_t period = slice == 0u ? 64u : slice == 1u ? 8u : slice == 2u ? 2u : 16u;
+        pcm[i] = ((i / (period / 2u)) & 1u) ? 12000 : -12000;
     }
 
     roles_hear(&b, whole);
