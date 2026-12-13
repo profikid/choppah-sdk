@@ -131,12 +131,14 @@ typedef struct {
 } brk_random_state_t;
 static brk_random_state_t random_state = {.last_slice = -1};
 static volatile uint32_t p_glt = 1u | 0u << 8 | 60u << 16 | 1u << 24;   /* 1/8, a bar, 60 %, pattern 1 */
-static uint8_t glt_on, glt_kind, glt_part;
-static uint8_t chrom_active;
-static int8_t chrom_key = -1;
-static float glt_age, glt_len, glt_rep, glt_rep_left, glt_pos0, glt_hold;
-static int32_t glt_slice;
-static uint32_t glt_ch;
+typedef struct {
+    uint8_t on, kind, part, chromatic_active;
+    int8_t chromatic_key;
+    float age, length, repeat_interval, repeat_left, position, held_sample;
+    int32_t slice;
+    uint32_t crush_counter;
+} brk_glitch_state_t;
+static brk_glitch_state_t glitch_state = {.chromatic_key = -1};
 static float step_age;
 static brk_status_t status;
 /* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
@@ -880,20 +882,20 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
     uint32_t n = loop_steps(b), at = (uint32_t)step % n, ps = brk_glitch_parts(w) * gs;
     float gp = (float)b->len * (float)at / (float)n;
     int32_t sl0 = fold(b, (int32_t)(at * b->nslices / n));
-    glt_on = 1u;
-    glt_part = (uint8_t)((event_state.steps_total % ps) / gs);
-    glt_kind = (uint8_t)brk_glitch_kind(w, glt_part);
-    glt_age = 0.0f;
-    glt_len = (float)repeat_state.step_length * (float)gs;
+    glitch_state.on = 1u;
+    glitch_state.part = (uint8_t)((event_state.steps_total % ps) / gs);
+    glitch_state.kind = (uint8_t)brk_glitch_kind(w, glitch_state.part);
+    glitch_state.age = 0.0f;
+    glitch_state.length = (float)repeat_state.step_length * (float)gs;
     K0->pitch = 0.0f;
     repeat_state.step_pitch = 0.0f;
-    switch (glt_kind) {
+    switch (glitch_state.kind) {
     case GK_STUTTER:                     /* the part's first 1/32 (or 1/64), again and again */
     case GK_STUTTER2:
-        glt_rep = (float)repeat_state.step_length * (glt_kind == GK_STUTTER ? 0.5f : 0.25f);
-        glt_rep_left = glt_rep;
-        glt_pos0 = gp;
-        glt_slice = sl0;
+        glitch_state.repeat_interval = (float)repeat_state.step_length * (glitch_state.kind == GK_STUTTER ? 0.5f : 0.25f);
+        glitch_state.repeat_left = glitch_state.repeat_interval;
+        glitch_state.position = gp;
+        glitch_state.slice = sl0;
         voice_start(b, sl0, 0, gp, 1.0f);
         break;
     case GK_REVERSE: {                   /* the part played backwards, from its end to its start */
@@ -955,10 +957,10 @@ static void on_step(const brk_break_t *b)
         uint32_t w = p_glt, gs = 1u << ((w & 255u) % BRK_GLT_GRIDS);
         if (!(event_state.steps_total % gs))
             glt_start(b, w, gs);
-        if (glt_on && glt_kind != GK_CLEAN && glt_kind != GK_CRUSH)
+        if (glitch_state.on && glitch_state.kind != GK_CLEAN && glitch_state.kind != GK_CRUSH)
             return;                      /* the part owns the voice */
     } else
-        glt_on = 0u;
+        glitch_state.on = 0u;
     if (suppressed())
         return;
     p = &pat[step];
@@ -1057,7 +1059,7 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     if (off & 1u << PAD_HALF)
         double_state.arm = double_state.on = 0u, double_state.remaining = 0u;
     if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next step (it counted on) */
-        glt_on = 0u;
+        glitch_state.on = 0u;
     if (on & 1u << PAD_TAPESTOP && p_ps.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
             voice_start(b, last_slice >= 0 && (uint32_t)last_slice < b->nslices ? last_slice : 0, 0, -1.0f, 1.0f);
@@ -1926,24 +1928,24 @@ void brk_render(float *out, uint32_t n)
         pads_changed(b, pads, sl);
     {
         int want_chromatic = ((pads_now >> PAD_GLITCH) & 1u) && (p_glt & BRK_GLT_MODE_CHROMATIC);
-        if (want_chromatic && !chrom_active) {
-            glt_on = 0u;                 /* a mode change during GLITCH drops the old part's treatment */
+        if (want_chromatic && !glitch_state.chromatic_active) {
+            glitch_state.on = 0u;                 /* a mode change during GLITCH drops the old part's treatment */
             if (K1->slice >= 0)
                 key_let_go(K1, b);      /* CHROMATIC temporarily owns the layer lane */
             K1->pending = BRK_NO_SLICE;
             K1->pending_wait = -1.0f;
-            chrom_active = 1u;
-            chrom_key = -1;
-        } else if (!want_chromatic && chrom_active) {
+            glitch_state.chromatic_active = 1u;
+            glitch_state.chromatic_key = -1;
+        } else if (!want_chromatic && glitch_state.chromatic_active) {
             if (K1->slice >= 0)
                 key_let_go(K1, b);      /* releasing the pad leaves the sample's short tail */
             K1->pending = BRK_NO_SLICE;
             K1->pending_wait = -1.0f;
-            chrom_active = 0u;
-            chrom_key = -1;
+            glitch_state.chromatic_active = 0u;
+            glitch_state.chromatic_key = -1;
             event_state.chromatic_read = event_state.chromatic_write;          /* discard any stale key-ups after an immediate mode change */
         }
-        if (chrom_active) {
+        if (glitch_state.chromatic_active) {
             while (event_state.chromatic_read != event_state.chromatic_write) {
                 chrom_ev_t e = event_state.chromatic[event_state.chromatic_read % QLEN];
                 int32_t s = event_state.chromatic_sample;
@@ -1952,10 +1954,10 @@ void brk_render(float *out, uint32_t n)
                     if (e.key >= 27u || s < 0 || (uint32_t)s >= b->nslices)
                         continue;
                     chrom_start(b, s, e.pitch);
-                    chrom_key = (int8_t)e.key;
-                } else if (chrom_key == (int8_t)e.key) {
+                    glitch_state.chromatic_key = (int8_t)e.key;
+                } else if (glitch_state.chromatic_key == (int8_t)e.key) {
                     key_let_go(K1, b);
-                    chrom_key = -1;
+                    glitch_state.chromatic_key = -1;
                 }
             }
         } else
@@ -1965,7 +1967,7 @@ void brk_render(float *out, uint32_t n)
         repeat_state.roll_len = ROLL_STEPS[p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS] * sl;
     half = (pads >> PAD_HALF) & 1u && !hlf_dbl ? brk_clampf(p_ps.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
-        glt_on = 0u;
+        glitch_state.on = 0u;
     if ((pads >> PAD_REVERSE) & 1u)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
@@ -2034,13 +2036,13 @@ void brk_render(float *out, uint32_t n)
                 event_state.clock_left -= 1.0f;
             }
             step_age += 1.0f;
-            if (glt_on) {                /* GLITCH: the part's age; a stutter's repeats */
-                glt_age += 1.0f;
-                if (glt_kind == GK_STUTTER || glt_kind == GK_STUTTER2) {
-                    glt_rep_left -= 1.0f;
-                    if (glt_rep_left <= 0.0f) {
-                        glt_rep_left += glt_rep;
-                        voice_start(b, glt_slice, 0, glt_pos0, 1.0f);
+            if (glitch_state.on) {                /* GLITCH: the part's age; a stutter's repeats */
+                glitch_state.age += 1.0f;
+                if (glitch_state.kind == GK_STUTTER || glitch_state.kind == GK_STUTTER2) {
+                    glitch_state.repeat_left -= 1.0f;
+                    if (glitch_state.repeat_left <= 0.0f) {
+                        glitch_state.repeat_left += glitch_state.repeat_interval;
+                        voice_start(b, glitch_state.slice, 0, glitch_state.position, 1.0f);
                     }
                 }
             }
@@ -2068,7 +2070,7 @@ void brk_render(float *out, uint32_t n)
             for (j = 0; j < 2u; j++) {   /* (the pads that own the loop's voice hold lane 0, not the layer) */
                 lane_t *k = &kl[j];
                 int go = j || !suppressed();
-                if (j && chrom_active)
+                if (j && glitch_state.chromatic_active)
                     continue;            /* its layer voice is the chromatic keyboard, not the split key */
                 if (k->pending != BRK_NO_SLICE && k->pending_wait >= 0.0f && playing && go) {
                     k->pending_wait -= 1.0f;   /* a snap less than a step (or OFF): its moment */
@@ -2122,8 +2124,8 @@ void brk_render(float *out, uint32_t n)
                 fxp += p_ps.dbl_pitch;
             else if ((pads_now >> PAD_HALF) & 1u)
                 fxp += (float)p_half_pitch;
-            if (glt_on && (glt_kind == GK_BEND_DOWN || glt_kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
-                fxp += (glt_kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glt_age / (glt_len > 1.0f ? glt_len : 1.0f), 0.0f, 1.0f);
+            if (glitch_state.on && (glitch_state.kind == GK_BEND_DOWN || glitch_state.kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
+                fxp += (glitch_state.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glitch_state.age / (glitch_state.length > 1.0f ? glitch_state.length : 1.0f), 0.0f, 1.0f);
             fxp += K0->pitch;
             pf = brk_exp2f((p_pitch + repeat_state.step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * tape;
@@ -2142,15 +2144,15 @@ void brk_render(float *out, uint32_t n)
                 if (keep)
                     dp *= r;
             }
-            if (glt_on && glt_kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
+            if (glitch_state.on && glitch_state.kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
                 float a = 0.0f;
                 voice_tick(b, &v[0], di, dp, &a, &ea, &va);
                 voice_tick(b, &v[1], di, dp, &a, &ea, &va);
-                if (++glt_ch >= 6u) {
-                    glt_ch = 0u;
-                    glt_hold = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
+                if (++glitch_state.crush_counter >= 6u) {
+                    glitch_state.crush_counter = 0u;
+                    glitch_state.held_sample = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
                 }
-                acc += glt_hold;
+                acc += glitch_state.held_sample;
             } else {
                 voice_tick(b, &v[0], di, dp, &acc, &ea, &va);
                 voice_tick(b, &v[1], di, dp, &acc, &ea, &va);
@@ -2226,10 +2228,10 @@ void brk_render(float *out, uint32_t n)
     status.scr_speed = scratch_state.speed;
     status.scr_cut = (uint8_t)(scratch_state.on && p_cut);
     status.dbl = (uint8_t)(DBL_HELD() ? 2u + p_ps.dbl_rate % BRK_DBL_RATES : 0u);
-    status.glt = glt_on;
-    status.glt_kind = glt_kind;
-    status.glt_part = glt_part;
-    status.glt_phase = glt_len > 1.0f ? brk_clampf(glt_age / glt_len, 0.0f, 1.0f) : 0.0f;
+    status.glt = glitch_state.on;
+    status.glt_kind = glitch_state.kind;
+    status.glt_part = glitch_state.part;
+    status.glt_phase = glitch_state.length > 1.0f ? brk_clampf(glitch_state.age / glitch_state.length, 0.0f, 1.0f) : 0.0f;
     status.gate = gate_amp;
     status.phase = repeat_state.step_length ? brk_clampf(step_age / (float)repeat_state.step_length, 0.0f, 1.0f) : 0.0f;
     status.key = K0->slice;
@@ -2352,8 +2354,8 @@ BRK_COLD void brk_init(void)
     event_state.key_read = event_state.key_write;
     event_state.chromatic_read = event_state.chromatic_write;
     event_state.chromatic_sample = -1;
-    chrom_active = 0u;
-    chrom_key = -1;
+    glitch_state.chromatic_active = 0u;
+    glitch_state.chromatic_key = -1;
     p_gen.complexity = 0.0f;
     p_gen.anchor = 0.7f;
     p_gen.roll = 0.3f;
