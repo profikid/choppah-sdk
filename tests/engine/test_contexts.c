@@ -149,7 +149,7 @@ static void configure_dub_context(brk_fx_context_t *ctx, int16_t *delay, uint32_
     settings.slot[0] = slot;
     brk_fx_set_ctx(ctx, &settings);
     brk_fx_dub_preset(0u, &dub);
-    dub.division = 0u;
+    dub.division = BRK_DLY_DIVS; /* shortest explicit millisecond delay for a bounded tail fixture */
     dub.feedback = feedback;
     dub.mix = 1.0f;
     dub.input = 1.0f;
@@ -207,7 +207,7 @@ static void test_fx_dub_audio_context_isolation(void)
     render_dub_impulse(b, ref_lb, ref_rb);
 
     /* The dry impulse is over; later energy proves that each context ran its own DUB tail. */
-    for (i = BLOCK * 8u; i < FRAMES; i++) {
+    for (i = BLOCK * 2u; i < FRAMES; i++) {
         float v = fabsf(ref_la[i]) + fabsf(ref_ra[i]);
         if (v > tail_a) tail_a = v;
         v = fabsf(ref_lb[i]) + fabsf(ref_rb[i]);
