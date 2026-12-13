@@ -33,7 +33,7 @@ typedef struct {
     volatile brk_fx_t settings;
     volatile float wet_override;
 } fx_control_state_t;
-static fx_control_state_t fx_control = {.bpm = 170.0f, .wet_override = -1.0f};
+
 typedef struct { float ic1, ic2; } svf_t;  /* a TPT state-variable filter (Simper) */
 typedef struct { float a1, a2, a3, k; } svf_c;
 BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
@@ -54,7 +54,7 @@ typedef struct {
     svf_t dj_break, dj_echo, dj_reverb;
     svf_t dj_source[BRK_SRC - 1u];
 } fx_master_state_t;
-static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
+
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP",
                                             "BAND GATE"};
@@ -141,7 +141,7 @@ typedef struct {
     fx_hit_state_t pending_hits;
     volatile uint32_t watch;
 } fx_slot_state_pool_t;
-static fx_slot_state_pool_t slot_state_pool = {.watch = BRK_FX_ALL};
+
 static slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->chain[k] : pool->external[k - BRK_FX_SAVED];
@@ -155,10 +155,7 @@ typedef struct {
     volatile uint32_t overload;          /* platform signal: a render ran over 90 % */
     uint32_t level, blocks_remaining;    /* slots shed from the chain's end; blocks till one comes back */
 } fx_load_state_t;
-static fx_load_state_t fx_load;
-void brk_fx_overload(void) { fx_load.overload = 1u; }
-uint32_t brk_fx_shed(void) { return fx_load.level; }
-void brk_fx_watch(uint32_t slot) { slot_state_pool.watch = slot; }
+
 /* Per-slot modulator state is part of fx_slot_state_pool_t. */
 static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
 const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16",
@@ -208,23 +205,6 @@ BRK_COLD static void fxx_get(fx_slot_state_pool_t *pool, uint32_t k, uint32_t t,
         brk_fxx_defaults(out, (int)t);
 }
 
-void brk_fx_set_fxx(uint32_t slot, const brk_fxx_t *x)
-{
-    if (slot < BRK_FX_ALL)
-        *(brk_fxx_t *)&slot_state_pool.fxx[slot] = *x;
-}
-
-BRK_COLD void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m)
-{
-    uint32_t i, live = slot < BRK_FX_ALL;
-    m->in = live ? slot_state_pool.mod[slot].in : 0.0f;
-    m->out = live ? slot_state_pool.mod[slot].out : 0.0f;
-    m->mod = live ? slot_state_pool.mod[slot].mod : 0.0f;
-    m->ph = live ? slot_state_pool.mod[slot].ph : 0.0f;
-    for (i = 0; i < 4u; i++)
-        m->p[i] = live ? slot_state_pool.mod[slot].p[i] : 0.0f;
-}
-
 /* ------------------------------------------------------------------- reverb --- */
 /* a plate after Jon Dattorro, "Effect Design, Part 1" (JAES 45/9, 1997): a pre-delay, four input diffusers, then a
  * tank of two cross-fed halves (a modulated allpass, a delay, damping, an allpass, a delay each) read at fourteen taps
@@ -247,7 +227,7 @@ typedef struct {
     uint8_t odd;
     float g1, g2, exc, lc, lcz, width;
 } reverb_state_t;
-static reverb_state_t rv_state = {.g1 = 0.75f, .g2 = 0.625f, .exc = (float)RV_EXC, .width = 1.0f};
+
 
 static void rv_clear(reverb_state_t *r)
 {
@@ -399,7 +379,44 @@ typedef struct {
     volatile brk_dub_params_t settings[BRK_DUB_LIVE];
     uint32_t chain_slot;
 } dub_pool_t;
-static dub_pool_t dub_pool = {.chain_slot = BRK_FX_SLOTS};
+
+typedef struct {
+    fx_control_state_t control;
+    fx_slot_state_pool_t slots;
+    fx_master_state_t master;
+    fx_load_state_t load;
+    reverb_state_t reverb;
+    dub_pool_t dub;
+} fx_engine_state_t;
+static fx_engine_state_t fx_engine = {
+    .control = {.bpm = 170.0f, .wet_override = -1.0f},
+    .slots = {.watch = BRK_FX_ALL},
+    .master = {.limiter_gain = 1.0f},
+    .reverb = {.g1 = 0.75f, .g2 = 0.625f, .exc = (float)RV_EXC, .width = 1.0f},
+    .dub = {.chain_slot = BRK_FX_SLOTS}
+};
+
+void brk_fx_overload(void) { fx_engine.load.overload = 1u; }
+uint32_t brk_fx_shed(void) { return fx_engine.load.level; }
+void brk_fx_watch(uint32_t slot) { fx_engine.slots.watch = slot; }
+
+void brk_fx_set_fxx(uint32_t slot, const brk_fxx_t *x)
+{
+    if (slot < BRK_FX_ALL)
+        *(brk_fxx_t *)&fx_engine.slots.fxx[slot] = *x;
+}
+
+BRK_COLD void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m)
+{
+    uint32_t i, live = slot < BRK_FX_ALL;
+    m->in = live ? fx_engine.slots.mod[slot].in : 0.0f;
+    m->out = live ? fx_engine.slots.mod[slot].out : 0.0f;
+    m->mod = live ? fx_engine.slots.mod[slot].mod : 0.0f;
+    m->ph = live ? fx_engine.slots.mod[slot].ph : 0.0f;
+    for (i = 0; i < 4u; i++)
+        m->p[i] = live ? fx_engine.slots.mod[slot].p[i] : 0.0f;
+}
+
 typedef struct {
     fx_control_state_t *control;
     fx_slot_state_pool_t *slots;
@@ -560,39 +577,39 @@ void brk_fx_delay_buffer(int16_t *buf, uint32_t n)
 {
     uintptr_t a = ((uintptr_t)buf + 3u) & ~(uintptr_t)3u, head = (sizeof(dub_t) * BRK_DUB_LIVE + 3u) & ~3u;
     uint32_t i;
-    dub_pool.lines = 0;
-    dub_pool.mem = 0;
-    dub_pool.total = 0u;
-    dub_pool.pad_gate = dub_pool.vsend = 0.0f;
+    fx_engine.dub.lines = 0;
+    fx_engine.dub.mem = 0;
+    fx_engine.dub.total = 0u;
+    fx_engine.dub.pad_gate = fx_engine.dub.vsend = 0.0f;
     if (!buf || (uint32_t)(a - (uintptr_t)buf) + head + 4u * 64u > 2u * n)
         return;
     for (i = 0; i < n; i++)
         buf[i] = 0;
-    dub_pool.mem = (int16_t *)(a + head);
-    dub_pool.total = (n - (uint32_t)((uintptr_t)dub_pool.mem - (uintptr_t)buf) / 2u) / 2u;
-    dub_pool.lines = (dub_t *)a;                    /* fixed halves: the chain's from the head, the pad's to the tail */
-    dub_pool.lines[BRK_DUB_CHAIN] = (dub_t){.s = {0}, .c = {0}, .buf = 0, .n = 0u};
-    dub_pool.lines[BRK_DUB_PAD] = (dub_t){.s = {0}, .c = {0}, .buf = 0, .n = 0u};
-    dub_pool.lines[BRK_DUB_CHAIN].buf = dub_pool.mem;
-    dub_pool.lines[BRK_DUB_PAD].buf = dub_pool.mem + 2u * (dub_pool.total / 2u);
-    dub_pool.lines[BRK_DUB_CHAIN].n = dub_pool.lines[BRK_DUB_PAD].n = dub_pool.total / 2u;
+    fx_engine.dub.mem = (int16_t *)(a + head);
+    fx_engine.dub.total = (n - (uint32_t)((uintptr_t)fx_engine.dub.mem - (uintptr_t)buf) / 2u) / 2u;
+    fx_engine.dub.lines = (dub_t *)a;                    /* fixed halves: the chain's from the head, the pad's to the tail */
+    fx_engine.dub.lines[BRK_DUB_CHAIN] = (dub_t){.s = {0}, .c = {0}, .buf = 0, .n = 0u};
+    fx_engine.dub.lines[BRK_DUB_PAD] = (dub_t){.s = {0}, .c = {0}, .buf = 0, .n = 0u};
+    fx_engine.dub.lines[BRK_DUB_CHAIN].buf = fx_engine.dub.mem;
+    fx_engine.dub.lines[BRK_DUB_PAD].buf = fx_engine.dub.mem + 2u * (fx_engine.dub.total / 2u);
+    fx_engine.dub.lines[BRK_DUB_CHAIN].n = fx_engine.dub.lines[BRK_DUB_PAD].n = fx_engine.dub.total / 2u;
 }
 void brk_fx_set_dub(uint32_t instance, const brk_dub_params_t *params)
 {
     if (instance < BRK_DUB_LIVE && params)
-        *(brk_dub_params_t *)&dub_pool.settings[instance] = *params;
+        *(brk_dub_params_t *)&fx_engine.dub.settings[instance] = *params;
 }
 int brk_fx_dub_available(uint32_t instance)
 {
-    return dub_pool.lines && instance < BRK_DUB_LIVE && dub_pool.lines[instance].n >= 64u;
+    return fx_engine.dub.lines && instance < BRK_DUB_LIVE && fx_engine.dub.lines[instance].n >= 64u;
 }
 float brk_fx_dub_level(uint32_t instance)
 {
-    return brk_fx_dub_available(instance) ? dub_pool.lines[instance].s.meter : 0.0f;
+    return brk_fx_dub_available(instance) ? fx_engine.dub.lines[instance].s.meter : 0.0f;
 }
 float brk_fx_dub_capped_ms(uint32_t instance)
 {
-    return brk_fx_dub_available(instance) && dub_pool.lines[instance].c.capped ? dub_pool.lines[instance].c.time * (1000.0f / 22050.0f) : 0.0f;
+    return brk_fx_dub_available(instance) && fx_engine.dub.lines[instance].c.capped ? fx_engine.dub.lines[instance].c.time * (1000.0f / 22050.0f) : 0.0f;
 }
 
 BRK_COLD static svf_c svf_coef(float hz, float res)
@@ -687,13 +704,13 @@ void brk_fx_defaults(brk_fx_t *p)
     p->dub_mix = 0.85f;                   /* the throw should be unmistakable */
 }
 
-void brk_fx_tempo(float bpm) { fx_control.bpm = brk_clampf(bpm, 40.0f, 300.0f); }
-float brk_fx_dj_now(void) { return fx_master.dj_position; }
+void brk_fx_tempo(float bpm) { fx_engine.control.bpm = brk_clampf(bpm, 40.0f, 300.0f); }
+float brk_fx_dj_now(void) { return fx_engine.master.dj_position; }
 
 BRK_COLD void brk_fx_init(void)
 {
-    fx_control.wet_override = -1.0f;
-    rv_clear(&rv_state);
+    fx_engine.control.wet_override = -1.0f;
+    rv_clear(&fx_engine.reverb);
     brk_fx_t d;
     brk_mbc_t m;
     uint32_t k;
@@ -720,43 +737,43 @@ BRK_COLD void brk_fx_init(void)
 
 void brk_fx_set(const brk_fx_t *p)
 {
-    *(brk_fx_t *)&fx_control.settings = *p;             /* written whole from the main loop; the render copies it per block */
+    *(brk_fx_t *)&fx_engine.control.settings = *p;             /* written whole from the main loop; the render copies it per block */
 }
 
 void brk_fx_set_wet_override(float wet)
 {
-    fx_control.wet_override = wet < 0.0f ? -1.0f : brk_clampf(wet, 0.0f, 1.0f);
+    fx_engine.control.wet_override = wet < 0.0f ? -1.0f : brk_clampf(wet, 0.0f, 1.0f);
 }
 
 void brk_fx_set_ext(uint32_t k, const brk_fxslot_t *s)
 {
     if (k >= BRK_FX_SAVED && k < BRK_FX_SLOTS)
-        *(brk_fxslot_t *)&slot_state_pool.ext_settings[k - BRK_FX_SAVED] = *s;
+        *(brk_fxslot_t *)&fx_engine.slots.ext_settings[k - BRK_FX_SAVED] = *s;
 }
 void brk_fx_hits(const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const uint16_t *roff, const uint8_t *rbits,
                  uint32_t nr)
 {
     uint32_t i;
-    slot_state_pool.pending_hits.step_count = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
-    slot_state_pool.pending_hits.role_count = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
-    for (i = 0; i < slot_state_pool.pending_hits.step_count; i++) {
-        slot_state_pool.pending_hits.step_offset[i] = soff[i];
-        slot_state_pool.pending_hits.step_index[i] = sidx[i];
+    fx_engine.slots.pending_hits.step_count = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
+    fx_engine.slots.pending_hits.role_count = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
+    for (i = 0; i < fx_engine.slots.pending_hits.step_count; i++) {
+        fx_engine.slots.pending_hits.step_offset[i] = soff[i];
+        fx_engine.slots.pending_hits.step_index[i] = sidx[i];
     }
-    for (i = 0; i < slot_state_pool.pending_hits.role_count; i++) {
-        slot_state_pool.pending_hits.role_offset[i] = roff[i];
-        slot_state_pool.pending_hits.role_bits[i] = rbits[i];
+    for (i = 0; i < fx_engine.slots.pending_hits.role_count; i++) {
+        fx_engine.slots.pending_hits.role_offset[i] = roff[i];
+        fx_engine.slots.pending_hits.role_bits[i] = rbits[i];
     }
 }
 
 void brk_fx_pad_buffer(void *mem)
 {
     uint32_t v;
-    slot_state_pool.pad_on = 0u;
+    fx_engine.slots.pad_on = 0u;
     for (v = BRK_FX_SAVED; v < BRK_FX_ALL; v++) {
-        slot_state_pool.external[v - BRK_FX_SAVED] = mem ? (slot_st_t *)((uint8_t *)mem + (v - BRK_FX_SAVED) * BRK_PAD_ST_BYTES) : 0;
-        if (slot_state(&slot_state_pool, v))
-            slot_state(&slot_state_pool, v)->type = 0xFFu;         /* (its state from nothing when it first plays) */
+        fx_engine.slots.external[v - BRK_FX_SAVED] = mem ? (slot_st_t *)((uint8_t *)mem + (v - BRK_FX_SAVED) * BRK_PAD_ST_BYTES) : 0;
+        if (slot_state(&fx_engine.slots, v))
+            slot_state(&fx_engine.slots, v)->type = 0xFFu;         /* (its state from nothing when it first plays) */
     }
 }
 void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on)
@@ -766,10 +783,10 @@ void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on)
         return;
     if (c.type >= BRK_NFXT || c.type == FXT_MBCOMP)
         c.type = FXT_EMPTY;              /* (no MB COMP on a pad: its detail is the chain's) */
-    *(brk_fxslot_t *)&slot_state_pool.pad_settings[v] = c;
-    slot_state_pool.pad_on = on ? slot_state_pool.pad_on | 1u << v : slot_state_pool.pad_on & ~(1u << v);
+    *(brk_fxslot_t *)&fx_engine.slots.pad_settings[v] = c;
+    fx_engine.slots.pad_on = on ? fx_engine.slots.pad_on | 1u << v : fx_engine.slots.pad_on & ~(1u << v);
 }
-uint32_t brk_fx_pad_busy(void) { return slot_state_pool.pad_busy | slot_state_pool.pad_on; }
+uint32_t brk_fx_pad_busy(void) { return fx_engine.slots.pad_busy | fx_engine.slots.pad_on; }
 static const float *volatile p_lay;      /* the layer's samples this block (brk_fx_layer): a pad's TARGET */
 void brk_fx_layer(const float *lay) { p_lay = lay; }
 /* ROUTE (docs/PRD.md 8.5): the sources beside the break, where each goes in, its share through, the DJ filter's, the
@@ -863,7 +880,7 @@ BRK_COLD void brk_mbc_defaults(brk_mbc_t *m)
 void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m)
 {
     if (slot < BRK_FX_SLOTS)
-        *(brk_mbc_t *)&slot_state_pool.mbc[slot] = *m;   /* (whole, as brk_fx_set: the render copies it per block) */
+        *(brk_mbc_t *)&fx_engine.slots.mbc[slot] = *m;   /* (whole, as brk_fx_set: the render copies it per block) */
 }
 typedef struct {
     fx_hit_state_t hits;
@@ -1413,11 +1430,11 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
 
 BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl)
 {
-    uint32_t b, live = slot < BRK_FX_SLOTS && slot_state(&slot_state_pool, slot) && slot_state_pool.config[slot].on && slot_state_pool.config[slot].type == FXT_MBCOMP &&
-                       slot_state(&slot_state_pool, slot)->type == FXT_MBCOMP;
+    uint32_t b, live = slot < BRK_FX_SLOTS && slot_state(&fx_engine.slots, slot) && fx_engine.slots.config[slot].on && fx_engine.slots.config[slot].type == FXT_MBCOMP &&
+                       slot_state(&fx_engine.slots, slot)->type == FXT_MBCOMP;
     for (b = 0; b < MB_BANDS; b++) {     /* (single words, read from the main loop) */
-        gr[b] = live ? slot_state(&slot_state_pool, slot)->mb_g[b] : 1.0f;
-        lvl[b] = live ? slot_state(&slot_state_pool, slot)->mb_env[b] : 0.0f;
+        gr[b] = live ? slot_state(&fx_engine.slots, slot)->mb_g[b] : 1.0f;
+        lvl[b] = live ? slot_state(&fx_engine.slots, slot)->mb_env[b] : 0.0f;
     }
 }
 
@@ -1565,7 +1582,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 {
     uint32_t k, i;
     fx_block_state_t block = {0};
-    fx_runtime_context_t runtime = {&fx_control, &slot_state_pool, &fx_master, &rv_state, &dub_pool, &fx_load};
+    fx_runtime_context_t runtime = {&fx_engine.control, &fx_engine.slots, &fx_engine.master, &fx_engine.reverb, &fx_engine.dub, &fx_engine.load};
     fx_slot_state_pool_t *pool = runtime.slots;
     dub_pool_t *dub = runtime.dub;
     svf_c djc;
