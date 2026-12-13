@@ -69,7 +69,7 @@ int main(void)
     void *mem_a, *mem_b;
     brk_engine_context_t *a, *b;
     brk_break_t break_a, break_b;
-    int16_t *pcm_a, *pcm_b;
+    int16_t *pcm_a = 0, *pcm_b = 0;
     uint32_t len_a = brk_synth_len(RATE, 120.0f, 1u);
     uint32_t len_b = brk_synth_len(RATE, 174.0f, 1u);
     float ref_a[FRAMES], ref_b[FRAMES], alt_a[FRAMES], alt_b[FRAMES];
@@ -94,8 +94,8 @@ int main(void)
     b = brk_engine_context_init(mem_b, bytes);
     CHECK(a == mem_a && b == mem_b, "caller-owned contexts initialized");
 
-    pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
-    pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
+    pcm_a = (int16_t *)malloc(((size_t)len_a + 1u) * sizeof(int16_t));
+    pcm_b = (int16_t *)malloc(((size_t)len_b + 1u) * sizeof(int16_t));
     CHECK(pcm_a && pcm_b, "break fixture memory allocated");
     if (!pcm_a || !pcm_b)
         goto done;
@@ -135,9 +135,9 @@ int main(void)
     brk_engine_context_render(a, alt_a, BLOCK);
     CHECK(peak(alt_a) > 0.01f, "reset context remains renderable with its own voice pointers");
 
+done:
     free(pcm_a);
     free(pcm_b);
-done:
     free(raw_a);
     free(raw_b);
     if (failures)
