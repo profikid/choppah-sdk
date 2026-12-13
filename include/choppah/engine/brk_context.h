@@ -92,6 +92,9 @@ uint32_t brk_renders_ctx(brk_engine_context_t *ctx);
 uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max);
 uint32_t brk_step_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *idx, uint32_t max);
 uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *bits, uint32_t max);
+void brk_roles_ctx(brk_engine_context_t *ctx, const uint8_t *roles, uint32_t n);
+void brk_drum_lanes_ctx(brk_engine_context_t *ctx, uint16_t kick, uint16_t snare, uint16_t hat);
+void brk_role_hit_ctx(brk_engine_context_t *ctx, uint32_t role);
 void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age);
 uint32_t brk_step_len_samples_ctx(brk_engine_context_t *ctx);
 

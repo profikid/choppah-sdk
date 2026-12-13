@@ -61,6 +61,68 @@ static float peak(const float *samples)
     return p;
 }
 
+static void test_role_context_isolation(void)
+{
+    const size_t bytes = brk_engine_context_size();
+    const size_t alignment = brk_engine_context_alignment();
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, alignment, &raw_a);
+    void *mem_b = aligned_storage(bytes, alignment, &raw_b);
+    brk_engine_context_t *a, *b;
+    brk_break_t break_a, break_b;
+    int16_t *pcm_a = 0, *pcm_b = 0;
+    uint8_t roles_a[BRK_MAX_SLICES] = {0};
+    uint8_t roles_b[BRK_MAX_SLICES] = {0};
+    uint16_t off_a[32], off_b[32];
+    uint8_t bits_a[32], bits_b[32];
+    float out_a[BLOCK], out_b[BLOCK];
+    uint32_t len_a = brk_synth_style_len(0u, RATE);
+    uint32_t len_b = brk_synth_style_len(4u, RATE);
+    uint32_t n_a, n_b;
+
+    CHECK(mem_a && mem_b, "role-isolation context storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_engine_context_init(mem_a, bytes);
+    b = brk_engine_context_init(mem_b, bytes);
+    CHECK(a && b, "role-isolation contexts initialized");
+    if (!a || !b)
+        goto done;
+
+    pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
+    pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
+    CHECK(pcm_a && pcm_b, "role-isolation break fixtures allocated");
+    if (!pcm_a || !pcm_b)
+        goto done;
+    brk_synth_style(pcm_a, RATE, 0u, &break_a);
+    brk_synth_style(pcm_b, RATE, 4u, &break_b);
+    CHECK(break_a.nslices > 1u && break_b.nslices > 1u, "role-isolation fixtures have multiple slices");
+    if (break_a.nslices < 2u || break_b.nslices < 2u)
+        goto done;
+
+    roles_a[1] = 1u;                      /* role 0 belongs only to slice 1 */
+    brk_roles_ctx(a, roles_a, break_a.nslices);
+    brk_roles_ctx(b, roles_b, break_b.nslices);
+    configure(a, &break_a, 120.0f, 0.0f, 0x1234u);
+    configure(b, &break_b, 174.0f, 5.0f, 0x9876u);
+    brk_role_hit_ctx(a, 0u);
+
+    brk_engine_context_render(a, out_a, BLOCK);
+    brk_engine_context_render(b, out_b, BLOCK);
+    n_a = brk_role_events_ctx(a, off_a, bits_a, 32u);
+    n_b = brk_role_events_ctx(b, off_b, bits_b, 32u);
+    CHECK(n_a == 1u, "a role hit is reported by the context that received it");
+    if (n_a)
+        CHECK(bits_a[0] == 1u, "role-hit event retains its assigned role bit");
+    CHECK(n_b == 0u, "a role hit never leaks into another playback context");
+
+done:
+    free(pcm_a);
+    free(pcm_b);
+    free(raw_a);
+    free(raw_b);
+}
+
 int main(void)
 {
     const size_t bytes = brk_engine_context_size();
@@ -144,5 +206,6 @@ done:
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
         puts("caller-owned playback contexts: independent interleaving passed");
+    test_role_context_isolation();
     return failures ? 1 : 0;
 }
