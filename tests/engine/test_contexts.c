@@ -419,6 +419,106 @@ done:
     free(raw_b);
 }
 
+static void setup_fx_pad_audio_context(brk_fx_context_t *ctx, void *pad_memory,
+                                           const brk_fxslot_t *pad)
+{
+    brk_fx_pad_buffer_ctx(ctx, pad_memory);
+    brk_fx_set_pad_ctx(ctx, 0u, pad, 1u);
+}
+
+static void render_fx_pad_audio_context(brk_fx_context_t *ctx, const float *in,
+                                        float *left, float *right)
+{
+    uint32_t i;
+    for (i = 0; i < BLOCKS; i++)
+        brk_fx_process_ctx(ctx, in, 0, 0, 0, 0,
+                           left + i * BLOCK, right + i * BLOCK, BLOCK, 0u);
+}
+
+static void test_fx_pad_audio_context_isolation(void)
+{
+    const size_t bytes = brk_fx_context_size();
+    const size_t pad_bytes = (size_t)BRK_FX_POOL_ST * BRK_PAD_ST_BYTES;
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, 8u, &raw_a);
+    void *mem_b = aligned_storage(bytes, 8u, &raw_b);
+    brk_fx_context_t *a, *b;
+    uint8_t *pad_mem_a = 0, *pad_mem_b = 0;
+    brk_fxslot_t pad_a, pad_b;
+    float in_a[BLOCK], in_b[BLOCK];
+    float ref_la[FRAMES], ref_ra[FRAMES], ref_lb[FRAMES], ref_rb[FRAMES];
+    float alt_la[FRAMES], alt_ra[FRAMES], alt_lb[FRAMES], alt_rb[FRAMES];
+    uint32_t i;
+    float worst = 0.0f, peak_a = 0.0f, peak_b = 0.0f;
+
+    CHECK(mem_a && mem_b, "pad-audio FX context storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    CHECK(a && b, "pad-audio FX contexts initialized");
+    if (!a || !b)
+        goto done;
+    pad_mem_a = (uint8_t *)malloc(pad_bytes);
+    pad_mem_b = (uint8_t *)malloc(pad_bytes);
+    CHECK(pad_mem_a && pad_mem_b, "pad-audio external state pools allocated");
+    if (!pad_mem_a || !pad_mem_b)
+        goto done;
+    for (i = 0; i < BLOCK; i++) {
+        in_a[i] = 0.28f * sinf(6.2831853f * (float)i / 47.0f);
+        in_b[i] = (i & 1u) ? 0.22f : -0.18f;
+    }
+    brk_fx_slot_defaults(&pad_a, FXT_DRIVE);
+    pad_a.on = 1u;
+    pad_a.p[0] = 0.75f;
+    pad_a.mix = 1.0f;
+    brk_fx_slot_defaults(&pad_b, FXT_CRUNCH);
+    pad_b.on = 1u;
+    pad_b.p[0] = 0.35f;
+    pad_b.p[1] = 0.55f;
+    pad_b.mix = 1.0f;
+
+    setup_fx_pad_audio_context(a, pad_mem_a, &pad_a);
+    setup_fx_pad_audio_context(b, pad_mem_b, &pad_b);
+    render_fx_pad_audio_context(a, in_a, ref_la, ref_ra);
+    render_fx_pad_audio_context(b, in_b, ref_lb, ref_rb);
+    for (i = 0; i < FRAMES; i++) {
+        float va = fabsf(ref_la[i]) + fabsf(ref_ra[i]);
+        float vb = fabsf(ref_lb[i]) + fabsf(ref_rb[i]);
+        if (va > peak_a) peak_a = va;
+        if (vb > peak_b) peak_b = vb;
+    }
+    CHECK(peak_a > 0.01f && peak_b > 0.01f,
+          "independent DRIVE and CRUNCH pad voices produce audio");
+
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    setup_fx_pad_audio_context(a, pad_mem_a, &pad_a);
+    setup_fx_pad_audio_context(b, pad_mem_b, &pad_b);
+    for (i = 0; i < BLOCKS; i++) {
+        brk_fx_process_ctx(a, in_a, 0, 0, 0, 0, alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(b, in_b, 0, 0, 0, 0, alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
+    }
+    for (i = 0; i < FRAMES; i++) {
+        float d = fabsf(ref_la[i] - alt_la[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_ra[i] - alt_ra[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_lb[i] - alt_lb[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_rb[i] - alt_rb[i]);
+        if (d > worst) worst = d;
+    }
+    CHECK(worst < 1e-6f,
+          "independent FX pad DSP and external state remain isolated when interleaved");
+
+done:
+    free(pad_mem_a);
+    free(pad_mem_b);
+    free(raw_a);
+    free(raw_b);
+}
+
 static void test_fx_pad_buffer_context_isolation(void)
 {
     const size_t bytes = brk_fx_context_size();
@@ -819,6 +919,7 @@ done:
     test_fx_dub_audio_context_isolation();
     test_fx_source_route_context_isolation();
     test_fx_pad_buffer_context_isolation();
+    test_fx_pad_audio_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
