@@ -1021,7 +1021,7 @@ BRK_COLD static void slot_block(fx_slot_state_pool_t *pool, reverb_state_t *r, f
                                           * the slope (1 - 1/ratio), the level after (the make-up, its gain, the
                                           * output); each the band's amount of brk_mbc_t's threshold and ratio */
         const float amt[3] = {p0, p1, p2};
-        const brk_mbc_t *m = (const brk_mbc_t *)&slot_state_pool.mbc[k];
+        const brk_mbc_t *m = (const brk_mbc_t *)&pool->mbc[k];
         float out = c_exp2(brk_mb_db24(m->out) * 0.16610f);
         uint32_t b;
         c->c = svf_coef(brk_mb_xlo_hz(m->xlo), 0.0f);
@@ -1546,7 +1546,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     fx = *(const brk_fx_t *)&p_fx;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
-    for (dub_k = 0; dub_k < BRK_FX_SLOTS && slot_of(dub_k)->type != FXT_DELAY; dub_k++)
+    for (dub_k = 0; dub_k < BRK_FX_SLOTS && slot_of(&slot_state_pool, dub_k)->type != FXT_DELAY; dub_k++)
         ;
     if (dub_pool.lines) {                           /* the two DUBs' settings (their lines fixed halves) */
         brk_dub_params_t pc = *(const brk_dub_params_t *)&p_dub[BRK_DUB_CHAIN];
