@@ -78,7 +78,11 @@ typedef struct {
     uint32_t bar, held_mask, reset_seen, pads_now, rng;
 } brk_scheduler_state_t;
 static brk_scheduler_state_t scheduler_state = {.step = -1, .last_slice = -1, .rng = 0x1234567u};
-static float tape = 1.0f;                /* tape stop: 1 running .. 0 stopped */
+typedef struct {
+    float tape_speed;
+    uint8_t half_double_latched;
+} brk_modifier_state_t;
+static brk_modifier_state_t modifier_state = {.tape_speed = 1.0f};
 typedef struct {
     float to_next;                       /* samples to the next scheduler_state.step */
     float sync_rate;                      /* the MIDI PLL's small frequency correction */
@@ -127,11 +131,10 @@ typedef struct {
     uint8_t on, initializing;
 } brk_scratch_state_t;
 static brk_scratch_state_t scratch_state; /* 0 none, 1 the hand on, 2 let go and spinning back */
-/* HALF SPEED's MODE (1.10): DOUBLE lives there. p_hmode as set; hlf_dbl as it was when the pad went down */
+/* HALF SPEED's MODE (1.10): DOUBLE lives there. p_hmode as set; modifier_state.half_double_latched as it was when the pad went down */
 static volatile int p_hmode;
 static volatile int8_t p_half_pitch;
-static uint8_t hlf_dbl;
-#define DBL_HELD() (((scheduler_state.pads_now >> PAD_HALF) & 1u) && hlf_dbl)
+#define DBL_HELD() (((scheduler_state.pads_now >> PAD_HALF) & 1u) && modifier_state.half_double_latched)
 /* GLITCH (1.10): the part playing, its treatment, and the treatments' state */
 static volatile uint32_t p_rnd = RND_SHUFFLE | 2u << 8 | 50u << 16;   /* RANDOM's MODE (brk_random) */
 typedef struct {
@@ -1076,8 +1079,8 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     }
     if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next scheduler_state.step (stopped: SPEED's
                                           * speed alone) */
-        hlf_dbl = (uint8_t)(p_hmode != 0);
-        double_state.arm = (uint8_t)(hlf_dbl && p_playing);
+        modifier_state.half_double_latched = (uint8_t)(p_hmode != 0);
+        double_state.arm = (uint8_t)(modifier_state.half_double_latched && p_playing);
     }
     if (off & 1u << PAD_HALF)
         double_state.arm = double_state.on = 0u, double_state.remaining = 0u;
@@ -1098,7 +1101,7 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         scratch_state.initializing = 1u;
         scratch_state.jog_origin = p_jog;
         scratch_state.target = scratch_state.position = scratch_state.record_position = 0.0f;
-        tape = 1.0f;
+        modifier_state.tape_speed = 1.0f;
     }
     if (off & 1u << PAD_TAPESTOP && scratch_state.on) {   /* let go: it spins back up; stopped, it fades away */
         scratch_state.on = 2u;
@@ -1595,7 +1598,7 @@ static void ly_step(uint32_t st)
     }
 }
 /* one sample of the layer (and the break's cut), the transport's speed sp (HALF and the tape) */
-static float ly_sample(int playing, float sl, float half, float tape)
+static float ly_sample(int playing, float sl, float half, float tape_speed)
 {
     float y = 0.0f, ys = 0.0f, cut = 1.0f;
     uint32_t i, v, nsv = layer_state.voice_config >> 4;
@@ -1632,7 +1635,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
             }
         }
         if (playing)                     /* on the bars, with the tempo, HALF and the tape */
-            l->pos += (float)layer_state.source[i].len / ((float)layer_state.source[i].bars * 16.0f * sl) * half * tape;
+            l->pos += (float)layer_state.source[i].len / ((float)layer_state.source[i].bars * 16.0f * sl) * half * tape_speed;
     }
     for (v = 0; v < BRK_LY_SV; v++) {
         ly_shot_t *o = &layer_state.shots[v];
@@ -1683,7 +1686,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
             x += ((float)ly_at(&o->dec, d, len, ip + 1u, 0) - x) * fr;
         ys += x * o->amp * o->env * (float)(c & 127u) * 0.01f;
         if (!o->chromatic) o->env *= o->dk;
-        o->pos += o->inc * tape * (layer_state.shot_sources[o->shot].bpm_x100 >= 4000u ? half : 1.0f);
+        o->pos += o->inc * modifier_state.tape_speed * (layer_state.shot_sources[o->shot].bpm_x100 >= 4000u ? half : 1.0f);
         if (o->pos >= (float)len) {
             if (md == SHM_LOOP && (o->held || (o->chromatic && o->env_stage == 3u)) && !o->rel) {
                 o->pos -= (float)len;
@@ -1739,7 +1742,7 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
     uint32_t k;
     if (scratch_state.initializing) {                      /* the record's own spin when the hand came down */
         scratch_state.initializing = 0u;
-        scratch_state.velocity = norm * tape;
+        scratch_state.velocity = norm * modifier_state.tape_speed;
         scratch_state.gain = 1.0f;
     }
     scratch_state.target += (T - scratch_state.target) * A;
@@ -1988,7 +1991,7 @@ void brk_render(float *out, uint32_t n)
     }
     if (repeat_state.roll_pad >= 0 && repeat_state.roll_slice >= 0)    /* the settings, followed while the pads are held */
         repeat_state.roll_len = ROLL_STEPS[p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS] * sl;
-    half = (pads >> PAD_HALF) & 1u && !hlf_dbl ? brk_clampf(p_ps.half_speed, 0.25f, 0.75f) : 1.0f;
+    half = (pads >> PAD_HALF) & 1u && !modifier_state.half_double_latched ? brk_clampf(p_ps.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
         glitch_state.on = 0u;
     if ((pads >> PAD_REVERSE) & 1u)
@@ -2131,13 +2134,13 @@ void brk_render(float *out, uint32_t n)
         }
         /* tape stop: stop_beats down to nothing, spin_steps back up */
         if ((scheduler_state.pads_now >> PAD_TAPESTOP) & 1u && p_ps.stop_mode != STOP_SCRATCH) {
-            tape -= 1.0f / (brk_clampf(p_ps.stop_beats, 0.25f, 4.0f) * 4.0f * sl);
-            if (tape < 0.0f)
-                tape = 0.0f;
-        } else if (tape < 1.0f) {
-            tape += 1.0f / (brk_clampf(p_ps.spin_steps, 0.25f, 8.0f) * sl);
-            if (tape > 1.0f)
-                tape = 1.0f;
+            modifier_state.tape_speed -= 1.0f / (brk_clampf(p_ps.stop_beats, 0.25f, 4.0f) * 4.0f * sl);
+            if (modifier_state.tape_speed < 0.0f)
+                modifier_state.tape_speed = 0.0f;
+        } else if (modifier_state.tape_speed < 1.0f) {
+            modifier_state.tape_speed += 1.0f / (brk_clampf(p_ps.spin_steps, 0.25f, 8.0f) * sl);
+            if (modifier_state.tape_speed > 1.0f)
+                modifier_state.tape_speed = 1.0f;
         }
         {
             float fxp = 0.0f;            /* the pads' own pitch: HALF, DOUBLE, GLITCH and the roll's ramp */
@@ -2151,7 +2154,7 @@ void brk_render(float *out, uint32_t n)
                 fxp += (glitch_state.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glitch_state.age / (glitch_state.length > 1.0f ? glitch_state.length : 1.0f), 0.0f, 1.0f);
             fxp += K0->pitch;
             pf = brk_exp2f((p_pitch + repeat_state.step_pitch + fxp) * (1.0f / 12.0f));
-            inc = ratio * half * tape;
+            inc = ratio * half * modifier_state.tape_speed;
             if (!keep) {                 /* SPEED: the pitch is the speed */
                 inc *= pf;
                 pf = 1.0f;
@@ -2182,7 +2185,7 @@ void brk_render(float *out, uint32_t n)
             }
         }
         if (voice_state.layer_voices[0].active | voice_state.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
-            float lpf = brk_exp2f((p_pitch + K1->pitch) * (1.0f / 12.0f)), linc = ratio * half * tape;
+            float lpf = brk_exp2f((p_pitch + K1->pitch) * (1.0f / 12.0f)), linc = ratio * half * modifier_state.tape_speed;
             if (!keep) {
                 linc *= lpf;
                 lpf = 1.0f;
@@ -2202,10 +2205,10 @@ void brk_render(float *out, uint32_t n)
         timing_state.gate_amp += (g - timing_state.gate_amp) * 0.02f;
         lifecycle_state.mute_gain += ((lifecycle_state.mute_request ? 0.0f : 1.0f) - lifecycle_state.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
         {
-            float k = (1.0f / 32768.0f) * timing_state.gate_amp * lifecycle_state.mute_gain * (tape < 0.02f ? tape * 50.0f : 1.0f);
+            float k = (1.0f / 32768.0f) * timing_state.gate_amp * lifecycle_state.mute_gain * (modifier_state.tape_speed < 0.02f ? modifier_state.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
             {
-                float layer = ly_sample(playing, sl, half, tape);
+                float layer = ly_sample(playing, sl, half, modifier_state.tape_speed);
                 if (handoff_state.cut_complete) {         /* the fill's final sample has rendered: land on this exact sample */
                     lifecycle_state.pending_swap = handoff_state.cut_active_dest;
                     handoff_state.cut_active_dest = 0;
@@ -2216,7 +2219,7 @@ void brk_render(float *out, uint32_t n)
                     handoff_state.cut_active_shot = -1;
                 }
                 if (layer_state.overlay_output) {            /* the layer: the loops on their bars, the shots; STOP fades it */
-                    float kl = (1.0f / 32768.0f) * lifecycle_state.mute_gain * (tape < 0.02f ? tape * 50.0f : 1.0f);
+                    float kl = (1.0f / 32768.0f) * lifecycle_state.mute_gain * (modifier_state.tape_speed < 0.02f ? modifier_state.tape_speed * 50.0f : 1.0f);
                     if (layer_state.shot_output) {        /* (ROUTE: the shots on their own bus) */
                         layer_state.shot_output[i] = layer_state.overlay_sample * kl;
                         layer -= layer_state.overlay_sample;
@@ -2245,7 +2248,7 @@ void brk_render(float *out, uint32_t n)
     lifecycle_state.status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
     lifecycle_state.status.roll_n = (uint16_t)repeat_state.roll_count;
     lifecycle_state.status.roll_slice = repeat_state.roll_slice;
-    lifecycle_state.status.tape = tape;
+    lifecycle_state.status.tape = modifier_state.tape_speed;
     lifecycle_state.status.scr = scratch_state.on;
     lifecycle_state.status.scr_pos = scratch_state.record_position;
     lifecycle_state.status.scr_speed = scratch_state.speed;
@@ -2346,7 +2349,7 @@ BRK_COLD void brk_init(void)
     scheduler_state.bar = scheduler_state.held_mask = scheduler_state.pads_now = p_pads = 0u;
     p_playing = 0;
     timing_state.to_next = 0.0f;
-    tape = timing_state.gate_amp = 1.0f;
+    modifier_state.tape_speed = timing_state.gate_amp = 1.0f;
     repeat_state.roll_slice = -1;
     repeat_state.roll_arm = 0u;
     repeat_state.roll_pad = -1;
