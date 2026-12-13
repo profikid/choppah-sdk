@@ -100,7 +100,6 @@ static brk_fxslot_t ext_sl[BRK_FX_SLOTS - BRK_FX_SAVED];           /* (the rende
 #define BG_HITS 12u
 static uint16_t hit_soff[BG_HITS], hit_roff[BG_HITS];
 static uint8_t hit_sidx[BG_HITS], hit_rbits[BG_HITS], hit_ns, hit_nr;
-static uint32_t fx_i;                    /* the sample of the block fx_samples is on (BAND GATE's hits) */
 typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
 /* the pads' voices (PRD B-55): their slots as set, which are on; the render's copies, each one's gate (eased), its
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
@@ -839,8 +838,11 @@ void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m)
     if (slot < BRK_FX_SLOTS)
         *(brk_mbc_t *)&p_mbc[slot] = *m;   /* (whole, as brk_fx_set: the render copies it per block) */
 }
-static int rv_taken;                     /* a slot has the reverb this block (the first REVERB in the chain) */
-static float cur_throw, cur_verb;        /* this sample's throws into the delay and the reverb */
+typedef struct {
+    uint32_t sample_index;
+    uint8_t reverb_taken;
+    float cur_throw, cur_verb;
+} fx_block_state_t;
 
 
 /* a slot's modulator, once a block: its phase on the tempo, S&H's new value each cycle, ENV the slot's input followed
@@ -881,7 +883,7 @@ BRK_COLD static void mod_block(uint32_t k, uint32_t n, const float *x)
     md[k].p[3] = f->mix;
 }
 
-BRK_COLD static void slot_block(reverb_state_t *r, uint32_t k, const float *x)
+BRK_COLD static void slot_block(reverb_state_t *r, fx_block_state_t *block, uint32_t k, const float *x)
 {
     const brk_fxslot_t *f = slot_of(k);
     slot_st_t *s = st[k];
@@ -898,7 +900,7 @@ BRK_COLD static void slot_block(reverb_state_t *r, uint32_t k, const float *x)
         s->type = (uint8_t)t;
         s->hz_s = 30.0f * c_exp2(p0 * 9.06f);
         s->gr = 1.0f;
-        if (t == FXT_REVERB && !rv_taken)
+        if (t == FXT_REVERB && !block->reverb_taken)
             rv_clear(r);                  /* a reverb put in: its tail from silence (not one that is in use) */
     }
     c->type = (uint8_t)t;
@@ -960,11 +962,11 @@ BRK_COLD static void slot_block(reverb_state_t *r, uint32_t k, const float *x)
         c->qi = (uint8_t)(brk_idx(x0, 3u) | (x1 >= 0.5f ? 4u : 0u));   /* the wave (SINE TRI SQUARE), 4: AM */
         break;
     case FXT_REVERB:                     /* a: decay, b: damping, g: pre-delay (22.05 kHz samples) */
-        if (rv_taken || !c->on) {        /* (one reverb: a second passes the sound on) */
+        if (block->reverb_taken || !c->on) {        /* (one reverb: a second passes the sound on) */
             c->on = 0u;
             break;
         }
-        rv_taken = 1;
+        block->reverb_taken = 1;
         c->a = 0.25f + 0.72f * p0;
         c->b = 0.0005f + 0.7f * p1;
         c->g = (float)(uint32_t)(p2 * (float)(RV_PRE - 2u));
@@ -1077,7 +1079,7 @@ BRK_COLD static void slot_block(reverb_state_t *r, uint32_t k, const float *x)
     }
 }
 
-BRK_INL void slot_run(reverb_state_t *r, uint32_t k, float *xl, float *xr)
+BRK_INL void slot_run(reverb_state_t *r, fx_block_state_t *block, uint32_t k, float *xl, float *xr)
 {
     slot_st_t *s = st[k];
     const slot_c_t *c = &sc[k];
@@ -1282,13 +1284,13 @@ BRK_INL void slot_run(reverb_state_t *r, uint32_t k, float *xl, float *xr)
                                           * back at full over the untouched sound */
         dub_t *d = &dub_pool.lines[BRK_DUB_CHAIN];
         float el, er;
-        dl_run(&d->c, &d->s, d->buf, d->n, 0.5f * (yl + yr) * d->s.mix_s + cur_throw, &el, &er);
+        dl_run(&d->c, &d->s, d->buf, d->n, 0.5f * (yl + yr) * d->s.mix_s + block->cur_throw, &el, &er);
         *xl = yl + el;
         *xr = yr + er;
         return;
     }
     case FXT_REVERB: {                   /* the plate at half the rate: a new pair of outputs every other sample */
-        float in = 0.5f * (yl + yr) + cur_verb, ol, or_;
+        float in = 0.5f * (yl + yr) + block->cur_verb, ol, or_;
         if (r->odd) {
             r->yo_l = r->y_l;
             r->yo_r = r->y_r;
@@ -1343,7 +1345,7 @@ BRK_INL void slot_run(reverb_state_t *r, uint32_t k, float *xl, float *xr)
             if (trig == BG_DUCK)
                 want = 1.0f - want;
         } else {                         /* STEP, SLICE: each hit opens it for 5 ms, then it lets go */
-            while (s->mb_n < c->ntg && c->tg[s->mb_n] <= fx_i) {
+            while (s->mb_n < c->ntg && c->tg[s->mb_n] <= block->sample_index) {
                 s->mb_n++;
                 s->w = 221u;
             }
@@ -1384,7 +1386,7 @@ BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl)
 }
 
 /* the block's samples and slots: app RAM on the FM-1; its audio helpers stay in RAM too */
-typedef struct { fx_master_state_t *master; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
+typedef struct { fx_master_state_t *master; fx_block_state_t *block; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
                  uint8_t pad_to[BRK_PAD_V]; const float *lay;
                  /* ROUTE: the sources given, sorted by their slot: samples, slot, share through, DJ filter's state
                   * (0: none), LOOPS or SHOTS (a pad's LAYER) */
@@ -1399,7 +1401,7 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
               dry = 0.0f, lys = 0.0f;
         uint32_t s, sn = 0u;
         (void)in;                        /* (the break comes in as ROUTE's first source) */
-        fx_i = i;
+        q->block->sample_index = i;
         xl = xr = x;
         for (s = 0; s < q->ns; s++) {    /* ROUTE: each source's share through (ev, in at its slot), the rest around */
             float v = q->sp[s][i];
@@ -1418,9 +1420,9 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
             h = svf_run(&q->master->dj_reverb, &q->djc, vb, &lp);
             vb = q->dj_hp ? h : lp;
         }
-        cur_throw = ec + dub_pool.vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
+        q->block->cur_throw = ec + dub_pool.vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
         dub_pool.vsend = 0.0f;
-        cur_verb = vb;
+        q->block->cur_verb = vb;
         for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain, slot by slot; then the pads' voices on the whole mix */
             float dl0 = 0.0f, dr0 = 0.0f, ul = 0.0f, ur = 0.0f, gw = 1.0f;
             uint32_t tr;
@@ -1447,7 +1449,7 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
                     float send;
                     if (gate < 1e-6f)
                         gate = dub_pool.pad_gate = 0.0f;
-                    send = x * gate + (q->dub_chain ? 0.0f : cur_throw);
+                    send = x * gate + (q->dub_chain ? 0.0f : q->block->cur_throw);
                     if (send != 0.0f || d->s.quiet < d->n) {   /* (nothing in, its whole line silent: idle) */
                         dl_run(&d->c, &d->s, d->buf, d->n, send, &el, &er);
                         xl += el * d->s.mix_s;
@@ -1489,7 +1491,7 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
                 if (a > md[k].pk_in)
                     md[k].pk_in = a;
             }
-            slot_run(&rv_state, k, &xl, &xr);
+            slot_run(&rv_state, q->block, k, &xl, &xr);
             if (k >= BRK_FX_SLOTS) {     /* the dry sound and what the pad adds (its wet, followed for its tail) */
                 float wl = (xl - ul) * gw * q->pads, wr = (xr - ur) * gw * q->pads, a = brk_absf(wl) + brk_absf(wr);
                 uint32_t v = k - BRK_FX_SLOTS;
@@ -1526,6 +1528,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                     float *l, float *r, uint32_t n, uint32_t pads)
 {
     uint32_t k, i;
+    fx_block_state_t block = {0};
     svf_c djc;
     float dj, dj_hz, wet;
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
@@ -1556,7 +1559,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
     dj_hz = dj_hp ? 20.0f * brk_exp2f(fx_master.dj_position * 8.2f) : 18000.0f * brk_exp2f(fx_master.dj_position * 7.8f);
     djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f) : 0.35f);
-    rv_taken = 0;
+    block.reverb_taken = 0;
     pads_on = p_pad_on;
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
         brk_fxx_t xx;
@@ -1582,7 +1585,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         f = slot_of(k);
         fxx_get(k, f->type < BRK_NFXT ? f->type : FXT_EMPTY, &xx);
         mod_block(k, n, xx.x);
-        slot_block(&rv_state, k, xx.x);
+        slot_block(&rv_state, &block, k, xx.x);
     }
     if (shed_hit && (!shed_lv || shed_n < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
         if (shed_lv < BRK_FX_ALL)
@@ -1601,6 +1604,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     {
         fx_q_t q;
         q.master = &fx_master;
+        q.block = &block;
         q.djc = djc;
         q.dub_chain = dub_k < BRK_FX_SLOTS && sc[dub_k].on;
         q.wet = wet;
