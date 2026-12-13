@@ -123,6 +123,9 @@ if(BUILD_TESTING)
             -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
             -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/installed-consumer
             -DCONFIG=$<CONFIG>
+            "-DCMAKE_C_FLAGS=${CMAKE_C_FLAGS}"
+            "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+            "-DCMAKE_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/installed-consumer.cmake
     )
 endif()
