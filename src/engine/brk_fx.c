@@ -92,8 +92,15 @@ typedef struct {
 } slot_st_t;
 /* each slot's state: the chain's first four here, slots 5 and 6 and the pads' voices in the caller's RAM (the pool:
  * brk_fx_pad_buffer; 0: none, and those pass the sound on) */
-static slot_st_t st_chain[BRK_FX_SAVED];
-static slot_st_t *st[BRK_FX_ALL] = {&st_chain[0], &st_chain[1], &st_chain[2], &st_chain[3]};
+typedef struct {
+    slot_st_t chain[BRK_FX_SAVED];
+    slot_st_t *external[BRK_FX_ALL - BRK_FX_SAVED]; /* slots 5/6 and pads: caller-owned storage */
+} fx_slot_state_pool_t;
+static fx_slot_state_pool_t slot_state_pool;
+static slot_st_t *slot_state(uint32_t k)
+{
+    return k < BRK_FX_SAVED ? &slot_state_pool.chain[k] : slot_state_pool.external[k - BRK_FX_SAVED];
+}
 static volatile brk_fxslot_t p_ext[BRK_FX_SLOTS - BRK_FX_SAVED];   /* the chain's slots 5 and 6 as set */
 static brk_fxslot_t ext_sl[BRK_FX_SLOTS - BRK_FX_SAVED];           /* (the render's copies) */
 /* this block's hits (brk_fx_hits): the steps (offset, the bar's 16th) and the slices (offset, role bits) */
@@ -710,9 +717,9 @@ void brk_fx_pad_buffer(void *mem)
     uint32_t v;
     p_pad_on = 0u;
     for (v = BRK_FX_SAVED; v < BRK_FX_ALL; v++) {
-        st[v] = mem ? (slot_st_t *)((uint8_t *)mem + (v - BRK_FX_SAVED) * BRK_PAD_ST_BYTES) : 0;
-        if (st[v])
-            st[v]->type = 0xFFu;         /* (its state from nothing when it first plays) */
+        slot_state_pool.external[v - BRK_FX_SAVED] = mem ? (slot_st_t *)((uint8_t *)mem + (v - BRK_FX_SAVED) * BRK_PAD_ST_BYTES) : 0;
+        if (slot_state(v))
+            slot_state(v)->type = 0xFFu;         /* (its state from nothing when it first plays) */
     }
 }
 void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on)
@@ -886,7 +893,7 @@ BRK_COLD static void mod_block(uint32_t k, uint32_t n, const float *x)
 BRK_COLD static void slot_block(reverb_state_t *r, fx_block_state_t *block, uint32_t k, const float *x)
 {
     const brk_fxslot_t *f = slot_of(k);
-    slot_st_t *s = st[k];
+    slot_st_t *s = slot_state(k);
     slot_c_t *c = &sc[k];
     float p0 = brk_clampf(f->p[0], 0.0f, 1.0f), p1 = brk_clampf(f->p[1], 0.0f, 1.0f), p2 = brk_clampf(f->p[2], 0.0f, 1.0f);
     float x0 = brk_clampf(x[0], 0.0f, 1.0f), x1 = brk_clampf(x[1], 0.0f, 1.0f), x2 = brk_clampf(x[2], 0.0f, 1.0f);
@@ -1081,7 +1088,7 @@ BRK_COLD static void slot_block(reverb_state_t *r, fx_block_state_t *block, uint
 
 BRK_INL void slot_run(reverb_state_t *r, fx_block_state_t *block, uint32_t k, float *xl, float *xr)
 {
-    slot_st_t *s = st[k];
+    slot_st_t *s = slot_state(k);
     const slot_c_t *c = &sc[k];
     float yl = *xl, yr = *xr, lp;
     uint32_t i;
@@ -1377,11 +1384,11 @@ BRK_INL void slot_run(reverb_state_t *r, fx_block_state_t *block, uint32_t k, fl
 
 BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl)
 {
-    uint32_t b, live = slot < BRK_FX_SLOTS && st[slot] && sc[slot].on && sc[slot].type == FXT_MBCOMP &&
-                       st[slot]->type == FXT_MBCOMP;
+    uint32_t b, live = slot < BRK_FX_SLOTS && slot_state(slot) && sc[slot].on && sc[slot].type == FXT_MBCOMP &&
+                       slot_state(slot)->type == FXT_MBCOMP;
     for (b = 0; b < MB_BANDS; b++) {     /* (single words, read from the main loop) */
-        gr[b] = live ? st[slot]->mb_g[b] : 1.0f;
-        lvl[b] = live ? st[slot]->mb_env[b] : 0.0f;
+        gr[b] = live ? slot_state(slot)->mb_g[b] : 1.0f;
+        lvl[b] = live ? slot_state(slot)->mb_env[b] : 0.0f;
     }
 }
 
@@ -1564,7 +1571,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
         brk_fxx_t xx;
         brk_fxslot_t *f;
-        if (!st[k]) {                    /* (no state given: it passes the sound on) */
+        if (!slot_state(k)) {                    /* (no state given: it passes the sound on) */
             sc[k].on = 0u;
             continue;
         }
@@ -1578,7 +1585,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                 continue;
             }
             if (!(pad_busy >> v & 1u))
-                st[k]->type = 0xFFu;     /* (sounding again from silence: its state from nothing) */
+                slot_state(k)->type = 0xFFu;     /* (sounding again from silence: its state from nothing) */
             pad_busy |= 1u << v;
             pad_sl[v].on = 1u;
         }
