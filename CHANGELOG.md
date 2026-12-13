@@ -2,9 +2,17 @@
 
 ## Unreleased
 
-- Split stateless math, ADPCM, sample-preparation and Slice Map analysis utilities into independently linkable CMake components.
-- Keep playback and FX together as `choppah::core` until engine state ownership is context-based.
-- Add standalone and installed-package component link tests.
+## 0.3.0-preview.1
+
+- Add opaque caller-owned playback contexts with queried size/alignment, initialization, reset and context-specific rendering.
+- Add context-aware playback controls, event readers, MIDI sync, layer controls and Slice Map role/drum controls while preserving legacy default-instance wrappers.
+- Add caller-owned FX contexts and document one-to-one playback/FX pairing.
+- Prove two paired playback+FX instances remain isolated when rendering blocks are interleaved.
+- Fix a Slice Map role-hit path that previously routed voice starts and role events to the default playback instance.
+- Keep stateless math, ADPCM and sample-preparation utilities independently linkable.
+- Expand C99 integration, lifecycle, ownership, threading and release documentation.
+
+This remains a preview release. The public context APIs are available, but the ABI and control/render concurrency contract are not frozen for 1.0.
 
 ## 0.2.0-preview
 

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ChoppahCore
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Portable CHOPPAH C99 break engine SDK"
     LANGUAGES C CXX
 )
