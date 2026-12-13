@@ -1420,9 +1420,9 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
             h = svf_run(&q->master->dj_reverb, &q->djc, vb, &lp);
             vb = q->dj_hp ? h : lp;
         }
-        block->cur_throw = ec + dub_pool.vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
+        q->block->cur_throw = ec + dub_pool.vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
         dub_pool.vsend = 0.0f;
-        block->cur_verb = vb;
+        q->block->cur_verb = vb;
         for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain, slot by slot; then the pads' voices on the whole mix */
             float dl0 = 0.0f, dr0 = 0.0f, ul = 0.0f, ur = 0.0f, gw = 1.0f;
             uint32_t tr;
@@ -1449,7 +1449,7 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
                     float send;
                     if (gate < 1e-6f)
                         gate = dub_pool.pad_gate = 0.0f;
-                    send = x * gate + (q->dub_chain ? 0.0f : block->cur_throw);
+                    send = x * gate + (q->dub_chain ? 0.0f : q->block->cur_throw);
                     if (send != 0.0f || d->s.quiet < d->n) {   /* (nothing in, its whole line silent: idle) */
                         dl_run(&d->c, &d->s, d->buf, d->n, send, &el, &er);
                         xl += el * d->s.mix_s;
