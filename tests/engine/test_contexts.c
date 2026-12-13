@@ -133,6 +133,58 @@ static void paired_render_block(brk_engine_context_t *play, brk_fx_context_t *fx
     brk_fx_process_ctx(fx, dry, 0, echo, verb, 0, left, right, BLOCK, 0u);
 }
 
+static void test_fx_dub_buffer_context_isolation(void)
+{
+    const size_t bytes = brk_fx_context_size();
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, 8u, &raw_a);
+    void *mem_b = aligned_storage(bytes, 8u, &raw_b);
+    brk_fx_context_t *a, *b;
+    const uint32_t samples = 32768u;
+    int16_t *delay_a = 0, *delay_b = 0;
+
+    CHECK(mem_a && mem_b, "DUB-isolation FX context storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    CHECK(a && b, "DUB-isolation FX contexts initialized");
+    if (!a || !b)
+        goto done;
+
+    delay_a = (int16_t *)malloc((size_t)samples * sizeof(int16_t));
+    delay_b = (int16_t *)malloc((size_t)samples * sizeof(int16_t));
+    CHECK(delay_a && delay_b, "DUB-isolation delay buffers allocated");
+    if (!delay_a || !delay_b)
+        goto done;
+    memset(delay_a, 0x31, (size_t)samples * sizeof(int16_t));
+    memset(delay_b, 0x52, (size_t)samples * sizeof(int16_t));
+
+    brk_fx_delay_buffer_ctx(a, delay_a, samples);
+    CHECK(brk_fx_dub_available_ctx(a, BRK_DUB_PAD),
+          "context A binds its own DUB delay pool");
+    CHECK(delay_b[0] == (int16_t)0x5252,
+          "binding context A does not initialize context B's delay memory");
+
+    brk_fx_delay_buffer_ctx(b, delay_b, samples);
+    CHECK(brk_fx_dub_available_ctx(b, BRK_DUB_PAD),
+          "context B binds its own DUB delay pool");
+    CHECK(brk_fx_dub_available_ctx(a, BRK_DUB_PAD),
+          "binding context B leaves context A's DUB pool available");
+
+    brk_fx_delay_buffer_ctx(a, 0, 0u);
+    CHECK(!brk_fx_dub_available_ctx(a, BRK_DUB_PAD),
+          "clearing context A releases only its DUB binding");
+    CHECK(brk_fx_dub_available_ctx(b, BRK_DUB_PAD),
+          "clearing context A does not affect context B's DUB binding");
+
+done:
+    free(delay_a);
+    free(delay_b);
+    free(raw_a);
+    free(raw_b);
+}
+
 static void test_paired_playback_fx_contexts(void)
 {
     const size_t play_bytes = brk_engine_context_size();
@@ -433,6 +485,7 @@ done:
     test_role_context_isolation();
     test_paired_playback_fx_contexts();
     test_layer_context_isolation();
+    test_fx_dub_buffer_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
