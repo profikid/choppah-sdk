@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include "choppah/engine/brk.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Opaque, caller-owned playback state. The legacy brk_* API still targets its default instance. */
+typedef struct brk_engine_context brk_engine_context_t;
+
+/* Allocate at least size bytes with the reported alignment. Init returns NULL on bad size/alignment.
+ * No heap allocation is performed by init, reset or render. */
+size_t brk_engine_context_size(void);
+size_t brk_engine_context_alignment(void);
+brk_engine_context_t *brk_engine_context_init(void *memory, size_t bytes);
+
+/* Reset while the audio render is stopped. Mirrors brk_init(): clears playback/layer runtime and restores
+ * defaults; caller-owned PCM/source memory is never freed. Layer sources must be registered again. */
+void brk_engine_context_reset(brk_engine_context_t *ctx);
+
+/* Audio callback entry for this context. Mono float output, allocation-free and non-blocking. */
+void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n);
+
+/* Context-specific counterparts to the legacy brk_* functions. Use one context consistently for all calls.
+ * Break PCM and layer ADPCM data remain caller-owned and must outlive their last render/handoff. Use one FX
+ * context per playback context. The control API keeps the existing single-producer/main-loop contract. */
+void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars);
+void brk_ly_loop_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg);
+void brk_ly_want_ctx(brk_engine_context_t *ctx, uint32_t i, int on, uint32_t q);
+void brk_ly_restart_ctx(brk_engine_context_t *ctx, uint32_t i);
+void brk_ly_shot_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100);
+void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg);
+void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release);
+void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down);
+void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down);
+void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots);
+void brk_ly_gain_ctx(brk_engine_context_t *ctx, float loops, float shots);
+void brk_ly_stop_ctx(brk_engine_context_t *ctx);
+void brk_ly_clear_ctx(brk_engine_context_t *ctx);
+void brk_ly_status_ctx(brk_engine_context_t *ctx, brk_ly_status_t *s);
+void brk_overlay_ctx(brk_engine_context_t *ctx, const uint8_t *adpcm, uint32_t len, uint32_t bars);
+void brk_overlay_on_ctx(brk_engine_context_t *ctx, int on);
+void brk_overlay_out_ctx(brk_engine_context_t *ctx, float *o);
+void brk_shots_out_ctx(brk_engine_context_t *ctx, float *o);
+void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p);
+void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f);
+void brk_sends_ctx(brk_engine_context_t *ctx, float *echo, float *verb);
+void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, const brk_keyset_t *k);
+void brk_set_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b);
+void brk_mute_ctx(brk_engine_context_t *ctx, int on);
+void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples);
+void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head);
+void brk_rebase_ctx(brk_engine_context_t *ctx, const brk_break_t *from, const brk_break_t *to);
+void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi);
+void brk_swap_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b);
+int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, const brk_break_t *b);
+int brk_cut_busy_ctx(brk_engine_context_t *ctx);
+const brk_break_t *brk_get_break_ctx(brk_engine_context_t *ctx);
+void brk_play_ctx(brk_engine_context_t *ctx, int on);
+void brk_reset_ctx(brk_engine_context_t *ctx);
+void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm);
+float brk_get_tempo_ctx(brk_engine_context_t *ctx);
+void brk_pitch_ctx(brk_engine_context_t *ctx, float st);
+void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms);
+void brk_half_ctx(brk_engine_context_t *ctx, int h);
+void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
+int brk_get_half_ctx(brk_engine_context_t *ctx);
+void brk_swing_ctx(brk_engine_context_t *ctx, float s);
+void brk_gate_ctx(brk_engine_context_t *ctx, float g);
+void brk_snap_ctx(brk_engine_context_t *ctx, float slices);
+void brk_gen_ctx(brk_engine_context_t *ctx, const brk_gen_t *g);
+void brk_seed_ctx(brk_engine_context_t *ctx, uint32_t seed);
+void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s);
+void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk_step_t *s);
+void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel);
+void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down);
+void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down);
+void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents);
+void brk_half_mode_ctx(brk_engine_context_t *ctx, int dbl);
+void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch);
+void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word);
+void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice);
+void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, int pitch, int down);
+void brk_random_ctx(brk_engine_context_t *ctx, uint32_t word);
+void brk_randomize_ctx(brk_engine_context_t *ctx);
+void brk_status_ctx(brk_engine_context_t *ctx, brk_status_t *st);
+uint32_t brk_renders_ctx(brk_engine_context_t *ctx);
+uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max);
+uint32_t brk_step_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *idx, uint32_t max);
+uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *bits, uint32_t max);
+void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age);
+uint32_t brk_step_len_samples_ctx(brk_engine_context_t *ctx);
+
+#ifdef __cplusplus
+}
+#endif

@@ -38,7 +38,7 @@ set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
 choppah_configure_library(choppah_sample_tools)
 target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 
-# Playback and FX still share process-global state and remain one indivisible engine.
+# The convenience core links playback and FX; each now exposes caller-owned context state.
 add_library(choppah_core STATIC
     src/engine/brk.c
     src/engine/brk_fx.c
@@ -99,6 +99,14 @@ if(BUILD_TESTING)
         COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
     )
     file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/engine-regression)
+
+    add_executable(choppah_sdk_contexts
+        tests/engine/test_contexts.c
+        tests/engine/brk_synth.c
+    )
+    target_include_directories(choppah_sdk_contexts PRIVATE tests/engine)
+    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::core)
+    add_test(NAME choppah_sdk_contexts COMMAND choppah_sdk_contexts)
 
     add_executable(choppah_sdk_cpp_smoke tests/cpp_smoke.cpp)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
