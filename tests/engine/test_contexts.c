@@ -290,6 +290,7 @@ static void test_layer_context_isolation(void)
     float dry_a[BLOCK], dry_b[BLOCK], overlay_a[BLOCK], overlay_b[BLOCK];
     float shots_a[BLOCK], shots_b[BLOCK];
     float ref_a[FRAMES], ref_b[FRAMES], alt_a[FRAMES], alt_b[FRAMES];
+    float ref_shot_a[FRAMES], ref_shot_b[FRAMES], alt_shot_a[FRAMES], alt_shot_b[FRAMES];
     uint32_t len_a = brk_synth_style_len(0u, RATE);
     uint32_t len_b = brk_synth_style_len(4u, RATE);
     uint32_t i;
@@ -316,33 +317,57 @@ static void test_layer_context_isolation(void)
 
     setup_layer_context(a, &break_a, adpcm_a, 0x1234u, 120.0f, 0.0f);
     setup_layer_context(b, &break_b, adpcm_b, 0x9876u, 174.0f, 5.0f);
+    brk_ly_shot_ctx(a, 0u, adpcm_a, 2048u, BRK_SR, 0u);
+    brk_ly_shot_cfg_ctx(a, 0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 0u));
+    brk_ly_hit_ctx(a, 0u, 1);
+    brk_ly_hit_ctx(a, 0u, 0);
     for (i = 0; i < BLOCKS; i++) {
         render_layer_block(a, dry_a, overlay_a, shots_a);
         memcpy(ref_a + i * BLOCK, overlay_a, sizeof(overlay_a));
+        memcpy(ref_shot_a + i * BLOCK, shots_a, sizeof(shots_a));
         render_layer_block(b, dry_b, overlay_b, shots_b);
         memcpy(ref_b + i * BLOCK, overlay_b, sizeof(overlay_b));
+        memcpy(ref_shot_b + i * BLOCK, shots_b, sizeof(shots_b));
+        if (i == 0u) {
+            brk_ly_status_ctx(a, &status_a);
+            brk_ly_status_ctx(b, &status_b);
+            CHECK(status_a.shots & 1u, "shot trigger stays with its playback context");
+            CHECK(status_b.shots == 0u, "another context receives no shot trigger");
+        }
     }
     brk_ly_status_ctx(a, &status_a);
     brk_ly_status_ctx(b, &status_b);
     CHECK((status_a.on & 1u) && (status_b.on & 1u), "each context starts its own layer loop");
+    CHECK(peak(ref_shot_a) > 0.01f && peak(ref_shot_b) < 1e-6f,
+          "only the context receiving the shot trigger produces shot output");
 
     a = brk_engine_context_init(mem_a, bytes);
     b = brk_engine_context_init(mem_b, bytes);
     setup_layer_context(a, &break_a, adpcm_a, 0x1234u, 120.0f, 0.0f);
     setup_layer_context(b, &break_b, adpcm_b, 0x9876u, 174.0f, 5.0f);
+    brk_ly_shot_ctx(a, 0u, adpcm_a, 2048u, BRK_SR, 0u);
+    brk_ly_shot_cfg_ctx(a, 0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 0u));
+    brk_ly_hit_ctx(a, 0u, 1);
+    brk_ly_hit_ctx(a, 0u, 0);
     for (i = 0; i < BLOCKS; i++) {
         render_layer_block(a, dry_a, overlay_a, shots_a);
         memcpy(alt_a + i * BLOCK, overlay_a, sizeof(overlay_a));
+        memcpy(alt_shot_a + i * BLOCK, shots_a, sizeof(shots_a));
         render_layer_block(b, dry_b, overlay_b, shots_b);
         memcpy(alt_b + i * BLOCK, overlay_b, sizeof(overlay_b));
+        memcpy(alt_shot_b + i * BLOCK, shots_b, sizeof(shots_b));
     }
     for (i = 0; i < FRAMES; i++) {
         float d = fabsf(ref_a[i] - alt_a[i]);
         if (d > worst) worst = d;
         d = fabsf(ref_b[i] - alt_b[i]);
         if (d > worst) worst = d;
+        d = fabsf(ref_shot_a[i] - alt_shot_a[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_shot_b[i] - alt_shot_b[i]);
+        if (d > worst) worst = d;
     }
-    CHECK(worst < 1e-6f, "layer loops remain isolated under interleaved context rendering");
+    CHECK(worst < 1e-6f, "layer loops and shots remain isolated under interleaved context rendering");
 
 done:
     free(pcm_a);
