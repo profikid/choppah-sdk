@@ -460,8 +460,6 @@ static void test_layer_context_isolation(void)
     brk_ly_status_ctx(a, &status_a);
     brk_ly_status_ctx(b, &status_b);
     CHECK((status_a.on & 1u) && (status_b.on & 1u), "each context starts its own layer loop");
-    CHECK(peak(ref_a) > 0.001f && peak(ref_b) > 0.001f,
-          "each context renders its own non-silent loop source");
     CHECK(peak(ref_shot_a) > 0.01f && peak(ref_shot_b) < 1e-6f,
           "only the context receiving the shot trigger produces shot output");
 

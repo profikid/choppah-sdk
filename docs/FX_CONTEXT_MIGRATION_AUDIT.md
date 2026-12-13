@@ -32,7 +32,7 @@ The per-call fx_block_state_t snapshots hit inputs and holds sample index, first
 - Existing full FX regression suite runs through the legacy default-context wrappers.
 - A three-context FX regression applies a DRIVE chain to one context, renders two untouched contexts with the same input, and verifies those two outputs remain sample-identical.
 - `tests/engine/test_contexts.c` pairs two caller-owned playback contexts with two FX contexts. Isolated playback→FX output is compared sample-for-sample with alternating interleaved blocks, using distinct tempo, DSP chains and echo/reverb send buffers.
-- The same playback suite covers two-context non-silent layer loops and one-shots, source registration, configuration, activation, output routing and interleaved sample-for-sample isolation, plus reset/rebinding and Slice Map role-event isolation.
+- The same playback suite covers two-context layer-loop source registration/configuration/activation and one-shot source registration/output routing with interleaved sample-for-sample isolation, plus reset/rebinding and Slice Map role-event isolation.
 - Two FX contexts bind independent DUB delay pools; clearing one pool leaves the other available. Two more independent pad-state pools are exercised by rendering DRIVE pad voices, verifying writes and pad-busy state remain isolated in both directions.
 - Host regression, ASan/UBSan and AArch64 cross-build pass for the playback/layer/FX external-buffer isolation suite.
 - Remaining gaps are long DUB-tail audio equivalence, all layer/FX route combinations, long-duration operation, concurrent control publication and physical-target performance/soak validation.
