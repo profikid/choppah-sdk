@@ -114,6 +114,12 @@ typedef struct {
     uint8_t ntg;
     uint16_t tg[BG_HITS];
 } slot_c_t;
+/* Pending trigger input copied into the render block before slot setup. */
+typedef struct {
+    uint16_t step_offset[BG_HITS], role_offset[BG_HITS];
+    uint8_t step_index[BG_HITS], role_bits[BG_HITS];
+    uint8_t step_count, role_count;
+} fx_hit_state_t;
 typedef struct {
     slot_st_t chain[BRK_FX_SAVED];
     slot_st_t *external[BRK_FX_ALL - BRK_FX_SAVED]; /* slots 5/6 and pads: caller-owned storage */
@@ -129,19 +135,14 @@ typedef struct {
     uint32_t pad_busy;
     volatile brk_fxx_t fxx[BRK_FX_ALL];
     volatile brk_mbc_t mbc[BRK_FX_SLOTS];
+    fx_hit_state_t pending_hits;
+    volatile uint32_t watch;
 } fx_slot_state_pool_t;
-static fx_slot_state_pool_t slot_state_pool;
+static fx_slot_state_pool_t slot_state_pool = {.watch = BRK_FX_ALL};
 static slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->chain[k] : pool->external[k - BRK_FX_SAVED];
 }
-/* Pending trigger input copied into the render block before slot setup. */
-typedef struct {
-    uint16_t step_offset[BG_HITS], role_offset[BG_HITS];
-    uint8_t step_index[BG_HITS], role_bits[BG_HITS];
-    uint8_t step_count, role_count;
-} fx_hit_state_t;
-static fx_hit_state_t pending_hits;
 typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
 /* the pads' voices (PRD B-55): their slots as set, which are on; the render's copies, each one's gate (eased), its
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
@@ -151,8 +152,7 @@ static volatile uint32_t shed_hit;       /* the platform: a render ran over 90 %
 static uint32_t shed_lv, shed_n;         /* slots shed now (from the chain's end), blocks till one comes back */
 void brk_fx_overload(void) { shed_hit = 1u; }
 uint32_t brk_fx_shed(void) { return shed_lv; }
-static volatile uint32_t watch = BRK_FX_ALL;     /* the slot the screen meters (BRK_FX_ALL: none) */
-void brk_fx_watch(uint32_t slot) { watch = slot; }
+void brk_fx_watch(uint32_t slot) { slot_state_pool.watch = slot; }
 /* Per-slot modulator state is part of fx_slot_state_pool_t. */
 static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
 const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16",
@@ -729,15 +729,15 @@ void brk_fx_hits(const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const u
                  uint32_t nr)
 {
     uint32_t i;
-    pending_hits.step_count = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
-    pending_hits.role_count = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
-    for (i = 0; i < pending_hits.step_count; i++) {
-        pending_hits.step_offset[i] = soff[i];
-        pending_hits.step_index[i] = sidx[i];
+    slot_state_pool.pending_hits.step_count = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
+    slot_state_pool.pending_hits.role_count = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
+    for (i = 0; i < slot_state_pool.pending_hits.step_count; i++) {
+        slot_state_pool.pending_hits.step_offset[i] = soff[i];
+        slot_state_pool.pending_hits.step_index[i] = sidx[i];
     }
-    for (i = 0; i < pending_hits.role_count; i++) {
-        pending_hits.role_offset[i] = roff[i];
-        pending_hits.role_bits[i] = rbits[i];
+    for (i = 0; i < slot_state_pool.pending_hits.role_count; i++) {
+        slot_state_pool.pending_hits.role_offset[i] = roff[i];
+        slot_state_pool.pending_hits.role_bits[i] = rbits[i];
     }
 }
 
@@ -894,7 +894,7 @@ BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32
     state->in = state->pk_in > state->in * 0.94f ? state->pk_in : state->in * 0.94f;
     state->out = state->pk_out > state->out * 0.94f ? state->pk_out : state->out * 0.94f;
     state->pk_in = state->pk_out = 0.0f;
-    state->track = k == watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
+    state->track = k == runtime->slots->watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
     if (depth < -0.01f || depth > 0.01f) {
         i = brk_idx(x[FXX_TARGET], 4u);
         t = i < 3u ? &f->p[i] : &f->mix;
@@ -1562,7 +1562,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     float dj, dj_hz, wet;
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
     uint32_t pads_on;
-    block.hits = pending_hits;
+    block.hits = slot_state_pool.pending_hits;
     runtime.slots->render = *(const brk_fx_t *)&p_fx;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
