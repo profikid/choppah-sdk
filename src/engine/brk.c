@@ -785,8 +785,8 @@ static void chop_hit(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s,
     voice_t *n;
     if (s < 0 || (uint32_t)s >= b->nslices || ctx->voice.lanes[0].slice >= 0 || suppressed(ctx))
         return;
-    role_ev(&default_context, s);
-    voice_start(&default_context, b, s, rev, -1.0f, gain);
+    role_ev(ctx, s);
+    voice_start(ctx, b, s, rev, -1.0f, gain);
     n = &ctx->voice.voices[ctx->voice.current];
     if (!ctx->control.playing) {  /* (dry: to the slice's end) */
         n->hi = (float)b->slice[s + 1];
@@ -2766,23 +2766,31 @@ void brk_status(brk_status_t *st) { brk_status_ctx(&default_context, st); }
  * high a HAT; other hits with something in them PERC. Each of KICK, SNARE and HAT gets its likeliest slice at the
  * least, so a break with hits in it always has all three. The same audio gives the same map (every load, every
  * boot): nothing to set by hand */
-BRK_COLD void brk_roles(const uint8_t *roles, uint32_t n)
+BRK_COLD void brk_roles_ctx(brk_engine_context_t *ctx, const uint8_t *roles, uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < BRK_MAX_SLICES; i++)
-        default_context.role.roles[i] = i < n ? roles[i] : 0u;
+        ctx->role.roles[i] = i < n ? roles[i] : 0u;
+}
+BRK_COLD void brk_roles(const uint8_t *roles, uint32_t n) { brk_roles_ctx(&default_context, roles, n); }
+
+BRK_COLD void brk_drum_lanes_ctx(brk_engine_context_t *ctx, uint16_t kick, uint16_t snare, uint16_t hat)
+{
+    ctx->role.drum_lanes[0] = kick;
+    ctx->role.drum_lanes[1] = snare;
+    ctx->role.drum_lanes[2] = hat;
 }
 BRK_COLD void brk_drum_lanes(uint16_t kick, uint16_t snare, uint16_t hat)
 {
-    default_context.role.drum_lanes[0] = kick;
-    default_context.role.drum_lanes[1] = snare;
-    default_context.role.drum_lanes[2] = hat;
+    brk_drum_lanes_ctx(&default_context, kick, snare, hat);
 }
-BRK_COLD void brk_role_hit(uint32_t role)
+
+BRK_COLD void brk_role_hit_ctx(brk_engine_context_t *ctx, uint32_t role)
 {
     if (role < N_ROLES)
-        default_context.role.hit_requests[role]++;
+        ctx->role.hit_requests[role]++;
 }
+BRK_COLD void brk_role_hit(uint32_t role) { brk_role_hit_ctx(&default_context, role); }
 uint32_t brk_renders_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.render_count; }
 uint32_t brk_renders(void) { return brk_renders_ctx(&default_context); }
 
