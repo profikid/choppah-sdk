@@ -70,8 +70,8 @@ int main(void)
     brk_engine_context_t *a, *b;
     brk_break_t break_a, break_b;
     int16_t *pcm_a = 0, *pcm_b = 0;
-    uint32_t len_a = brk_synth_len(RATE, 120.0f, 1u);
-    uint32_t len_b = brk_synth_len(RATE, 174.0f, 1u);
+    uint32_t len_a = brk_synth_style_len(0u, RATE);
+    uint32_t len_b = brk_synth_style_len(4u, RATE);
     float ref_a[FRAMES], ref_b[FRAMES], alt_a[FRAMES], alt_b[FRAMES];
     uint32_t i;
     float worst_a = 0.0f, worst_b = 0.0f;
@@ -94,14 +94,14 @@ int main(void)
     b = brk_engine_context_init(mem_b, bytes);
     CHECK(a == mem_a && b == mem_b, "caller-owned contexts initialized");
 
-    pcm_a = (int16_t *)malloc(((size_t)len_a + 1u) * sizeof(int16_t));
-    pcm_b = (int16_t *)malloc(((size_t)len_b + 1u) * sizeof(int16_t));
+    pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
+    pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
     CHECK(pcm_a && pcm_b, "break fixture memory allocated");
     if (!pcm_a || !pcm_b)
         goto done;
 
-    brk_synth_break(pcm_a, RATE, 120.0f, 1u, &break_a);
-    brk_synth_break(pcm_b, RATE, 174.0f, 1u, &break_b);
+    brk_synth_style(pcm_a, RATE, 0u, &break_a);
+    brk_synth_style(pcm_b, RATE, 4u, &break_b);
 
     configure(a, &break_a, 120.0f, 0.0f, 0x1234u);
     configure(b, &break_b, 174.0f, 5.0f, 0x9876u);
