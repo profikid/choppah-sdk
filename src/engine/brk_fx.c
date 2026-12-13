@@ -1584,7 +1584,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         if (dub->chain_slot >= BRK_FX_SLOTS && dub->lines[BRK_DUB_CHAIN].s.fill)
             dub->lines[BRK_DUB_CHAIN].s = (dl_state_t){0};
         for (k = 0; k < BRK_DUB_LIVE; k++) {
-            dub_t *d = dub->lines[k];
+            dub_t *d = &dub->lines[k];
             dl_settings(&d->c, k == BRK_DUB_CHAIN ? &pc : &pp, d->n, runtime.control->bpm);
             if (d->s.time_s <= 0.0f)
                 d->s.time_s = d->c.time;
