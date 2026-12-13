@@ -1977,17 +1977,17 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
         int want_chromatic = ((ctx->scheduler.pads_now >> PAD_GLITCH) & 1u) && (ctx->control.glitch_config & BRK_GLT_MODE_CHROMATIC);
         if (want_chromatic && !ctx->glitch.chromatic_active) {
             ctx->glitch.on = 0u;                 /* a mode change during GLITCH drops the old part's treatment */
-            if (ctx->voice.lanes[1]->slice >= 0)
-                key_let_go(ctx, &ctx->voice.lanes[1], b);      /* CHROMATIC temporarily owns the layer lane */
-            ctx->voice.lanes[1]->pending = BRK_NO_SLICE;
-            ctx->voice.lanes[1]->pending_wait = -1.0f;
+            if ((&ctx->voice.lanes[1])->slice >= 0)
+                key_let_go(ctx, &(&ctx->voice.lanes[1]), b);      /* CHROMATIC temporarily owns the layer lane */
+            (&ctx->voice.lanes[1])->pending = BRK_NO_SLICE;
+            (&ctx->voice.lanes[1])->pending_wait = -1.0f;
             ctx->glitch.chromatic_active = 1u;
             ctx->glitch.chromatic_key = -1;
         } else if (!want_chromatic && ctx->glitch.chromatic_active) {
-            if (ctx->voice.lanes[1]->slice >= 0)
-                key_let_go(ctx, &ctx->voice.lanes[1], b);      /* releasing the pad leaves the sample's short tail */
-            ctx->voice.lanes[1]->pending = BRK_NO_SLICE;
-            ctx->voice.lanes[1]->pending_wait = -1.0f;
+            if ((&ctx->voice.lanes[1])->slice >= 0)
+                key_let_go(ctx, &(&ctx->voice.lanes[1]), b);      /* releasing the pad leaves the sample's short tail */
+            (&ctx->voice.lanes[1])->pending = BRK_NO_SLICE;
+            (&ctx->voice.lanes[1])->pending_wait = -1.0f;
             ctx->glitch.chromatic_active = 0u;
             ctx->glitch.chromatic_key = -1;
             ctx->event.chromatic_read = ctx->event.chromatic_write;          /* discard any stale key-ups after an immediate mode change */
@@ -2003,7 +2003,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
                     chrom_start(ctx, b, s, e.pitch);
                     ctx->glitch.chromatic_key = (int8_t)e.key;
                 } else if (ctx->glitch.chromatic_key == (int8_t)e.key) {
-                    key_let_go(ctx, &ctx->voice.lanes[1], b);
+                    key_let_go(ctx, &(&ctx->voice.lanes[1]), b);
                     ctx->glitch.chromatic_key = -1;
                 }
             }
@@ -2173,7 +2173,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
                 fxp += (float)ctx->control.half_pitch;
             if (ctx->glitch.on && (ctx->glitch.kind == GK_BEND_DOWN || ctx->glitch.kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
                 fxp += (ctx->glitch.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(ctx->glitch.age / (ctx->glitch.length > 1.0f ? ctx->glitch.length : 1.0f), 0.0f, 1.0f);
-            fxp += ctx->voice.lanes[0]->pitch;
+            fxp += (&ctx->voice.lanes[0])->pitch;
             pf = brk_exp2f((ctx->control.pitch + ctx->repeat.step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * ctx->modifier.tape_speed;
             if (!keep) {                 /* SPEED: the pitch is the speed */
@@ -2206,7 +2206,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
             }
         }
         if (ctx->voice.layer_voices[0].active | ctx->voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
-            float lpf = brk_exp2f((ctx->control.pitch + ctx->voice.lanes[1]->pitch) * (1.0f / 12.0f)), linc = ratio * half * ctx->modifier.tape_speed;
+            float lpf = brk_exp2f((ctx->control.pitch + (&ctx->voice.lanes[1])->pitch) * (1.0f / 12.0f)), linc = ratio * half * ctx->modifier.tape_speed;
             if (!keep) {
                 linc *= lpf;
                 lpf = 1.0f;
@@ -2281,17 +2281,17 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.glt_phase = ctx->glitch.length > 1.0f ? brk_clampf(ctx->glitch.age / ctx->glitch.length, 0.0f, 1.0f) : 0.0f;
     ctx->lifecycle.status.gate = ctx->timing.gate_amp;
     ctx->lifecycle.status.phase = ctx->repeat.step_length ? brk_clampf(ctx->timing.step_age / (float)ctx->repeat.step_length, 0.0f, 1.0f) : 0.0f;
-    ctx->lifecycle.status.key = ctx->voice.lanes[0]->slice;
-    ctx->lifecycle.status.key_lo = ctx->voice.lanes[0]->lo;
-    ctx->lifecycle.status.key_w = ctx->voice.lanes[0]->w;
-    ctx->lifecycle.status.key_phase = ctx->voice.lanes[0]->slice >= 0 && ctx->voice.lanes[0]->steps > 0.0f
-                       ? brk_clampf(1.0f - ctx->voice.lanes[0]->left / (ctx->voice.lanes[0]->steps * sl), 0.0f, 1.0f) : 0.0f;
-    ctx->lifecycle.status.key_n = (uint16_t)ctx->voice.lanes[0]->n;
-    ctx->lifecycle.status.layer = ctx->voice.lanes[1]->slice;
-    ctx->lifecycle.status.layer_lo = ctx->voice.lanes[1]->lo;
-    ctx->lifecycle.status.layer_w = ctx->voice.lanes[1]->w;
-    ctx->lifecycle.status.layer_phase = ctx->voice.lanes[1]->slice >= 0 && ctx->voice.lanes[1]->steps > 0.0f
-                         ? brk_clampf(1.0f - ctx->voice.lanes[1]->left / (ctx->voice.lanes[1]->steps * sl), 0.0f, 1.0f) : 0.0f;
+    ctx->lifecycle.status.key = (&ctx->voice.lanes[0])->slice;
+    ctx->lifecycle.status.key_lo = (&ctx->voice.lanes[0])->lo;
+    ctx->lifecycle.status.key_w = (&ctx->voice.lanes[0])->w;
+    ctx->lifecycle.status.key_phase = (&ctx->voice.lanes[0])->slice >= 0 && (&ctx->voice.lanes[0])->steps > 0.0f
+                       ? brk_clampf(1.0f - (&ctx->voice.lanes[0])->left / ((&ctx->voice.lanes[0])->steps * sl), 0.0f, 1.0f) : 0.0f;
+    ctx->lifecycle.status.key_n = (uint16_t)(&ctx->voice.lanes[0])->n;
+    ctx->lifecycle.status.layer = (&ctx->voice.lanes[1])->slice;
+    ctx->lifecycle.status.layer_lo = (&ctx->voice.lanes[1])->lo;
+    ctx->lifecycle.status.layer_w = (&ctx->voice.lanes[1])->w;
+    ctx->lifecycle.status.layer_phase = (&ctx->voice.lanes[1])->slice >= 0 && (&ctx->voice.lanes[1])->steps > 0.0f
+                         ? brk_clampf(1.0f - (&ctx->voice.lanes[1])->left / ((&ctx->voice.lanes[1])->steps * sl), 0.0f, 1.0f) : 0.0f;
     ctx->lifecycle.status.layer_pos = ctx->voice.layer_voices[ctx->voice.layer_current].active ? ctx->voice.layer_voices[ctx->voice.layer_current].pos : -1.0f;
     ctx->lifecycle.status.half = (int8_t)ctx->split.active_half;
     ctx->lifecycle.status.key_rev = (uint8_t)(ctx->voice.voices[ctx->voice.current].dir < 0.0f);
@@ -2313,12 +2313,12 @@ BRK_COLD static void pattern_defaults(void)
 {
     uint32_t i;
     for (i = 0; i < BRK_MAX_STEPS; i++) {
-        ctx->control.pattern[i].slice = BRK_NO_SLICE;
-        ctx->control.pattern[i].on = 1u;
-        ctx->control.pattern[i].pitch = 0;
-        ctx->control.pattern[i].flags = 0u;
-        ctx->control.pattern[i].ratchet = 1u;
-        ctx->control.pattern[i].prob = 100u;
+        default_context.control.pattern[i].slice = BRK_NO_SLICE;
+        default_context.control.pattern[i].on = 1u;
+        default_context.control.pattern[i].pitch = 0;
+        default_context.control.pattern[i].flags = 0u;
+        default_context.control.pattern[i].ratchet = 1u;
+        default_context.control.pattern[i].prob = 100u;
     }
 }
 
