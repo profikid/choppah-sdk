@@ -379,6 +379,12 @@ typedef struct {
     volatile brk_dub_params_t settings[BRK_DUB_LIVE];
     uint32_t chain_slot;
 } dub_pool_t;
+typedef struct {
+    const float *volatile layer;
+    const float *volatile sources[BRK_SRC - 1u];
+    volatile uint32_t positions, dj;
+    volatile float wet[BRK_SRC], pads, out;
+} fx_route_state_t;
 
 typedef struct {
     fx_control_state_t control;
@@ -387,13 +393,15 @@ typedef struct {
     fx_load_state_t load;
     reverb_state_t reverb;
     dub_pool_t dub;
+    fx_route_state_t route;
 } fx_engine_state_t;
 static fx_engine_state_t fx_engine = {
     .control = {.bpm = 170.0f, .wet_override = -1.0f},
     .slots = {.watch = BRK_FX_ALL},
     .master = {.limiter_gain = 1.0f},
     .reverb = {.g1 = 0.75f, .g2 = 0.625f, .exc = (float)RV_EXC, .width = 1.0f},
-    .dub = {.chain_slot = BRK_FX_SLOTS}
+    .dub = {.chain_slot = BRK_FX_SLOTS},
+    .route = {.dj = 1u, .wet = {1.0f, 1.0f, 1.0f, 1.0f}, .pads = 1.0f, .out = 1.0f}
 };
 
 void brk_fx_overload(void) { fx_engine.load.overload = 1u; }
@@ -424,6 +432,7 @@ typedef struct {
     reverb_state_t *reverb;
     dub_pool_t *dub;
     fx_load_state_t *load;
+    fx_route_state_t *route;
 } fx_runtime_context_t;
 
 BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
@@ -787,30 +796,24 @@ void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on)
     fx_engine.slots.pad_on = on ? fx_engine.slots.pad_on | 1u << v : fx_engine.slots.pad_on & ~(1u << v);
 }
 uint32_t brk_fx_pad_busy(void) { return fx_engine.slots.pad_busy | fx_engine.slots.pad_on; }
-static const float *volatile p_lay;      /* the layer's samples this block (brk_fx_layer): a pad's TARGET */
-void brk_fx_layer(const float *lay) { p_lay = lay; }
-/* ROUTE (docs/PRD.md 8.5): the sources beside the break, where each goes in, its share through, the DJ filter's, the
- * pads' level and the trim into the limiter (single words: the main loop writes, the render reads) */
-static const float *volatile p_src[BRK_SRC - 1u];
-static volatile uint32_t p_rat, p_rdj = 1u;
-static volatile float p_rwet[BRK_SRC] = {1.0f, 1.0f, 1.0f, 1.0f}, p_rpads = 1.0f, p_rout = 1.0f;
+/* ROUTE and layer inputs published by the main loop, consumed at the next render block. */
 BRK_COLD void brk_fx_sources(const float *fills, const float *loops, const float *shots)
 {
-    p_src[0] = fills;
-    p_src[1] = loops;
-    p_src[2] = shots;
+    fx_engine.route.sources[0] = fills;
+    fx_engine.route.sources[1] = loops;
+    fx_engine.route.sources[2] = shots;
 }
 BRK_COLD void brk_fx_route(const uint8_t *at, const float *wet, uint32_t dj, float pads, float out)
 {
     uint32_t s, a = 0u;
     for (s = 0; s < BRK_SRC; s++) {
         a |= (uint32_t)(at[s] < BRK_FX_SLOTS ? at[s] : BRK_FX_SLOTS - 1u) << (s * 4u);
-        p_rwet[s] = brk_clampf(wet[s], 0.0f, 1.0f);
+        fx_engine.route.wet[s] = brk_clampf(wet[s], 0.0f, 1.0f);
     }
-    p_rat = a;
-    p_rdj = dj;
-    p_rpads = brk_clampf(pads, 0.0f, 1.0f);
-    p_rout = brk_clampf(out, 0.0f, 4.0f);
+    fx_engine.route.positions = a;
+    fx_engine.route.dj = dj;
+    fx_engine.route.pads = brk_clampf(pads, 0.0f, 1.0f);
+    fx_engine.route.out = brk_clampf(out, 0.0f, 4.0f);
 }
 
 /* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
@@ -1582,7 +1585,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 {
     uint32_t k, i;
     fx_block_state_t block = {0};
-    fx_runtime_context_t runtime = {&fx_engine.control, &fx_engine.slots, &fx_engine.master, &fx_engine.reverb, &fx_engine.dub, &fx_engine.load};
+    fx_runtime_context_t runtime = {&fx_engine.control, &fx_engine.slots, &fx_engine.master, &fx_engine.reverb, &fx_engine.dub, &fx_engine.load, &fx_engine.route};
     fx_slot_state_pool_t *pool = runtime.slots;
     dub_pool_t *dub = runtime.dub;
     svf_c djc;
@@ -1673,14 +1676,14 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
             q.pad_to[k] = (uint8_t)(pool->pad_render[k].rsv[0] < 3u ? pool->pad_render[k].rsv[0] : 0u);   /* its TARGET (LY-035) */
             pool->pad_peak[k] = 0.0f;
         }
-        q.lay = p_lay;
+        q.lay = runtime.route->layer;
         {                                /* ROUTE: the sources given (the break, LOOPS, SHOTS), sorted by slot */
-            uint32_t dj = runtime.master->dj_position < -0.01f || runtime.master->dj_position > 0.01f ? p_rdj : 0u, j;   /* (the DJ filter only while it filters) */
+            uint32_t dj = runtime.master->dj_position < -0.01f || runtime.master->dj_position > 0.01f ? runtime.route->dj : 0u, j;   /* (the DJ filter only while it filters) */
             q.ns = q.lay_m = 0u;
             q.djb = (uint8_t)(dj & 1u);
             for (k = 0; k < BRK_SRC; k++) {
-                const float *sp = k ? p_src[k - 1u] : in;
-                uint8_t at = (uint8_t)(p_rat >> (k * 4u) & 7u);
+                const float *sp = k ? runtime.route->sources[k - 1u] : in;
+                uint8_t at = (uint8_t)(runtime.route->positions >> (k * 4u) & 7u);
                 if (!sp)
                     continue;
                 for (j = q.ns; j && q.sa[j - 1u] > at; j--) {   /* (insertion: a slot's sources keep their order) */
@@ -1693,14 +1696,14 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                 q.lay_m = (uint8_t)(((q.lay_m & ((1u << j) - 1u)) | (q.lay_m >> j << (j + 1u))) | (k >= 2u ? 1u << j : 0u));
                 q.sp[j] = sp;
                 q.sa[j] = at;
-                q.sw[j] = p_rwet[k];
-                q.sd[j] = 1.0f - p_rwet[k];
+                q.sw[j] = runtime.route->wet[k];
+                q.sd[j] = 1.0f - runtime.route->wet[k];
                 q.sf[j] = dj >> k & 1u ? (k ? &runtime.master->dj_source[k - 1u] : &runtime.master->dj_break) : 0;
                 q.ns++;
             }
         }
-        q.pads = p_rpads;
-        q.out = p_rout;
+        q.pads = runtime.route->pads;
+        q.out = runtime.route->out;
         fx_samples_p(&q, in, thru, echo, verb, post, l, r, n);
     }
     for (k = 0; k < BRK_PAD_V; k++)      /* a pad let go still sounds while it fades, or its tail rings */
