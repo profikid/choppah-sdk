@@ -371,18 +371,18 @@ static uint32_t loop_steps(const brk_break_t *b)
 }
 
 /* slice s's effect word (off, level 100 past the keys) */
-static uint32_t slx_of(int32_t s)
+static uint32_t slx_of(brk_engine_context_t *ctx, int32_t s)
 {
-    return (s >= 0 && (uint32_t)s < BRK_KEYS) ? default_context.control.slice_fx[s] : 0x64000000u;
+    return (s >= 0 && (uint32_t)s < BRK_KEYS) ? ctx->control.slice_fx[s] : 0x64000000u;
 }
 
 /* a voice's slice effect, from the slice's settings as it starts */
-static void voice_fx(voice_t *n, const brk_break_t *b, int32_t s)
+static void voice_fx(brk_engine_context_t *ctx, voice_t *n, const brk_break_t *b, int32_t s)
 {
     slxword_t u;
     float a, t;
     (void)b;
-    u.w = slx_of(s);
+    u.w = slx_of(ctx, s);
     a = (float)(u.f.amount > 100u ? 100u : u.f.amount) * 0.01f;
     t = (float)(u.f.tone > 100u ? 100u : u.f.tone) * 0.01f;
     n->fxt = u.f.type < BRK_SLX ? u.f.type : SLX_OFF;
@@ -461,7 +461,7 @@ static inline float voice_fx_run(voice_t *o, float x)
 }
 
 /* a voice of the pair pv (pc: the one playing) starts slice s; the other fades out */
-static void voice_start_in(voice_t *pv, int *pc, const brk_break_t *b, int32_t s, int rev, float at, float gain)
+static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
     voice_t *o = &pv[*pc], *n;
     if (o->active) {                     /* the old voice fades out */
@@ -473,7 +473,7 @@ static void voice_start_in(voice_t *pv, int *pc, const brk_break_t *b, int32_t s
     n->slice = s;
     n->lo = (float)b->slice[s];
     /* playing, a slice runs on into the next until the next trigger; stopped (free play) it stops at its end */
-    n->hi = (float)(default_context.control.playing ? b->len : b->slice[s + 1]);
+    n->hi = (float)(ctx->control.playing ? b->len : b->slice[s + 1]);
     n->dir = rev ? -1.0f : 1.0f;
     if (rev) {                           /* backwards: from the slice's end to its start */
         n->hi = (float)b->slice[s + 1];
@@ -484,38 +484,38 @@ static void voice_start_in(voice_t *pv, int *pc, const brk_break_t *b, int32_t s
     n->amp_to = gain;
     n->amp_step = gain / FADE_IN;
     n->loop = 0;
-    n->wrap = (uint8_t)(default_context.control.playing && !rev);
+    n->wrap = (uint8_t)(ctx->control.playing && !rev);
     n->g_pos[0] = n->g_pos[1] = n->pos;  /* the grains start on the hit (the second at full: the attack whole) */
     n->g_age = 0.0f;
     n->gate_left = -1.0f;
-    voice_fx(n, b, s);
+    voice_fx(ctx, n, b, s);
     n->active = 1;
-    if (pv == default_context.voice.voices)
-        default_context.scheduler.last_slice = s;
+    if (pv == ctx->voice.voices)
+        ctx->scheduler.last_slice = s;
 }
-static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, float gain)
+static void voice_start(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
-    voice_start_in(default_context.voice.voices, &default_context.voice.current, b, s, rev, at, gain);
+    voice_start_in(ctx, ctx->voice.voices, &ctx->voice.current, b, s, rev, at, gain);
 }
 
-static void role_ev(int32_t s)            /* slice s begins now: its roles, for the effects (brk_role_events) */
+static void role_ev(brk_engine_context_t *ctx, int32_t s)            /* slice s begins now: its roles, for the effects (brk_role_events) */
 {
-    if (default_context.event.role_count < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && default_context.role.roles[s]) {
-        default_context.event.role_offsets[default_context.event.role_count] = (uint16_t)default_context.event.block_sample;
-        default_context.event.role_bits[default_context.event.role_count++] = default_context.role.roles[s];
+    if (ctx->event.role_count < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && ctx->role.roles[s]) {
+        ctx->event.role_offsets[ctx->event.role_count] = (uint16_t)ctx->event.block_sample;
+        ctx->event.role_bits[ctx->event.role_count++] = ctx->role.roles[s];
     }
 }
-static void trigger(const brk_break_t *b, int32_t s, int rev)
+static void trigger(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, int rev)
 {
-    voice_t *c = &default_context.voice.voices[default_context.voice.current];
+    voice_t *c = &ctx->voice.voices[ctx->voice.current];
     if (!b || s < 0 || (uint32_t)s >= b->nslices)
         return;
-    role_ev(s);
+    role_ev(ctx, s);
     /* the sound playing is already where slice s begins (the slices in order): it runs on, so 1..16 is the record as
      * it is, its timing and all (PRD A-10). The markers sit on the hits, up to 2/3 of a 16th off the grid: a jump
      * there would skip a bit or play a hit twice */
     if (c->active && !rev && c->dir > 0.0f && c->wrap && !c->loop && c->amp_to > 0.0f && c->slice >= 0 &&
-        c->slice != s && slx_of(s) == slx_of(c->slice)) {
+        c->slice != s && slx_of(ctx, s) == slx_of(ctx, c->slice)) {
         float d = c->pos - (float)b->slice[s], n = (float)b->len;
         if (d > 0.5f * n)
             d -= n;
@@ -523,15 +523,15 @@ static void trigger(const brk_break_t *b, int32_t s, int rev)
             d += n;
         if (d * d < 0.49f * (n * n) / (float)(b->bars * b->bars * BRK_STEPS_PER_BAR * BRK_STEPS_PER_BAR)) {
             c->slice = s;
-            default_context.scheduler.last_slice = s;
+            ctx->scheduler.last_slice = s;
             c->gate_left = -1.0f;
             c = 0;
         }
     }
     if (c)
-        voice_start(b, s, rev, -1.0f, 1.0f);
-    if (default_context.control.gate < 0.999f)                 /* the gate: this much of the slice, then a short fade */
-        default_context.voice.voices[default_context.voice.current].gate_left = default_context.control.gate * (float)(b->slice[s + 1] - b->slice[s]);
+        voice_start(ctx, b, s, rev, -1.0f, 1.0f);
+    if (ctx->control.gate < 0.999f)                 /* the gate: this much of the slice, then a short fade */
+        ctx->voice.voices[ctx->voice.current].gate_left = ctx->control.gate * (float)(b->slice[s + 1] - b->slice[s]);
 }
 
 static brk_keyset_t keyset_of(int32_t s)
@@ -569,7 +569,7 @@ static void key_begin(lane_t *k, const brk_break_t *b, int32_t s)
     rev = k->set.mode == KEY_REVERSE || (k->set.mode == KEY_PINGPONG && (k->n & 1u));
     rev ^= (int)((default_context.scheduler.pads_now >> PAD_REVERSE) & 1u);
     hi = k->lo + k->w > (float)b->len ? (float)b->len : k->lo + k->w;
-    voice_start_in(k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
+    voice_start_in(&default_context, k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
     n = &k->pv[*k->pc];
     n->lo = k->lo;
     if (rev) {                           /* backwards: round the window until the next repeat */
@@ -620,7 +620,7 @@ static void chrom_start(const brk_break_t *b, int32_t s, int32_t pitch)
     K1->pitch = (float)pitch;
     K1->vel = 1.0f;
     K1->n = 0u;
-    voice_start_in(K1->pv, K1->pc, b, s, 0, K1->lo, 1.0f);
+    voice_start_in(&default_context, K1->pv, K1->pc, b, s, 0, K1->lo, 1.0f);
     o = &K1->pv[*K1->pc];
     o->lo = K1->lo;
     o->hi = K1->lo + K1->w;
@@ -765,8 +765,8 @@ static void chop_hit(const brk_break_t *b, int32_t s, float gain, int rev, uint3
     voice_t *n;
     if (s < 0 || (uint32_t)s >= b->nslices || K0->slice >= 0 || suppressed())
         return;
-    role_ev(s);
-    voice_start(b, s, rev, -1.0f, gain);
+    role_ev(&default_context, s);
+    voice_start(&default_context, b, s, rev, -1.0f, gain);
     n = &default_context.voice.voices[default_context.voice.current];
     if (!default_context.control.playing) {  /* (dry: to the slice's end) */
         n->hi = (float)b->slice[s + 1];
@@ -836,7 +836,7 @@ static void dbl_hit(const brk_break_t *b)
         rev ^= 1;
     default_context.repeat.step_pitch = (float)p->pitch;
     K0->pitch = 0.0f;
-    trigger(b, fold(b, s), rev);
+    trigger(&default_context, b, fold(b, s), rev);
     default_context.repeat.step_pitch = (float)p->pitch;
 }
 
@@ -943,18 +943,18 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
         default_context.glitch.repeat_left = default_context.glitch.repeat_interval;
         default_context.glitch.position = gp;
         default_context.glitch.slice = sl0;
-        voice_start(b, sl0, 0, gp, 1.0f);
+        voice_start(&default_context, b, sl0, 0, gp, 1.0f);
         break;
     case GK_REVERSE: {                   /* the part played backwards, from its end to its start */
         float ge = (float)b->len * (float)(at + gs > n ? n : at + gs) / (float)n;
         int32_t se = (int32_t)(((at + gs > n ? n : at + gs) * b->nslices + n - 1u) / n) - 1;
-        voice_start(b, fold(b, se < 0 ? 0 : se), 1, ge - 1.0f, 1.0f);
+        voice_start(&default_context, b, fold(b, se < 0 ? 0 : se), 1, ge - 1.0f, 1.0f);
         default_context.voice.voices[default_context.voice.current].lo = gp;
         break;
     }
     case GK_BEND_DOWN:                   /* from where the loop is, the pitch bent across the part */
     case GK_BEND_UP:
-        trigger(b, sl0, 0);
+        trigger(&default_context, b, sl0, 0);
         break;
     default: break;                      /* CLEAN, CRUSH: the loop as it plays */
     }
@@ -1055,7 +1055,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     K0->pitch = 0.0f;                    /* the loop's own sound now, not a key's */
     {
         float keep = default_context.repeat.step_pitch;         /* (trigger leaves it; the random default_context.scheduler.step set its own) */
-        trigger(b, s, rev);
+        trigger(&default_context, b, s, rev);
         default_context.repeat.step_pitch = keep;
     }
     if (default_context.repeat.roll_arm)
@@ -1109,7 +1109,7 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         default_context.glitch.on = 0u;
     if (on & 1u << PAD_TAPESTOP && default_context.control.padset.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
-            voice_start(b, default_context.scheduler.last_slice >= 0 && (uint32_t)default_context.scheduler.last_slice < b->nslices ? default_context.scheduler.last_slice : 0, 0, -1.0f, 1.0f);
+            voice_start(&default_context, b, default_context.scheduler.last_slice >= 0 && (uint32_t)default_context.scheduler.last_slice < b->nslices ? default_context.scheduler.last_slice : 0, 0, -1.0f, 1.0f);
             c = &default_context.voice.voices[default_context.voice.current];
         }
         c->lo = 0.0f;
@@ -2090,7 +2090,7 @@ void brk_render(float *out, uint32_t n)
                     default_context.glitch.repeat_left -= 1.0f;
                     if (default_context.glitch.repeat_left <= 0.0f) {
                         default_context.glitch.repeat_left += default_context.glitch.repeat_interval;
-                        voice_start(b, default_context.glitch.slice, 0, default_context.glitch.position, 1.0f);
+                        voice_start(&default_context, b, default_context.glitch.slice, 0, default_context.glitch.position, 1.0f);
                     }
                 }
             }
@@ -2108,7 +2108,7 @@ void brk_render(float *out, uint32_t n)
                 if (default_context.repeat.ratchet_left <= 0.0f) {
                     default_context.repeat.ratchet_left += default_context.repeat.ratchet_len;
                     default_context.repeat.ratchet_count--;
-                    trigger(b, default_context.repeat.ratchet_slice, default_context.repeat.ratchet_reverse);
+                    trigger(&default_context, b, default_context.repeat.ratchet_slice, default_context.repeat.ratchet_reverse);
                     default_context.repeat.step_pitch = default_context.repeat.ratchet_pitch;
                 }
             }
@@ -2145,7 +2145,7 @@ void brk_render(float *out, uint32_t n)
                 default_context.repeat.roll_left += default_context.repeat.roll_len;
                 float dc = brk_clampf(default_context.control.padset.roll_decay, -0.9f, 0.9f);
                 default_context.repeat.roll_count++;                /* each repeat at the level, then quieter (the decay) or louder (a swell) */
-                voice_start(b, default_context.repeat.roll_slice, (default_context.scheduler.pads_now >> PAD_REVERSE) & 1u, default_context.repeat.roll_pos, default_context.repeat.roll_gain);
+                voice_start(&default_context, b, default_context.repeat.roll_slice, (default_context.scheduler.pads_now >> PAD_REVERSE) & 1u, default_context.repeat.roll_pos, default_context.repeat.roll_gain);
                 if (dc >= 0.0f)
                     default_context.repeat.roll_gain *= 1.0f - dc;
                 else
