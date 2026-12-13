@@ -877,7 +877,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
             *rev ^= 1;
             random_state.twist = RT_REV;
         } else if (k == 1u) {            /* the last rolled slice again, a stutter */
-            s = random_state.scheduler_state.last_slice;
+            s = random_state.last_slice;
             random_state.twist = RT_RPT;
         } else
             random_state.twist = RT_RAT;
@@ -894,7 +894,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
     random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the scheduler_state.step: lifecycle_state.status.steps then) */
     random_state.grid_slice = (int8_t)fold(b, g);
     random_state.selected_slice = (int8_t)s;
-    random_state.scheduler_state.last_slice = (int8_t)s;
+    random_state.last_slice = (int8_t)s;
     random_state.pitch = (int8_t)repeat_state.step_pitch;
     return s;
 }
@@ -1876,7 +1876,7 @@ void brk_render(float *out, uint32_t n)
         timing_state.sync_rate = 1.0f;
         event_state.steps_total = 0u;
         random_state.last_roll = 0u;
-        random_state.scheduler_state.last_slice = -1;
+        random_state.last_slice = -1;
     }
     event_state.clock_count = 0u;
     event_state.step_count = 0u;
@@ -2357,7 +2357,7 @@ BRK_COLD void brk_init(void)
     repeat_state.step_pitch = 0.0f;
     event_state.steps_total = 0u;
     random_state.last_roll = 0u;
-    random_state.scheduler_state.last_slice = -1;
+    random_state.last_slice = -1;
     timing_state.was_playing = 0;
     event_state.clock_count = 0u;
     event_state.clock_phase = 12u;
