@@ -11,12 +11,19 @@
 
 /* ---------------------------------------------------------------- shared --- */
 /* written by the main loop, read by the render (single words) */
-static const brk_break_t *volatile brk_now;
-static const brk_break_t *volatile p_swap;   /* a break waiting for the next step (brk_swap_break) */
-static volatile int p_mute;              /* the break silent (brk_mute), still running */
-static float mute_amp = 1.0f;
-static volatile uint32_t p_chg_lead;     /* brk_change_lead: mute this many samples before the bar line, 0 off */
-static uint32_t chg_silent;              /* the render the muted break went silent on (n_renders), 0 sounding */
+typedef struct {
+    const brk_break_t * volatile current_break;
+    const brk_break_t * volatile pending_swap;
+    volatile int mute_request;
+    float mute_gain;
+    volatile uint32_t change_lead;
+    uint32_t change_silent_render;
+    brk_status_t status;
+    volatile uint32_t overlay_enable;
+    brk_ly_status_t layer_status;
+    volatile uint32_t render_count;
+} brk_lifecycle_state_t;
+static brk_lifecycle_state_t lifecycle_state = {.mute_gain = 1.0f};
 static volatile float p_tempo = 136.9f, p_pitch, p_swing = 0.5f;
 static volatile int p_playing;
 static volatile uint32_t p_pads;         /* bit PAD_*: held */
@@ -139,7 +146,6 @@ typedef struct {
     uint32_t crush_counter;
 } brk_glitch_state_t;
 static brk_glitch_state_t glitch_state = {.chromatic_key = -1};
-static brk_status_t status;
 /* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
  * (the sequencer quiet meanwhile), restarting every steps 16ths. Lane 1, the layer (PRD S-032): with a split
  * (brk_split), a key held in the half lane 0's key isn't in loops on voices of its own, on top; one a half, the last
@@ -284,9 +290,6 @@ typedef struct {
     const brk_break_t * volatile rebase_from, * volatile rebase_to;
 } brk_handoff_state_t;
 static brk_handoff_state_t handoff_state = {.cut_active_shot = -1};
-static volatile uint32_t p_ov_on;
-static brk_ly_status_t ly_st;
-static volatile uint32_t n_renders;
 /* the Slice Map: the roles, the drum lanes, the role hits */
 typedef struct {
     uint8_t roles[BRK_MAX_SLICES];       /* slice i's role bits (the Slice Map) */
@@ -885,7 +888,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         repeat_state.ratchet_reverse = *rev;
         repeat_state.ratchet_pitch = repeat_state.step_pitch;
     }
-    random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the step: status.steps then) */
+    random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the step: lifecycle_state.status.steps then) */
     random_state.grid_slice = (int8_t)fold(b, g);
     random_state.selected_slice = (int8_t)s;
     random_state.last_slice = (int8_t)s;
@@ -1315,7 +1318,7 @@ BRK_COLD void brk_ly_clear(void)
         layer_state.shot_sources[i].d = 0;
     layer_state.generation++;
 }
-void brk_ly_status(brk_ly_status_t *s) { *s = ly_st; }
+void brk_ly_status(brk_ly_status_t *s) { *s = lifecycle_state.layer_status; }
 
 /* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays */
 BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars)
@@ -1324,7 +1327,7 @@ BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars)
     brk_ly_loop(0u, adpcm, len, bars);
     brk_ly_want(0u, 1, LYQ_NOW);
 }
-void brk_overlay_on(int on) { p_ov_on = on != 0; }
+void brk_overlay_on(int on) { lifecycle_state.overlay_enable = on != 0; }
 void brk_overlay_out(float *o) { layer_state.overlay_output = o; }
 void brk_shots_out(float *o) { layer_state.shot_output = o; }
 
@@ -1375,7 +1378,7 @@ static ly_shot_t *ly_start_shot(uint32_t s, uint32_t note)
     if (best >= BRK_LY_SV)
         return 0;                         /* the fill is the only allowed shot voice */
     o = &layer_state.shots[best];
-    ly_st.starts++;
+    lifecycle_state.layer_status.starts++;
     o->shot = (int8_t)s;
     o->pos = 0.0f;
     o->amp = 0.0f;
@@ -1391,7 +1394,7 @@ static ly_shot_t *ly_start_shot(uint32_t s, uint32_t note)
     o->held = 1u;
     o->rel = 0u;
     o->cut = (uint8_t)(c >> 25 & 1u);
-    o->age = n_renders;
+    o->age = lifecycle_state.render_count;
     o->dec.b0 = LY_NONE;
     sec = (c >> 13 & 31u) ? 0.03f * brk_exp2f_c((float)(31u - (c >> 13 & 31u)) * 0.25f) : 0.0f;
     o->dk = sec > 0.0f ? brk_exp2f_c(-1.4427f / (sec * (float)BRK_SR)) : 1.0f;
@@ -1458,7 +1461,7 @@ static void ly_block(int playing)
             if (!playing || !layer_state.loops[i].pq || layer_state.loops[i].pon == layer_state.loops[i].on) {
                 layer_state.loops[i].pend = 0u;
                 if (layer_state.loops[i].pon && !layer_state.loops[i].on)
-                    layer_state.loops[i].age = n_renders;
+                    layer_state.loops[i].age = lifecycle_state.render_count;
                 layer_state.loops[i].on = layer_state.loops[i].pon;
             }
         }
@@ -1551,7 +1554,7 @@ static void ly_step(uint32_t st)
                 if (i != j && (layer_state.loop_config[i] >> 26 & 3u) == g)
                     layer_state.loops[i].on = layer_state.loops[i].pon = layer_state.loops[i].pend = 0u;
         if (on && !layer_state.loops[j].on)
-            layer_state.loops[j].age = n_renders;
+            layer_state.loops[j].age = lifecycle_state.render_count;
         layer_state.loops[j].on = layer_state.loops[j].pon = (uint8_t)on;
         layer_state.loops[j].pend = 0u;
     }
@@ -1564,7 +1567,7 @@ static void ly_step(uint32_t st)
                 (q == LYQ_LOOP && !(st % (16u * (layer_state.source[i].d ? wl : 1u))))) {
                 l->pend = 0u;
                 if (l->pon && !l->on)
-                    l->age = n_renders;
+                    l->age = lifecycle_state.render_count;
                 l->on = l->pon;
             }
         }
@@ -1600,7 +1603,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
         if (!d)
             continue;
         if (l->vox >= 0) {
-            float want = l->on && playing && p_ov_on ? (float)(c & 127u) * 0.01f : 0.0f, x;
+            float want = l->on && playing && lifecycle_state.overlay_enable ? (float)(c & 127u) * 0.01f : 0.0f, x;
             int32_t f = (int32_t)(c >> 7 & 127u) - 50;
             uint32_t len = layer_state.source[i].len, ip;
             l->amp += l->amp < want ? LY_FADE : l->amp > want ? -LY_FADE : 0.0f;
@@ -1704,23 +1707,23 @@ static float ly_sample(int playing, float sl, float half, float tape)
 static void ly_status(void)
 {
     uint32_t i, wl, v;
-    ly_st.on = ly_st.pend = ly_st.busy = 0u;
+    lifecycle_state.layer_status.on = lifecycle_state.layer_status.pend = lifecycle_state.layer_status.busy = 0u;
     for (i = 0; i < BRK_LY_LOOPS; i++) {
         uint32_t ws = ly_win(i, &wl);
         float a = layer_state.source[i].d ? (float)layer_state.source[i].len / (float)layer_state.source[i].bars : 1.0f;
-        ly_st.on |= (uint8_t)((layer_state.loops[i].on && layer_state.source[i].d) << i);
-        ly_st.pend |= (uint8_t)(layer_state.loops[i].pend << i);
+        lifecycle_state.layer_status.on |= (uint8_t)((layer_state.loops[i].on && layer_state.source[i].d) << i);
+        lifecycle_state.layer_status.pend |= (uint8_t)(layer_state.loops[i].pend << i);
         if (layer_state.loops[i].amp > 0.0001f)
-            ly_st.busy = 1u;
-        ly_st.ph[i] = (uint8_t)brk_clampf((layer_state.loops[i].pos / a - (float)ws) / (float)wl * 256.0f, 0.0f, 255.0f);
+            lifecycle_state.layer_status.busy = 1u;
+        lifecycle_state.layer_status.ph[i] = (uint8_t)brk_clampf((layer_state.loops[i].pos / a - (float)ws) / (float)wl * 256.0f, 0.0f, 255.0f);
     }
-    ly_st.shots = 0u;
+    lifecycle_state.layer_status.shots = 0u;
     for (v = 0; v < BRK_LY_SV; v++)
         if (layer_state.shots[v].shot >= 0) {
-            ly_st.shots |= (uint16_t)(1u << layer_state.shots[v].shot);
-            ly_st.busy = 1u;
+            lifecycle_state.layer_status.shots |= (uint16_t)(1u << layer_state.shots[v].shot);
+            lifecycle_state.layer_status.busy = 1u;
         }
-    ly_st.cut = layer_state.cut < 0.5f;
+    lifecycle_state.layer_status.cut = layer_state.cut < 0.5f;
 }
 
 /* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
@@ -1817,7 +1820,7 @@ void brk_render(float *out, uint32_t n)
     uint32_t i, pads = p_pads, chg_at = n;
     float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(p_swing, 0.5f, 0.75f);
     int playing = p_playing, keep = p_keep;
-    n_renders++;
+    lifecycle_state.render_count++;
     for (i = 0; i < 2u; i++) {
         handoff_state.guard_snapshot_break[i] = handoff_state.guard_break[i];
         handoff_state.guard_snapshot_lo[i] = (int32_t)handoff_state.guard_lo[i];
@@ -1828,13 +1831,13 @@ void brk_render(float *out, uint32_t n)
     handoff_state.window_snapshot_lo = (int32_t)handoff_state.window_lo;
     handoff_state.window_snapshot_hi = (int32_t)handoff_state.window_hi;
     if (handoff_state.rebase_from) {                     /* brk_rebase: the same break read from elsewhere, nothing restarted */
-        if (brk_now == handoff_state.rebase_from)
-            brk_now = handoff_state.rebase_to;
+        if (lifecycle_state.current_break == handoff_state.rebase_from)
+            lifecycle_state.current_break = handoff_state.rebase_to;
         handoff_state.rebase_from = 0;
     }
-    b = brk_now;
+    b = lifecycle_state.current_break;
     event_state.role_count = event_state.block_sample = 0u;
-    if (p_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
+    if (lifecycle_state.pending_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
         b = swap_now();
     if (!b || !b->len || !b->nslices) {
         for (i = 0; i < n; i++) {
@@ -1858,7 +1861,7 @@ void brk_render(float *out, uint32_t n)
                 role_hit(b, r);
             }
     }
-    chg_silent = p_mute && mute_amp < 0.001f ? (chg_silent ? chg_silent : n_renders) : 0u;
+    lifecycle_state.change_silent_render = lifecycle_state.mute_request && lifecycle_state.mute_gain < 0.001f ? (lifecycle_state.change_silent_render ? lifecycle_state.change_silent_render : lifecycle_state.render_count) : 0u;
     ly_block(playing);
     if (p_reset != reset_seen) {
         for (i = 0; i < BRK_LY_LOOPS; i++)
@@ -1899,7 +1902,7 @@ void brk_render(float *out, uint32_t n)
         for (j = 0; j < BRK_LY_LOOPS; j++)
             if (layer_state.loop_config[j] >> 25 & 1u && layer_state.source[j].d && !layer_state.loops[j].on) {
                 layer_state.loops[j].on = 1u;
-                layer_state.loops[j].age = n_renders;
+                layer_state.loops[j].age = lifecycle_state.render_count;
             }
     }
     timing_state.was_playing = playing;
@@ -1989,10 +1992,10 @@ void brk_render(float *out, uint32_t n)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
     chg_at = n;                          /* a break change on its way: go silent just in time for the bar line */
-    if (p_chg_lead && playing && !p_mute && event_state.steps_total && repeat_state.step_length) {
+    if (lifecycle_state.change_lead && playing && !lifecycle_state.mute_request && event_state.steps_total && repeat_state.step_length) {
         uint32_t r = 15u - ((event_state.steps_total - 1u) & 15u);   /* whole 16ths left in the bar after this one */
         float left = timing_state.to_next + (float)r * sl - ((r & 1u) ? (2.0f * sw - 1.0f) * sl : 0.0f);   /* (never over) */
-        float lead = (float)p_chg_lead;
+        float lead = (float)lifecycle_state.change_lead;
         if (left >= lead && left - lead < (float)n)
             chg_at = (uint32_t)(left - lead);    /* (armed too late for this bar: the next one) */
     }
@@ -2000,14 +2003,14 @@ void brk_render(float *out, uint32_t n)
         float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
         event_state.block_sample = i;
         if (i == chg_at)
-            p_mute = 1;
+            lifecycle_state.mute_request = 1;
         if (playing) {
             timing_state.to_next -= 1.0f;
             if (timing_state.to_next <= 0.0f) {
                 /* swing: the even 16th takes sw of the pair, the odd one the rest */
                 float len = 2.0f * sl * ((((uint32_t)(step + 1)) & 1u) ? 1.0f - sw : sw);
                 repeat_state.step_length = (uint32_t)len;
-                if (p_swap) {            /* a break waiting: in on this step (the main loop asks at a bar's end) */
+                if (lifecycle_state.pending_swap) {            /* a break waiting: in on this step (the main loop asks at a bar's end) */
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                 }
@@ -2021,10 +2024,10 @@ void brk_render(float *out, uint32_t n)
                         handoff_state.cut_active_shot = (int32_t)fs;
                         handoff_state.cut_complete = 0u;
                         layer_state.cut = 0.0f;     /* the old PCM buffer is already the destination: never leak it */
-                        p_mute = 0;
+                        lifecycle_state.mute_request = 0;
                     } else if (dest) {
                         handoff_state.cut_active_dest = 0;
-                        p_swap = dest;
+                        lifecycle_state.pending_swap = dest;
                         b = swap_now();   /* a late/missing fill fails safely to a clean break change */
                         ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                     } else
@@ -2194,14 +2197,14 @@ void brk_render(float *out, uint32_t n)
             g = ph < brk_clampf(p_ps.gate_len, 0.1f, 0.9f) * per ? 1.0f : 0.0f;
         }
         timing_state.gate_amp += (g - timing_state.gate_amp) * 0.02f;
-        mute_amp += ((p_mute ? 0.0f : 1.0f) - mute_amp) * 0.02f;   /* (-60 dB in 8 ms) */
+        lifecycle_state.mute_gain += ((lifecycle_state.mute_request ? 0.0f : 1.0f) - lifecycle_state.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
         {
-            float k = (1.0f / 32768.0f) * timing_state.gate_amp * mute_amp * (tape < 0.02f ? tape * 50.0f : 1.0f);
+            float k = (1.0f / 32768.0f) * timing_state.gate_amp * lifecycle_state.mute_gain * (tape < 0.02f ? tape * 50.0f : 1.0f);
             out[i] = acc * k;
             {
                 float layer = ly_sample(playing, sl, half, tape);
                 if (handoff_state.cut_complete) {         /* the fill's final sample has rendered: land on this exact sample */
-                    p_swap = handoff_state.cut_active_dest;
+                    lifecycle_state.pending_swap = handoff_state.cut_active_dest;
                     handoff_state.cut_active_dest = 0;
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
@@ -2210,7 +2213,7 @@ void brk_render(float *out, uint32_t n)
                     handoff_state.cut_active_shot = -1;
                 }
                 if (layer_state.overlay_output) {            /* the layer: the loops on their bars, the shots; STOP fades it */
-                    float kl = (1.0f / 32768.0f) * mute_amp * (tape < 0.02f ? tape * 50.0f : 1.0f);
+                    float kl = (1.0f / 32768.0f) * lifecycle_state.mute_gain * (tape < 0.02f ? tape * 50.0f : 1.0f);
                     if (layer_state.shot_output) {        /* (ROUTE: the shots on their own bus) */
                         layer_state.shot_output[i] = layer_state.overlay_sample * kl;
                         layer -= layer_state.overlay_sample;
@@ -2230,52 +2233,52 @@ void brk_render(float *out, uint32_t n)
         }
     }
     ly_status();
-    status.step = step;
-    status.slice = voice_state.voices[voice_state.current].active ? voice_state.voices[voice_state.current].slice : -1;
-    status.bar = bar;
-    status.pos = voice_state.voices[voice_state.current].pos;
-    status.pads = pads_now;
-    status.playing = (uint8_t)playing;
-    status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
-    status.roll_n = (uint16_t)repeat_state.roll_count;
-    status.roll_slice = repeat_state.roll_slice;
-    status.tape = tape;
-    status.scr = scratch_state.on;
-    status.scr_pos = scratch_state.record_position;
-    status.scr_speed = scratch_state.speed;
-    status.scr_cut = (uint8_t)(scratch_state.on && p_cut);
-    status.dbl = (uint8_t)(DBL_HELD() ? 2u + p_ps.dbl_rate % BRK_DBL_RATES : 0u);
-    status.glt = glitch_state.on;
-    status.glt_kind = glitch_state.kind;
-    status.glt_part = glitch_state.part;
-    status.glt_phase = glitch_state.length > 1.0f ? brk_clampf(glitch_state.age / glitch_state.length, 0.0f, 1.0f) : 0.0f;
-    status.gate = timing_state.gate_amp;
-    status.phase = repeat_state.step_length ? brk_clampf(timing_state.step_age / (float)repeat_state.step_length, 0.0f, 1.0f) : 0.0f;
-    status.key = K0->slice;
-    status.key_lo = K0->lo;
-    status.key_w = K0->w;
-    status.key_phase = K0->slice >= 0 && K0->steps > 0.0f
+    lifecycle_state.status.step = step;
+    lifecycle_state.status.slice = voice_state.voices[voice_state.current].active ? voice_state.voices[voice_state.current].slice : -1;
+    lifecycle_state.status.bar = bar;
+    lifecycle_state.status.pos = voice_state.voices[voice_state.current].pos;
+    lifecycle_state.status.pads = pads_now;
+    lifecycle_state.status.playing = (uint8_t)playing;
+    lifecycle_state.status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
+    lifecycle_state.status.roll_n = (uint16_t)repeat_state.roll_count;
+    lifecycle_state.status.roll_slice = repeat_state.roll_slice;
+    lifecycle_state.status.tape = tape;
+    lifecycle_state.status.scr = scratch_state.on;
+    lifecycle_state.status.scr_pos = scratch_state.record_position;
+    lifecycle_state.status.scr_speed = scratch_state.speed;
+    lifecycle_state.status.scr_cut = (uint8_t)(scratch_state.on && p_cut);
+    lifecycle_state.status.dbl = (uint8_t)(DBL_HELD() ? 2u + p_ps.dbl_rate % BRK_DBL_RATES : 0u);
+    lifecycle_state.status.glt = glitch_state.on;
+    lifecycle_state.status.glt_kind = glitch_state.kind;
+    lifecycle_state.status.glt_part = glitch_state.part;
+    lifecycle_state.status.glt_phase = glitch_state.length > 1.0f ? brk_clampf(glitch_state.age / glitch_state.length, 0.0f, 1.0f) : 0.0f;
+    lifecycle_state.status.gate = timing_state.gate_amp;
+    lifecycle_state.status.phase = repeat_state.step_length ? brk_clampf(timing_state.step_age / (float)repeat_state.step_length, 0.0f, 1.0f) : 0.0f;
+    lifecycle_state.status.key = K0->slice;
+    lifecycle_state.status.key_lo = K0->lo;
+    lifecycle_state.status.key_w = K0->w;
+    lifecycle_state.status.key_phase = K0->slice >= 0 && K0->steps > 0.0f
                        ? brk_clampf(1.0f - K0->left / (K0->steps * sl), 0.0f, 1.0f) : 0.0f;
-    status.key_n = (uint16_t)K0->n;
-    status.layer = K1->slice;
-    status.layer_lo = K1->lo;
-    status.layer_w = K1->w;
-    status.layer_phase = K1->slice >= 0 && K1->steps > 0.0f
+    lifecycle_state.status.key_n = (uint16_t)K0->n;
+    lifecycle_state.status.layer = K1->slice;
+    lifecycle_state.status.layer_lo = K1->lo;
+    lifecycle_state.status.layer_w = K1->w;
+    lifecycle_state.status.layer_phase = K1->slice >= 0 && K1->steps > 0.0f
                          ? brk_clampf(1.0f - K1->left / (K1->steps * sl), 0.0f, 1.0f) : 0.0f;
-    status.layer_pos = voice_state.layer_voices[voice_state.layer_current].active ? voice_state.layer_voices[voice_state.layer_current].pos : -1.0f;
-    status.half = (int8_t)split_state.active_half;
-    status.key_rev = (uint8_t)(voice_state.voices[voice_state.current].dir < 0.0f);
-    status.bar16 = event_state.steps_total ? (int8_t)((event_state.steps_total - 1u) & 15u) : (int8_t)-1;
-    status.steps = event_state.steps_total;
-    status.silent_at = chg_silent;
-    status.to_next = timing_state.to_next > 0.0f ? (uint32_t)timing_state.to_next : 0u;
-    read_span(b, &status.read_lo, &status.read_hi);
-    status.rnd_at = random_state.last_roll;
-    status.rnd_grid = random_state.grid_slice;
-    status.rnd_slice = random_state.selected_slice;
-    status.rnd_pitch = random_state.pitch;
-    status.rnd_twist = random_state.twist;
-    status.role_missing = role_state.miss;
+    lifecycle_state.status.layer_pos = voice_state.layer_voices[voice_state.layer_current].active ? voice_state.layer_voices[voice_state.layer_current].pos : -1.0f;
+    lifecycle_state.status.half = (int8_t)split_state.active_half;
+    lifecycle_state.status.key_rev = (uint8_t)(voice_state.voices[voice_state.current].dir < 0.0f);
+    lifecycle_state.status.bar16 = event_state.steps_total ? (int8_t)((event_state.steps_total - 1u) & 15u) : (int8_t)-1;
+    lifecycle_state.status.steps = event_state.steps_total;
+    lifecycle_state.status.silent_at = lifecycle_state.change_silent_render;
+    lifecycle_state.status.to_next = timing_state.to_next > 0.0f ? (uint32_t)timing_state.to_next : 0u;
+    read_span(b, &lifecycle_state.status.read_lo, &lifecycle_state.status.read_hi);
+    lifecycle_state.status.rnd_at = random_state.last_roll;
+    lifecycle_state.status.rnd_grid = random_state.grid_slice;
+    lifecycle_state.status.rnd_slice = random_state.selected_slice;
+    lifecycle_state.status.rnd_pitch = random_state.pitch;
+    lifecycle_state.status.rnd_twist = random_state.twist;
+    lifecycle_state.status.role_missing = role_state.miss;
 }
 
 /* -------------------------------------------------------------- main loop --- */
@@ -2447,15 +2450,15 @@ BRK_COLD void brk_keyset(uint32_t key, const brk_keyset_t *k)
 
 BRK_COLD void brk_set_break(const brk_break_t *b)
 {
-    brk_now = b;
+    lifecycle_state.current_break = b;
     handoff_state.cut_request = 0u;
     handoff_state.cut_request_dest = 0;
     handoff_state.cut_active_dest = 0;
     handoff_state.cut_active_shot = -1;
     handoff_state.cut_complete = 0u;
 }
-BRK_COLD void brk_mute(int on) { p_mute = on; }
-BRK_COLD void brk_change_lead(uint32_t samples) { p_chg_lead = samples; }
+BRK_COLD void brk_mute(int on) { lifecycle_state.mute_request = on; }
+BRK_COLD void brk_change_lead(uint32_t samples) { lifecycle_state.change_lead = samples; }
 BRK_COLD void brk_window(const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
 {
     handoff_state.window_break = 0;
@@ -2485,7 +2488,7 @@ BRK_COLD void brk_swap_break(const brk_break_t *b)
     handoff_state.cut_active_dest = 0;
     handoff_state.cut_active_shot = -1;
     handoff_state.cut_complete = 0u;
-    p_swap = b;
+    lifecycle_state.pending_swap = b;
 }
 BRK_COLD int brk_cut_swap(uint32_t shot, const brk_break_t *b)
 {
@@ -2501,19 +2504,19 @@ int brk_cut_busy(void) { return handoff_state.cut_request != 0u || handoff_state
 /* the render: the break waiting takes over, its voices start clean and it sounds again */
 static const brk_break_t *swap_now(void)
 {
-    brk_now = p_swap;
-    p_swap = 0;
-    p_chg_lead = 0u;                     /* (the change is in: the next bar plays on) */
+    lifecycle_state.current_break = lifecycle_state.pending_swap;
+    lifecycle_state.pending_swap = 0;
+    lifecycle_state.change_lead = 0u;                     /* (the change is in: the next bar plays on) */
     voice_state.voices[0].active = voice_state.voices[1].active = voice_state.layer_voices[0].active = voice_state.layer_voices[1].active = 0u;
     if (voice_state.lanes[0].slice >= 0)
         voice_state.lanes[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
     if (voice_state.lanes[1].slice >= 0)
         voice_state.lanes[1].left = 0.0f;
-    p_mute = 0;
-    mute_amp = 1.0f;
-    return brk_now;
+    lifecycle_state.mute_request = 0;
+    lifecycle_state.mute_gain = 1.0f;
+    return lifecycle_state.current_break;
 }
-const brk_break_t *brk_get_break(void) { return brk_now; }
+const brk_break_t *brk_get_break(void) { return lifecycle_state.current_break; }
 BRK_COLD void brk_play(int on)
 {
     if (on && !p_playing)
@@ -2601,7 +2604,7 @@ BRK_COLD void brk_random(uint32_t word) { p_rnd = word; }
 
 BRK_COLD void brk_randomize(void)
 {
-    const brk_break_t *b = brk_now;
+    const brk_break_t *b = lifecycle_state.current_break;
     uint32_t i, n;
     if (!b)
         return;
@@ -2617,7 +2620,7 @@ BRK_COLD void brk_randomize(void)
     }
 }
 
-void brk_status(brk_status_t *st) { *st = status; }
+void brk_status(brk_status_t *st) { *st = lifecycle_state.status; }
 
 /* the Slice Map, heard (MM-SM): the first 60 ms of each slice's hit through three bands, a low one (under ~120 Hz:
  * a kick's body), a middle one (~250 Hz .. 4 kHz: a snare's body and crack) and a high one (over ~7 kHz: hats and
@@ -2642,7 +2645,7 @@ BRK_COLD void brk_role_hit(uint32_t role)
     if (role < N_ROLES)
         role_state.hit_requests[role]++;
 }
-uint32_t brk_renders(void) { return n_renders; }
+uint32_t brk_renders(void) { return lifecycle_state.render_count; }
 
 uint32_t brk_clock_ticks(uint16_t *off, uint32_t max)
 {
@@ -2681,7 +2684,7 @@ void brk_sync(uint32_t n24, float age)
     pos = (float)(event_state.steps_total - 1u) + (len - timing_state.to_next) / len;   /* local position in 16ths */
     err = pos - ((float)n24 * (1.0f / 6.0f) + age / sl);       /* > 0: follower is ahead */
     if (err > 1.5f || err < -1.5f) {
-        uint32_t n = loop_steps(brk_now);
+        uint32_t n = loop_steps(lifecycle_state.current_break);
         uint32_t want = n24 / 6u + (uint32_t)(age / sl) + 1u;
         step = (int32_t)((want + n - 1u) % n);
         if (split_state.active_half >= 0)
