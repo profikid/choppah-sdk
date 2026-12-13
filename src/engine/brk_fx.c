@@ -98,6 +98,23 @@ typedef struct {
     uint32_t rng;
     uint32_t track;
 } fx_mod_state_t;
+/* Per-slot state and its block-rate configuration. */
+#define BG_HITS 12u
+typedef struct {
+    uint8_t on, type;
+    float mix;
+    svf_c c;
+    uint8_t mode;
+    float a, b, g;
+    svf_c e[3];
+    float m[3][3];
+    float mb_att[3], mb_rel[3], mb_w;
+    uint8_t mb_solo;
+    uint8_t qi;
+    float q[4];
+    uint8_t ntg;
+    uint16_t tg[BG_HITS];
+} slot_c_t;
 typedef struct {
     slot_st_t chain[BRK_FX_SAVED];
     slot_st_t *external[BRK_FX_ALL - BRK_FX_SAVED]; /* slots 5/6 and pads: caller-owned storage */
@@ -797,23 +814,7 @@ BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
     return m[0] * x + m[1] * v1 + m[2] * v2;
 }
 
-/* Per-slot state and its block-rate configuration. */
-#define BG_HITS 12u
-typedef struct {
-    uint8_t on, type;
-    float mix;
-    svf_c c;
-    uint8_t mode;
-    float a, b, g;
-    svf_c e[3];
-    float m[3][3];
-    float mb_att[3], mb_rel[3], mb_w;
-    uint8_t mb_solo;
-    uint8_t qi;
-    float q[4];
-    uint8_t ntg;
-    uint16_t tg[BG_HITS];
-} slot_c_t;
+
 
 /* MB COMP's detail: per slot, set from the main loop */
 const float BRK_MB_RATIO[BRK_MB_RATIOS] = {1.0f, 1.2f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 10.0f, 12.0f,
