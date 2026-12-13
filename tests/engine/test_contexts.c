@@ -244,8 +244,7 @@ static void test_paired_playback_fx_contexts(void)
         d = fabsf(ref_rb[i] - alt_rb[i]);
         if (d > worst) worst = d;
     }
-    CHECK(worst < 1e-6f, "paired playback+FX contexts remain isolated when interleaved (max delta %.9f)",
-          (double)worst);
+    CHECK(worst < 1e-6f, "paired playback+FX contexts remain isolated when interleaved");
 
 done:
     free(pcm_a);
