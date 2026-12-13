@@ -115,11 +115,12 @@ The context contains self-referential lane pointers. Initialization copies a val
 ### Evidence and remaining integration gates
 
 - `tests/engine/test_contexts.c` initializes two independently aligned caller-owned contexts, rejects undersized/misaligned storage, renders each in isolation, then interleaves their render blocks and compares output against isolated references.
-- The same test checks context-specific timing, reset/rebinding, and (PR #96) role-hit event isolation between two contexts.
+- The same test checks context-specific timing, reset/rebinding, and role-hit event isolation between two contexts.
 - PR #98 extends this to two playback contexts paired with two independent FX contexts. Each playback instance routes its own echo/reverb sends into its matching FX context; isolated and alternating interleaved stereo outputs match sample-for-sample.
 - PRs #102 and #105 extend the layer test to separate loop and one-shot ADPCM sources, per-context shot queues and separate overlay/shot output buffers. The isolated outputs match alternating interleaved renders.
-- PRs #96, #98, #102 and #105 passed host regression, ASan/UBSan and AArch64 static-library build checks.
-- Remaining combined-path coverage: multi-loop voice contention/groups, shot choke/CUT/ADSR combinations under interleaving, external pad-slot and DUB buffers, active pad/reverb/delay tails, route/source buses, long-duration interleaving and physical device integration.
+- PRs #96, #98, #102 and #105 established the playback/layer and paired playback+FX baselines. PRs #108, #109 and #112 added independent DUB delay pools, external pad-state pools, audible chain-DUB tail isolation and sample-for-sample interleaved tail equivalence. PR #114 added routed fill/loop/shot source isolation. All current host regression, ASan/UBSan and AArch64 static-library checks pass.
+- Current two-context coverage includes: role-event isolation; playback/FX pairing with per-instance echo/reverb sends; layer loop and one-shot sources; independent pad-state and DUB work buffers; audible DUB tails; and fill/loop/shot route pointers at distinct chain positions.
+- Remaining combined-path coverage: multi-loop voice contention/groups, shot choke/CUT/ADSR combinations under interleaving, every pad target/send/routing combination, long-duration interleaving and physical device integration.
 - Break PCM and layer ADPCM remain caller-owned. They must outlive the final render/handoff that can read them; reset does not free or retain ownership of them.
 - The control API retains a single-producer/main-loop contract. Do not call control producers concurrently from UI and MIDI threads without adapter serialization. `volatile` is not a C memory-model synchronization primitive.
 - Physical FM-1 acceptance and integration into the product adapter remain separate from this portable SDK proof.
@@ -143,20 +144,20 @@ The FX source still has a static default compatibility context plus context-para
 2. **Completed:** propagate the supplied context through voice, timing, trigger, key/lane, scheduler, pad, RANDOM, layer render, initialization and control paths (PRs #69–#90).
 3. **Completed:** expose the opaque caller-owned playback context API, including size/alignment/init/reset/render and context-specific controls.
 4. **Completed:** propagate event/MIDI sync and role/drum controls (PRs #93 and #96); preserve legacy wrappers over `default_context`.
-5. **In progress:** extend two-context regression from core rendering and role events to layer-heavy workloads and the paired playback+FX path.
-6. Integrate one FX context and unique FX pad/reverb/DUB work buffers per playback context in a documented adapter boundary.
-7. Validate long-run interleaving, queue publication and control/render concurrency assumptions; keep rendering allocation-free.
+5. **Completed:** extend two-context regression through layer loop/shot sources, FX source routing, external pad/DUB buffers and audible DUB tails.
+6. **Completed at the SDK boundary:** document and test one FX context paired with each playback context, with unique send buffers and independently bound FX work buffers. Product adapter integration remains separate.
+7. **In progress:** validate long-run interleaving, exhaustive pad routing, queue publication and control/render concurrency assumptions; keep rendering allocation-free.
 8. Run physical FM-1 acceptance and preserve the product repository boundary; SDK capability does not imply FM-1 firmware integration is complete.
 
 ## Acceptance gates
 
 - Legacy single-instance playback output and public status remain unchanged within a documented comparison tolerance.
 - Two independent playback contexts can be initialized, controlled and rendered in alternating order without state bleed.
-- Two playback contexts paired with separate FX contexts preserve isolated stereo output when blocks are interleaved.
-- Reset and partial-init semantics are deterministic; repeated start/stop and reinitialization are covered.
+- Two playback contexts paired with separate FX contexts preserve isolated stereo output when blocks are interleaved. Independent source routes, layer sources, pad-state pools and DUB delay buffers have targeted isolation coverage.
+- Reset and fresh initialization semantics are deterministic; reset/rebinding and nonzero caller-memory initialization are covered.
 - No render-time allocation, blocking I/O or mutex acquisition.
 - Control/render concurrency and queue producer constraints are documented and race-tested.
 - Caller-owned PCM/source lifetime and all work-buffer sizes/alignment are explicit.
 - Host regression, ASan/UBSan and AArch64 cross-build pass.
 
-The playback core now supports independent caller-owned contexts; the full playback+FX instrument is not considered multi-instance-ready until the paired-context, buffer-ownership and integration gates above pass. This audit does not authorize changes to the FM-1 or Boy product repositories.
+The SDK now supports independent caller-owned playback and FX contexts with paired render tests and targeted external-buffer/source-route isolation. Exhaustive combined FX routing, long-duration/concurrency validation and physical FM-1 integration remain open. This audit does not authorize changes to the FM-1 or Boy product repositories.
