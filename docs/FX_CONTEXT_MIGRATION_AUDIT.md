@@ -36,8 +36,9 @@ The per-call fx_block_state_t snapshots hit inputs and holds sample index, first
 - Two FX contexts bind independent DUB delay pools; clearing one pool leaves the other available. Two more independent pad-state pools are exercised by rendering DRIVE pad voices, verifying writes and pad-busy state remain isolated in both directions.
 - The chain-DUB render path now checks availability through its owning `fx_runtime_context_t`, not the legacy default FX singleton. Two contexts with distinct tempo/feedback render audible DUB tails and remain sample-identical when interleaved; the test also checks the isolated tails are non-silent.
 - Two FX contexts bind separate fill/loop/shot source arrays and route them at distinct chain positions. Each produces non-silent output, and isolated renders match interleaved renders sample-for-sample.
+- Two FX contexts run independent DRIVE and CRUNCH pad voices with separate external state pools and distinct input signals. Both produce non-silent output and remain sample-identical when interleaved.
 - Host regression, ASan/UBSan and AArch64 cross-build pass for the playback/layer/FX external-buffer isolation suite.
-- Remaining gaps are exhaustive layer/FX route combinations (including every pad target/send combination), long-duration operation, concurrent control publication and physical-target performance/soak validation.
+- Remaining gaps are exhaustive layer/FX route combinations (including every pad target/send combination and simultaneous pad voices), long-duration operation, concurrent control publication and physical-target performance/soak validation.
 
 ## Remaining scope
 
