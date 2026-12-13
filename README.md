@@ -2,7 +2,7 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. Playback and FX both expose caller-owned opaque contexts; pair one FX context with each playback context. Legacy APIs remain wrappers over default instances.
+> **Preview:** the SDK is in the 0.3.x preview series. The API is not a stable 1.0 ABI. Playback and FX both expose caller-owned opaque contexts; pair one FX context with each playback context. Legacy APIs remain wrappers over default instances.
 
 ## What it is
 

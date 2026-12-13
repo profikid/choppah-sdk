@@ -1,0 +1,58 @@
+name: SDK Release
+
+on:
+  push:
+    tags:
+      - "sdk-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Validate SDK tag against package version
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)"
+          case "$GITHUB_REF_NAME" in
+            "sdk-v${VERSION}"|"sdk-v${VERSION}-preview."*) ;;
+            *)
+              echo "Tag $GITHUB_REF_NAME does not match CMake package version $VERSION"
+              exit 1
+              ;;
+          esac
+
+      - name: Configure release build
+        run: cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build SDK and tests
+        run: cmake --build build-release --parallel
+
+      - name: Run release regression suite
+        run: ctest --test-dir build-release --output-on-failure -C Release
+
+      - name: Install package
+        run: cmake --install build-release --prefix stage
+
+      - name: Create host package archive
+        shell: bash
+        run: |
+          ARCHIVE="ChoppahCore-${GITHUB_REF_NAME}-linux-x86_64.tar.gz"
+          tar -czf "$ARCHIVE" -C stage .
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-preview.') }}
+          generate_release_notes: true
+          files: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256

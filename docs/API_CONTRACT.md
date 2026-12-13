@@ -1,10 +1,10 @@
-# API contract — preview 0.2.x
+# API contract — preview 0.3.x
 
 This document describes the current public contract. Installed headers remain authoritative for exact declarations, ranges and call semantics.
 
 ## Stability level
 
-The SDK is a **0.2.x preview**. Source/API adjustments may occur before 1.0. No stable ABI, binary compatibility or semantic compatibility guarantee is made for preview consumers. Pin an immutable commit or release tag and validate upgrades.
+The SDK is a **0.3.x preview**. Source/API adjustments may occur before 1.0. No stable ABI, binary compatibility or semantic compatibility guarantee is made for preview consumers. Pin an immutable commit or release tag and validate upgrades.
 
 ## Runtime model
 
