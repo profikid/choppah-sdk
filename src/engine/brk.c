@@ -77,20 +77,25 @@ static float to_next;                    /* samples to the next step */
 static float sync_rate = 1.0f;           /* the MIDI PLL's small frequency correction */
 static float tape = 1.0f;                /* tape stop: 1 running .. 0 stopped */
 static float gate_amp = 1.0f;
-/* rolls (beat repeat), ratchets */
-static float roll_len, roll_left, roll_pos;
-static int32_t roll_slice = -1;
-static uint8_t roll_arm;                 /* a roll pressed while playing starts at the next step (quantised) */
-static int32_t roll_pad = -1;            /* the roll pad whose rate rolls (the last pressed) */
-static uint32_t roll_n;                  /* repeats since the roll began */
-static float roll_gain = 1.0f;           /* this repeat's level (the decay) */
-static float gate_pos;                   /* samples into the gate's cycle */
-static float rat_len, rat_left;
-static uint32_t rat_count;
-static int32_t rat_slice;
-static int rat_rev;
-static float rat_pitch, step_pitch;
-static uint32_t step_in_len;             /* the length of the step playing, for the gate */
+/* Beat-repeat, ratchet and gate-cycle runtime. */
+typedef struct {
+    float roll_len, roll_left, roll_pos;
+    int32_t roll_slice;
+    uint8_t roll_arm;
+    int32_t roll_pad;
+    uint32_t roll_count;
+    float roll_gain;
+    float gate_pos;
+    float ratchet_len, ratchet_left;
+    uint32_t ratchet_count;
+    int32_t ratchet_slice;
+    int ratchet_reverse;
+    float ratchet_pitch, step_pitch;
+    uint32_t step_length;
+} brk_repeat_state_t;
+static brk_repeat_state_t repeat_state = {
+    .roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f
+};
 /* DOUBLE (1.10): the loop read R times as fast on the grid. The step's own hit, then R-1 more inside it, each the
  * slice the loop (or the pattern) has at the virtual step dbl_vs: twice as many steps in the same time */
 static uint8_t dbl_arm, dbl_on;          /* pressed while playing: from the next step; running */
@@ -618,7 +623,7 @@ static int32_t generate(const brk_break_t *b, int32_t f)
 
 static int suppressed(void)              /* pads that own the voice: the sequencer counts on but stays quiet */
 {
-    if (roll_arm)
+    if (repeat_state.roll_arm)
         return DBL_HELD() || (pads_now & 1u << PAD_TAPESTOP) != 0u;
     return DBL_HELD() || (pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 |
                                       1u << PAD_TAPESTOP)) != 0u;
@@ -627,16 +632,16 @@ static int suppressed(void)              /* pads that own the voice: the sequenc
 static void roll_begin(const brk_break_t *b)   /* the roll repeats the slice sounding, from its start */
 {
     const voice_t *c = &v[cur];
-    roll_arm = 0u;
+    repeat_state.roll_arm = 0u;
     if (!c->active || c->slice < 0)
         return;
-    roll_slice = c->slice;
-    roll_pos = c->dir > 0.0f ? (float)b->slice[c->slice] : (float)b->slice[c->slice + 1] - 1.0f;
-    roll_left = roll_len;                /* this hit has just started: the next one a roll's length on */
-    roll_n = 0u;
-    roll_gain = (float)(p_ps.roll_level ? p_ps.roll_level : 100u) * 0.01f;   /* the repeats begin at the level */
-    if (roll_gain > 1.0f)
-        roll_gain = 1.0f;
+    repeat_state.roll_slice = c->slice;
+    repeat_state.roll_pos = c->dir > 0.0f ? (float)b->slice[c->slice] : (float)b->slice[c->slice + 1] - 1.0f;
+    repeat_state.roll_left = repeat_state.roll_len;                /* this hit has just started: the next one a roll's length on */
+    repeat_state.roll_count = 0u;
+    repeat_state.roll_gain = (float)(p_ps.roll_level ? p_ps.roll_level : 100u) * 0.01f;   /* the repeats begin at the level */
+    if (repeat_state.roll_gain > 1.0f)
+        repeat_state.roll_gain = 1.0f;
 }
 
 /* a key pressed while playing, at its snap point: its loop starts here (released already: one hit) */
@@ -661,11 +666,11 @@ static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
     float sps = (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices, snap = p_snap * sps, pos, target;
     k->pending = s;
     k->pending_wait = -1.0f;
-    if (!event_state.steps_total || !step_in_len) {  /* not begun yet: the first step */
+    if (!event_state.steps_total || !repeat_state.step_length) {  /* not begun yet: the first step */
         k->pending_at = event_state.steps_total;
         return;
     }
-    pos = (float)(event_state.steps_total - 1u) + ((float)step_in_len - to_next) / (float)step_in_len;   /* in 16ths */
+    pos = (float)(event_state.steps_total - 1u) + ((float)repeat_state.step_length - to_next) / (float)repeat_state.step_length;   /* in 16ths */
     if (snap <= 0.0f) {                  /* OFF: now */
         k->pending_wait = 0.0f;
         return;
@@ -712,7 +717,7 @@ static void chop_hit(const brk_break_t *b, int32_t s, float gain, int rev, uint3
             n->gate_left = gl * (float)(b->slice[s + 1] - b->slice[s]);
     }
     K0->pitch = 0.0f;
-    step_pitch = pitch;
+    repeat_state.step_pitch = pitch;
 }
 
 /* a role's first slice (MIDI's drum notes): on the break's voice, at once */
@@ -768,10 +773,10 @@ static void dbl_hit(const brk_break_t *b)
         return;
     if (p->flags & STEP_REVERSE)
         rev ^= 1;
-    step_pitch = (float)p->pitch;
+    repeat_state.step_pitch = (float)p->pitch;
     K0->pitch = 0.0f;
     trigger(b, fold(b, s), rev);
-    step_pitch = (float)p->pitch;
+    repeat_state.step_pitch = (float)p->pitch;
 }
 
 static uint32_t glt_hash(uint32_t x)
@@ -825,7 +830,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&rng) & 1u) ? o : m - o)) % m);
     } else
         s = (int32_t)(brk_rand(&rng) % n);
-    step_pitch = (float)(int32_t)((brk_randf(&rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
+    repeat_state.step_pitch = (float)(int32_t)((brk_randf(&rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
     rnd_tw = RT_NONE;
     if (mode == RND_TWIST && brk_randf(&rng) * 100.0f < (float)((w >> 16) & 255u)) {
         uint32_t k = brk_rand(&rng) % 3u;
@@ -842,18 +847,18 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
     }
     s = fold(b, s);
     if (rnd_tw == RT_RAT) {              /* two hits in the step (as a step's ratchet) */
-        rat_count = 1u;
-        rat_len = (float)step_in_len * 0.5f;
-        rat_left = rat_len;
-        rat_slice = s;
-        rat_rev = *rev;
-        rat_pitch = step_pitch;
+        repeat_state.ratchet_count = 1u;
+        repeat_state.ratchet_len = (float)repeat_state.step_length * 0.5f;
+        repeat_state.ratchet_left = repeat_state.ratchet_len;
+        repeat_state.ratchet_slice = s;
+        repeat_state.ratchet_reverse = *rev;
+        repeat_state.ratchet_pitch = repeat_state.step_pitch;
     }
     rnd_at = event_state.steps_total + 1u;           /* (counted up after the step: status.steps then) */
     rnd_grid = (int8_t)fold(b, g);
     rnd_sl = (int8_t)s;
     rnd_last = (int8_t)s;
-    rnd_pt = (int8_t)step_pitch;
+    rnd_pt = (int8_t)repeat_state.step_pitch;
     return s;
 }
 
@@ -867,13 +872,13 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
     glt_part = (uint8_t)((event_state.steps_total % ps) / gs);
     glt_kind = (uint8_t)brk_glitch_kind(w, glt_part);
     glt_age = 0.0f;
-    glt_len = (float)step_in_len * (float)gs;
+    glt_len = (float)repeat_state.step_length * (float)gs;
     K0->pitch = 0.0f;
-    step_pitch = 0.0f;
+    repeat_state.step_pitch = 0.0f;
     switch (glt_kind) {
     case GK_STUTTER:                     /* the part's first 1/32 (or 1/64), again and again */
     case GK_STUTTER2:
-        glt_rep = (float)step_in_len * (glt_kind == GK_STUTTER ? 0.5f : 0.25f);
+        glt_rep = (float)repeat_state.step_length * (glt_kind == GK_STUTTER ? 0.5f : 0.25f);
         glt_rep_left = glt_rep;
         glt_pos0 = gp;
         glt_slice = sl0;
@@ -915,10 +920,10 @@ static void on_step(const brk_break_t *b)
     if (step == (half_on > 0 ? (int32_t)hl : 0))
         bar++;
     step_age = 0.0f;
-    rat_count = 0u;
-    step_pitch = 0.0f;
+    repeat_state.ratchet_count = 0u;
+    repeat_state.step_pitch = 0.0f;
     if (p_ps.gate_div != 0u || !(step & 1))
-        gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
+        repeat_state.gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
     if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && event_state.steps_total >= K1->pending_at)
         key_snapped(K1, b);              /* the layer's snap point (the pads leave it alone) */
     if ((dbl_arm || dbl_on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a step */
@@ -927,9 +932,9 @@ static void on_step(const brk_break_t *b)
         dbl_on = 1u;
         dbl_vs = (uint32_t)step * r;
         dbl_n = r - 1u;
-        dbl_len = (float)step_in_len / (float)r;
+        dbl_len = (float)repeat_state.step_length / (float)r;
         dbl_left = dbl_len;
-        rat_count = 0u;
+        repeat_state.ratchet_count = 0u;
         dbl_hit(b);
         return;
     }
@@ -947,17 +952,17 @@ static void on_step(const brk_break_t *b)
     p = &pat[step];
     if (K0->pending != BRK_NO_SLICE && K0->pending_wait < 0.0f && event_state.steps_total >= K0->pending_at) {   /* the snap */
         key_snapped(K0, b);
-        if (roll_arm)
+        if (repeat_state.roll_arm)
             roll_begin(b);
         return;
     }
     if (K0->slice >= 0) {                /* a key looping owns the voice: the sequencer counts on, quiet */
-        if (roll_arm)
+        if (repeat_state.roll_arm)
             roll_begin(b);
         return;
     }
     if ((s = drum_slice(b, event_state.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
-        step_pitch = 0.0f;
+        repeat_state.step_pitch = 0.0f;
     } else if (((pads_now >> PAD_RANDOM) & 1u) && brk_randf(&rng) < p_ps.rnd_amount) {
         s = rnd_roll(b, &rev);           /* a random slice (by the MODE), a random pitch for it */
     } else {
@@ -976,23 +981,23 @@ static void on_step(const brk_break_t *b)
         s = fold(b, s);
         if (p->flags & STEP_REVERSE)
             rev ^= 1;
-        step_pitch = (float)p->pitch;
+        repeat_state.step_pitch = (float)p->pitch;
         if (p->ratchet > 1u) {           /* the step's ratchet: the rest of the hits inside the step */
-            rat_count = p->ratchet - 1u;
-            rat_len = (float)step_in_len / (float)p->ratchet;
-            rat_left = rat_len;
-            rat_slice = s;
-            rat_rev = rev;
-            rat_pitch = step_pitch;
+            repeat_state.ratchet_count = p->ratchet - 1u;
+            repeat_state.ratchet_len = (float)repeat_state.step_length / (float)p->ratchet;
+            repeat_state.ratchet_left = repeat_state.ratchet_len;
+            repeat_state.ratchet_slice = s;
+            repeat_state.ratchet_reverse = rev;
+            repeat_state.ratchet_pitch = repeat_state.step_pitch;
         }
     }
     K0->pitch = 0.0f;                    /* the loop's own sound now, not a key's */
     {
-        float keep = step_pitch;         /* (trigger leaves it; the random step set its own) */
+        float keep = repeat_state.step_pitch;         /* (trigger leaves it; the random step set its own) */
         trigger(b, s, rev);
-        step_pitch = keep;
+        repeat_state.step_pitch = keep;
     }
-    if (roll_arm)
+    if (repeat_state.roll_arm)
         roll_begin(b);
 }
 
@@ -1005,24 +1010,24 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     pads_now = now;
     for (k = 0; k < 3u; k++)             /* the roll pad pressed last sets the rate */
         if ((on >> k) & 1u)
-            roll_pad = (int32_t)k;
-    if (roll_pad < 0 || !((rolls >> roll_pad) & 1u))
-        for (roll_pad = -1, k = 0; k < 3u; k++)
+            repeat_state.roll_pad = (int32_t)k;
+    if (repeat_state.roll_pad < 0 || !((rolls >> repeat_state.roll_pad) & 1u))
+        for (repeat_state.roll_pad = -1, k = 0; k < 3u; k++)
             if ((rolls >> k) & 1u)
-                roll_pad = (int32_t)k;
+                repeat_state.roll_pad = (int32_t)k;
     if (rolls) {
-        roll_len = ROLL_STEPS[p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS] * sl;
-        if (roll_slice < 0 && !roll_arm) {
+        repeat_state.roll_len = ROLL_STEPS[p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS] * sl;
+        if (repeat_state.roll_slice < 0 && !repeat_state.roll_arm) {
             if (p_playing)
-                roll_arm = 1u;           /* on the grid: from the next step */
+                repeat_state.roll_arm = 1u;           /* on the grid: from the next step */
             else if (c->active) {        /* free play: from the slice's start, now */
                 roll_begin(b);
-                roll_left = 0.0f;
+                repeat_state.roll_left = 0.0f;
             }
         }
     } else {
-        roll_slice = -1;
-        roll_arm = 0u;
+        repeat_state.roll_slice = -1;
+        repeat_state.roll_arm = 0u;
     }
     if (on & 1u << PAD_REVERSE && c->active) {   /* reverse flips the voice playing now */
         c->dir = -1.0f;
@@ -1840,9 +1845,9 @@ void brk_render(float *out, uint32_t n)
     event_state.step_count = 0u;
     if (was_playing && !playing) {       /* stopped: the break fades out (2 ms), but a key held loops on */
         uint32_t k, j;
-        roll_slice = -1;
-        roll_arm = 0u;
-        rat_count = 0u;
+        repeat_state.roll_slice = -1;
+        repeat_state.roll_arm = 0u;
+        repeat_state.ratchet_count = 0u;
         for (j = 0; j < BRK_LY_LOOPS; j++)   /* (the loops too: PLAY starts the AUTO ones again) */
             layer_state.loops[j].on = layer_state.loops[j].pend = 0u;
         for (j = 0; j < 2u; j++) {
@@ -1944,8 +1949,8 @@ void brk_render(float *out, uint32_t n)
         } else
             event_state.chromatic_read = event_state.chromatic_write;
     }
-    if (roll_pad >= 0 && roll_slice >= 0)    /* the settings, followed while the pads are held */
-        roll_len = ROLL_STEPS[p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS] * sl;
+    if (repeat_state.roll_pad >= 0 && repeat_state.roll_slice >= 0)    /* the settings, followed while the pads are held */
+        repeat_state.roll_len = ROLL_STEPS[p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS] * sl;
     half = (pads >> PAD_HALF) & 1u && !hlf_dbl ? brk_clampf(p_ps.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
         glt_on = 0u;
@@ -1953,7 +1958,7 @@ void brk_render(float *out, uint32_t n)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
     chg_at = n;                          /* a break change on its way: go silent just in time for the bar line */
-    if (p_chg_lead && playing && !p_mute && event_state.steps_total && step_in_len) {
+    if (p_chg_lead && playing && !p_mute && event_state.steps_total && repeat_state.step_length) {
         uint32_t r = 15u - ((event_state.steps_total - 1u) & 15u);   /* whole 16ths left in the bar after this one */
         float left = to_next + (float)r * sl - ((r & 1u) ? (2.0f * sw - 1.0f) * sl : 0.0f);   /* (never over) */
         float lead = (float)p_chg_lead;
@@ -1970,7 +1975,7 @@ void brk_render(float *out, uint32_t n)
             if (to_next <= 0.0f) {
                 /* swing: the even 16th takes sw of the pair, the odd one the rest */
                 float len = 2.0f * sl * ((((uint32_t)(step + 1)) & 1u) ? 1.0f - sw : sw);
-                step_in_len = (uint32_t)len;
+                repeat_state.step_length = (uint32_t)len;
                 if (p_swap) {            /* a break waiting: in on this step (the main loop asks at a bar's end) */
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
@@ -2036,13 +2041,13 @@ void brk_render(float *out, uint32_t n)
                     dbl_hit(b);
                 }
             }
-            if (rat_count) {             /* the step's ratchet hits */
-                rat_left -= 1.0f;
-                if (rat_left <= 0.0f) {
-                    rat_left += rat_len;
-                    rat_count--;
-                    trigger(b, rat_slice, rat_rev);
-                    step_pitch = rat_pitch;
+            if (repeat_state.ratchet_count) {             /* the step's ratchet hits */
+                repeat_state.ratchet_left -= 1.0f;
+                if (repeat_state.ratchet_left <= 0.0f) {
+                    repeat_state.ratchet_left += repeat_state.ratchet_len;
+                    repeat_state.ratchet_count--;
+                    trigger(b, repeat_state.ratchet_slice, repeat_state.ratchet_reverse);
+                    repeat_state.step_pitch = repeat_state.ratchet_pitch;
                 }
             }
         }
@@ -2072,19 +2077,19 @@ void brk_render(float *out, uint32_t n)
                 }
             }
         }
-        if (roll_slice >= 0) {           /* the roll: the captured spot again, every roll_len */
-            roll_left -= 1.0f;
-            if (roll_left <= 0.0f) {
-                roll_left += roll_len;
+        if (repeat_state.roll_slice >= 0) {           /* the roll: the captured spot again, every repeat_state.roll_len */
+            repeat_state.roll_left -= 1.0f;
+            if (repeat_state.roll_left <= 0.0f) {
+                repeat_state.roll_left += repeat_state.roll_len;
                 float dc = brk_clampf(p_ps.roll_decay, -0.9f, 0.9f);
-                roll_n++;                /* each repeat at the level, then quieter (the decay) or louder (a swell) */
-                voice_start(b, roll_slice, (pads_now >> PAD_REVERSE) & 1u, roll_pos, roll_gain);
+                repeat_state.roll_count++;                /* each repeat at the level, then quieter (the decay) or louder (a swell) */
+                voice_start(b, repeat_state.roll_slice, (pads_now >> PAD_REVERSE) & 1u, repeat_state.roll_pos, repeat_state.roll_gain);
                 if (dc >= 0.0f)
-                    roll_gain *= 1.0f - dc;
+                    repeat_state.roll_gain *= 1.0f - dc;
                 else
-                    roll_gain += (1.0f - roll_gain) * -dc;
-                if (roll_gain < 0.02f)
-                    roll_gain = 0.02f;
+                    repeat_state.roll_gain += (1.0f - repeat_state.roll_gain) * -dc;
+                if (repeat_state.roll_gain < 0.02f)
+                    repeat_state.roll_gain = 0.02f;
             }
         }
         /* tape stop: stop_beats down to nothing, spin_steps back up */
@@ -2099,8 +2104,8 @@ void brk_render(float *out, uint32_t n)
         }
         {
             float fxp = 0.0f;            /* the pads' own pitch: HALF, DOUBLE, GLITCH and the roll's ramp */
-            if (roll_slice >= 0)
-                fxp += brk_clampf((float)roll_n * p_ps.roll_pitch, -36.0f, 36.0f);
+            if (repeat_state.roll_slice >= 0)
+                fxp += brk_clampf((float)repeat_state.roll_count * p_ps.roll_pitch, -36.0f, 36.0f);
             if (DBL_HELD())
                 fxp += p_ps.dbl_pitch;
             else if ((pads_now >> PAD_HALF) & 1u)
@@ -2108,7 +2113,7 @@ void brk_render(float *out, uint32_t n)
             if (glt_on && (glt_kind == GK_BEND_DOWN || glt_kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
                 fxp += (glt_kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glt_age / (glt_len > 1.0f ? glt_len : 1.0f), 0.0f, 1.0f);
             fxp += K0->pitch;
-            pf = brk_exp2f((p_pitch + step_pitch + fxp) * (1.0f / 12.0f));
+            pf = brk_exp2f((p_pitch + repeat_state.step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * tape;
             if (!keep) {                 /* SPEED: the pitch is the speed */
                 inc *= pf;
@@ -2150,9 +2155,9 @@ void brk_render(float *out, uint32_t n)
         }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
-        gate_pos += 1.0f;
+        repeat_state.gate_pos += 1.0f;
         if (((pads_now >> PAD_GATE) & 1u) && playing) {
-            float per = GATE_STEPS[p_ps.gate_div % BRK_GATE_DIVS] * sl, ph = gate_pos;
+            float per = GATE_STEPS[p_ps.gate_div % BRK_GATE_DIVS] * sl, ph = repeat_state.gate_pos;
             while (ph >= per)
                 ph -= per;
             g = ph < brk_clampf(p_ps.gate_len, 0.1f, 0.9f) * per ? 1.0f : 0.0f;
@@ -2200,9 +2205,9 @@ void brk_render(float *out, uint32_t n)
     status.pos = v[cur].pos;
     status.pads = pads_now;
     status.playing = (uint8_t)playing;
-    status.roll_div = (uint8_t)(roll_pad >= 0 ? p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS : 0u);
-    status.roll_n = (uint16_t)roll_n;
-    status.roll_slice = roll_slice;
+    status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
+    status.roll_n = (uint16_t)repeat_state.roll_count;
+    status.roll_slice = repeat_state.roll_slice;
     status.tape = tape;
     status.scr = scr_on;
     status.scr_pos = scr_pos;
@@ -2214,7 +2219,7 @@ void brk_render(float *out, uint32_t n)
     status.glt_part = glt_part;
     status.glt_phase = glt_len > 1.0f ? brk_clampf(glt_age / glt_len, 0.0f, 1.0f) : 0.0f;
     status.gate = gate_amp;
-    status.phase = step_in_len ? brk_clampf(step_age / (float)step_in_len, 0.0f, 1.0f) : 0.0f;
+    status.phase = repeat_state.step_length ? brk_clampf(step_age / (float)repeat_state.step_length, 0.0f, 1.0f) : 0.0f;
     status.key = K0->slice;
     status.key_lo = K0->lo;
     status.key_w = K0->w;
@@ -2305,14 +2310,14 @@ BRK_COLD void brk_init(void)
     p_playing = 0;
     to_next = 0.0f;
     tape = gate_amp = 1.0f;
-    roll_slice = -1;
-    roll_arm = 0u;
-    roll_pad = -1;
-    roll_n = 0u;
-    roll_gain = 1.0f;
-    gate_pos = 0.0f;
-    rat_count = 0u;
-    step_pitch = 0.0f;
+    repeat_state.roll_slice = -1;
+    repeat_state.roll_arm = 0u;
+    repeat_state.roll_pad = -1;
+    repeat_state.roll_count = 0u;
+    repeat_state.roll_gain = 1.0f;
+    repeat_state.gate_pos = 0.0f;
+    repeat_state.ratchet_count = 0u;
+    repeat_state.step_pitch = 0.0f;
     event_state.steps_total = 0u;
     rnd_at = 0u;
     rnd_last = -1;
@@ -2639,9 +2644,9 @@ uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max)
 void brk_sync(uint32_t n24, float age)
 {
     float sl = step_len(), len, pos, err;
-    if (!p_playing || !event_state.steps_total || !step_in_len)
+    if (!p_playing || !event_state.steps_total || !repeat_state.step_length)
         return;
-    len = (float)step_in_len;
+    len = (float)repeat_state.step_length;
     pos = (float)(event_state.steps_total - 1u) + (len - to_next) / len;   /* local position in 16ths */
     err = pos - ((float)n24 * (1.0f / 6.0f) + age / sl);       /* > 0: follower is ahead */
     if (err > 1.5f || err < -1.5f) {
