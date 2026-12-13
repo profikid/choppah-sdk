@@ -22,7 +22,7 @@ The public API is organized into five logical modules:
 | Split/preparation | `brk_split.h` | PCM resampling, fades, chopping and slice-role helpers |
 | ADPCM | `adpcm.h` | IMA ADPCM decode |
 
-The modules have separate public headers and source units, but they are not independently linkable in this preview. The supported package is the complete `choppah::core` static library. See [Architecture](docs/ARCHITECTURE.md) and [Module guide](docs/MODULES.md).
+The modules have separate public headers and source units, but they are not independently linkable in this preview. The supported package is the complete `choppah::core` static library. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md) and the [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
 
 ## Build from source
 
