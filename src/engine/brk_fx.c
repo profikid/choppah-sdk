@@ -1136,7 +1136,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
         r->g2 = 0.625f * (0.4f + 0.6f * x3);
         break;
     case FXT_DELAY:                      /* the chain's DUB (its settings: brk_fx_process); a black key's: mix its send */
-        if (k < BRK_FX_SLOTS && (k != dub->chain_slot || !brk_fx_dub_available(BRK_DUB_CHAIN)))
+        if (k < BRK_FX_SLOTS && (k != dub->chain_slot || (!runtime->dub->lines || runtime->dub->lines[BRK_DUB_CHAIN].n < 64u)))
             c->on = 0u;                  /* (one DUB in the chain: a second passes the sound on) */
         break;
     case FXT_EQ:                         /* three bands; mix is the mid's frequency */
