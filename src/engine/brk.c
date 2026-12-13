@@ -296,7 +296,7 @@ struct brk_engine_context {
     brk_role_state_t role;
 };
 
-/* Transitional default context. The legacy API still targets this single instance; no public context API yet. */
+/* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
 #define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
     .lifecycle = {.mute_gain = 1.0f}, \
     .control = { \
