@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* CHOPPAH's break engine (brk.h): the sequencer, the generator, the pads and two crossfading slice voices. */
 #include "choppah/engine/brk.h"
+#include "choppah/engine/brk_context.h"
+#include <stddef.h>
+#include <string.h>
 #include "choppah/engine/adpcm.h"
 #include "choppah/engine/brk_math.h"
 
@@ -274,7 +277,7 @@ typedef struct {
     uint8_t miss;                        /* bit r: role r found no slice (a drum lane or a role hit silent) */
 } brk_role_state_t;
 
-typedef struct {
+struct brk_engine_context {
     brk_lifecycle_state_t lifecycle;
     brk_control_state_t control;
     brk_scheduler_state_t scheduler;
@@ -291,41 +294,58 @@ typedef struct {
     brk_layer_state_t layer;
     brk_handoff_state_t handoff;
     brk_role_state_t role;
-} brk_engine_context_t;
+};
 
 /* Transitional default context. The legacy API still targets this single instance; no public context API yet. */
-static brk_engine_context_t default_context = {
-    .lifecycle = {.mute_gain = 1.0f},
-    .control = {
-        .tempo = 136.9f, .swing = 0.5f, .gate = 1.0f, .snap = 0.5f, .grain = 1323.0f,
-        .random_config = RND_SHUFFLE | 2u << 8 | 50u << 16,
-        .glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24,
-        .half_request = -1
-    },
-    .scheduler = {.step = -1, .last_slice = -1, .rng = 0x1234567u},
-    .modifier = {.tape_speed = 1.0f},
-    .timing = {.sync_rate = 1.0f, .gate_amp = 1.0f},
-    .repeat = {.roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f},
-    .random = {.last_slice = -1},
-    .glitch = {.chromatic_key = -1},
-    .voice = {
-        .lanes = {
-            {.pv = default_context.voice.voices, .pc = &default_context.voice.current, .slice = -1,
-             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f},
-            {.pv = default_context.voice.layer_voices, .pc = &default_context.voice.layer_current, .slice = -1,
-             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f}
-        }
-    },
-    .split = {.active_half = -1},
-    .event = {.chromatic_sample = -1, .clock_phase = 12u},
-    .layer = {
-        .voice_config = 1u | 3u << 4,
-        .loop_gain = 1.0f, .shot_gain = 1.0f,
-        .loop_voice_map = {-1, -1},
-        .cut = 1.0f, .loop_level = 1.0f, .shot_level = 1.0f
-    },
-    .handoff = {.cut_active_shot = -1}
-};
+#define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
+    .lifecycle = {.mute_gain = 1.0f}, \
+    .control = { \
+        .tempo = 136.9f, .swing = 0.5f, .gate = 1.0f, .snap = 0.5f, .grain = 1323.0f, \
+        .random_config = RND_SHUFFLE | 2u << 8 | 50u << 16, \
+        .glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24, \
+        .half_request = -1 \
+    }, \
+    .scheduler = {.step = -1, .last_slice = -1, .rng = 0x1234567u}, \
+    .modifier = {.tape_speed = 1.0f}, \
+    .timing = {.sync_rate = 1.0f, .gate_amp = 1.0f}, \
+    .repeat = {.roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f}, \
+    .random = {.last_slice = -1}, \
+    .glitch = {.chromatic_key = -1}, \
+    .voice = { \
+        .lanes = { \
+            {.pv = (owner).voice.voices, .pc = &(owner).voice.current, .slice = -1, \
+             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f}, \
+            {.pv = (owner).voice.layer_voices, .pc = &(owner).voice.layer_current, .slice = -1, \
+             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f} \
+        } \
+    }, \
+    .split = {.active_half = -1}, \
+    .event = {.chromatic_sample = -1, .clock_phase = 12u}, \
+    .layer = { \
+        .voice_config = 1u | 3u << 4, \
+        .loop_gain = 1.0f, .shot_gain = 1.0f, \
+        .loop_voice_map = {-1, -1}, \
+        .cut = 1.0f, .loop_level = 1.0f, .shot_level = 1.0f \
+    }, \
+    .handoff = {.cut_active_shot = -1} \
+}
+static brk_engine_context_t default_context = BRK_ENGINE_CONTEXT_INITIALIZER(default_context);
+/* Immutable after startup; copied into caller storage, then self-pointers are rebound. */
+static brk_engine_context_t context_template = BRK_ENGINE_CONTEXT_INITIALIZER(context_template);
+#undef BRK_ENGINE_CONTEXT_INITIALIZER
+
+typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;
+
+static void brk_context_bind(brk_engine_context_t *ctx)
+{
+    ctx->voice.lanes[0].pv = ctx->voice.voices;
+    ctx->voice.lanes[0].pc = &ctx->voice.current;
+    ctx->voice.lanes[1].pv = ctx->voice.layer_voices;
+    ctx->voice.lanes[1].pc = &ctx->voice.layer_current;
+}
+
+size_t brk_engine_context_size(void) { return sizeof(brk_engine_context_t); }
+size_t brk_engine_context_alignment(void) { return offsetof(brk_context_alignment_probe_t, context); }
 
 static inline float pcm_at(const brk_break_t *b, int32_t i)
 {
@@ -1259,7 +1279,7 @@ static int16_t ly_at(ly_dec_t *v, const uint8_t *d, uint32_t len, uint32_t j, co
 }
 
 /* main loop: loop i's source (its marks made by walking it once) */
-static void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
+void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
     adpcm_state_t st = {0, 0, 0};
     int16_t tmp[OVB];
     uint32_t at, ck0 = 0u, k;
@@ -1285,19 +1305,19 @@ static void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t
     ctx->layer.generation++;
 }
 BRK_COLD void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) { brk_ly_loop_ctx(&default_context, i, adpcm, len, bars); }
-static void brk_ly_loop_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) ctx->layer.loop_config[i] = cfg; }
+void brk_ly_loop_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) ctx->layer.loop_config[i] = cfg; }
 BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { brk_ly_loop_cfg_ctx(&default_context, i, cfg); }
-static void brk_ly_want_ctx(brk_engine_context_t *ctx, uint32_t i, int on, uint32_t q) {
+void brk_ly_want_ctx(brk_engine_context_t *ctx, uint32_t i, int on, uint32_t q) {
     if (i < BRK_LY_LOOPS)
         ctx->layer.loop_want[i] = ((ctx->layer.loop_want[i] >> 8) + 1u) << 8 | (q & 3u) << 1 | (on != 0);
 }
 void brk_ly_want(uint32_t i, int on, uint32_t q) { brk_ly_want_ctx(&default_context, i, on, q); }
-static void brk_ly_restart_ctx(brk_engine_context_t *ctx, uint32_t i) {
+void brk_ly_restart_ctx(brk_engine_context_t *ctx, uint32_t i) {
     if (i < BRK_LY_LOOPS)
         ctx->layer.loop_restart[i]++;
 }
 void brk_ly_restart(uint32_t i) { brk_ly_restart_ctx(&default_context, i); }
-static void brk_ly_shot_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100) {
+void brk_ly_shot_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100) {
     if (i >= BRK_LY_SHOTS)
         return;
     ctx->layer.shot_sources[i].d = 0;
@@ -1308,39 +1328,39 @@ static void brk_ly_shot_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t
         ctx->layer.shot_sources[i].d = adpcm;
 }
 BRK_COLD void brk_ly_shot(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100) { brk_ly_shot_ctx(&default_context, i, adpcm, len, rate, bpm_x100); }
-static void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) ctx->layer.shot_config[i] = cfg; }
+void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) ctx->layer.shot_config[i] = cfg; }
 BRK_COLD void brk_ly_shot_cfg(uint32_t i, uint32_t cfg) { brk_ly_shot_cfg_ctx(&default_context, i, cfg); }
-static void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release) {
+void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release) {
     if (i >= BRK_LY_SHOTS) return;
     ctx->layer.instruments[i].chromatic = chromatic ? 1u : 0u; ctx->layer.instruments[i].root = root & 127u;
     ctx->layer.instruments[i].attack = attack & 127u; ctx->layer.instruments[i].decay = decay & 127u;
     ctx->layer.instruments[i].sustain = sustain & 127u; ctx->layer.instruments[i].release = release & 127u;
 }
 BRK_COLD void brk_ly_shot_instrument(uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release) { brk_ly_shot_instrument_ctx(&default_context, i, chromatic, root, attack, decay, sustain, release); }
-static void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down) {
+void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down) {
     if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN) return;
     ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
     ctx->layer.shot_queue_write++;
 }
 void brk_ly_note(uint32_t i, uint8_t note, int down) { brk_ly_note_ctx(&default_context, i, note, down); }
-static void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) {
+void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) {
     if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN)
         return;
     ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(ctx->layer.instruments[i].root & 127u) << 5));
     ctx->layer.shot_queue_write++;
 }
 void brk_ly_hit(uint32_t i, int down) { brk_ly_hit_ctx(&default_context, i, down); }
-static void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots) {
+void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots) {
     loops = loops < 1u ? 1u : loops > BRK_LY_LV ? BRK_LY_LV : loops;
     shots = shots < 1u ? 1u : shots > BRK_LY_SV ? BRK_LY_SV : shots;
     ctx->layer.voice_config = loops | shots << 4;
 }
 BRK_COLD void brk_ly_voices(uint32_t loops, uint32_t shots) { brk_ly_voices_ctx(&default_context, loops, shots); }
-static void brk_ly_gain_ctx(brk_engine_context_t *ctx, float loops, float shots) { ctx->layer.loop_gain = loops; ctx->layer.shot_gain = shots; }
+void brk_ly_gain_ctx(brk_engine_context_t *ctx, float loops, float shots) { ctx->layer.loop_gain = loops; ctx->layer.shot_gain = shots; }
 BRK_COLD void brk_ly_gain(float loops, float shots) { brk_ly_gain_ctx(&default_context, loops, shots); }
-static void brk_ly_stop_ctx(brk_engine_context_t *ctx) { ctx->layer.stop = 1u; }
+void brk_ly_stop_ctx(brk_engine_context_t *ctx) { ctx->layer.stop = 1u; }
 BRK_COLD void brk_ly_stop() { brk_ly_stop_ctx(&default_context); }
-static void brk_ly_clear_ctx(brk_engine_context_t *ctx) {
+void brk_ly_clear_ctx(brk_engine_context_t *ctx) {
     uint32_t i;
     for (i = 0; i < BRK_LY_LOOPS; i++)
         ctx->layer.source[i].d = 0;
@@ -1349,21 +1369,21 @@ static void brk_ly_clear_ctx(brk_engine_context_t *ctx) {
     ctx->layer.generation++;
 }
 BRK_COLD void brk_ly_clear() { brk_ly_clear_ctx(&default_context); }
-static void brk_ly_status_ctx(brk_engine_context_t *ctx, brk_ly_status_t *s) { *s = ctx->lifecycle.layer_status; }
+void brk_ly_status_ctx(brk_engine_context_t *ctx, brk_ly_status_t *s) { *s = ctx->lifecycle.layer_status; }
 void brk_ly_status(brk_ly_status_t *s) { brk_ly_status_ctx(&default_context, s); }
 
 /* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays */
-static void brk_overlay_ctx(brk_engine_context_t *ctx, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
+void brk_overlay_ctx(brk_engine_context_t *ctx, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
     brk_ly_loop_cfg_ctx(ctx, 0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 1u));
     brk_ly_loop_ctx(ctx, 0u, adpcm, len, bars);
     brk_ly_want_ctx(ctx, 0u, 1, LYQ_NOW);
 }
 BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars) { brk_overlay_ctx(&default_context, adpcm, len, bars); }
-static void brk_overlay_on_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.overlay_enable = on != 0; }
+void brk_overlay_on_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.overlay_enable = on != 0; }
 void brk_overlay_on(int on) { brk_overlay_on_ctx(&default_context, on); }
-static void brk_overlay_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.overlay_output = o; }
+void brk_overlay_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.overlay_output = o; }
 void brk_overlay_out(float *o) { brk_overlay_out_ctx(&default_context, o); }
-static void brk_shots_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.shot_output = o; }
+void brk_shots_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.shot_output = o; }
 void brk_shots_out(float *o) { brk_shots_out_ctx(&default_context, o); }
 
 /* a loop's window: its first default_context.scheduler.bar and its bars (cfg), inside the loop */
@@ -2321,6 +2341,12 @@ void brk_render(float *out, uint32_t n)
     brk_render_ctx(&default_context, out, n);
 }
 
+void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n)
+{
+    if (ctx && out)
+        brk_render_ctx(ctx, out, n);
+}
+
 /* -------------------------------------------------------------- main loop --- */
 BRK_COLD static void pattern_defaults(brk_engine_context_t *ctx)
 {
@@ -2338,6 +2364,7 @@ BRK_COLD static void pattern_defaults(brk_engine_context_t *ctx)
 /* boot (and the tests): everything back to the start, the render's state too (call it with no render running) */
 static void brk_init_ctx(brk_engine_context_t *ctx)
 {
+    brk_context_bind(ctx);
     uint32_t j;
     pattern_defaults(ctx);
     for (j = 0; j < BRK_LY_LOOPS; j++) { /* the layer: nothing on, nothing sounding */
@@ -2433,6 +2460,25 @@ void brk_init(void)
     brk_init_ctx(&default_context);
 }
 
+brk_engine_context_t *brk_engine_context_init(void *memory, size_t bytes)
+{
+    brk_engine_context_t *ctx;
+    size_t alignment = brk_engine_context_alignment();
+    if (!memory || bytes < sizeof(brk_engine_context_t) || !alignment || (uintptr_t)memory % alignment)
+        return 0;
+    memcpy(memory, &context_template, sizeof(brk_engine_context_t));
+    ctx = (brk_engine_context_t *)memory;
+    brk_context_bind(ctx);
+    brk_init_ctx(ctx);
+    return ctx;
+}
+
+void brk_engine_context_reset(brk_engine_context_t *ctx)
+{
+    if (ctx)
+        brk_init_ctx(ctx);
+}
+
 BRK_COLD void brk_padset_defaults(brk_padset_t *p)
 {
     p->roll_div[0] = 1u;                 /* the three roll pads: 1/8, 1/16, 1/32 */
@@ -2455,7 +2501,7 @@ BRK_COLD void brk_padset_defaults(brk_padset_t *p)
     p->rnd_pitch = 0.0f;
 }
 
-BRK_COLD static void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p) { ctx->control.padset = *p; }
+BRK_COLD void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p) { ctx->control.padset = *p; }
 BRK_COLD void brk_padset(const brk_padset_t *p) { brk_padset_ctx(&default_context, p); }
 
 BRK_COLD void brk_slicefx_defaults(brk_slicefx_t *f)
@@ -2466,7 +2512,7 @@ BRK_COLD void brk_slicefx_defaults(brk_slicefx_t *f)
     f->level = 100u;
 }
 
-BRK_COLD static void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f)
+BRK_COLD void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f)
 {
     slxword_t u;
     if (slice >= BRK_KEYS)
@@ -2476,7 +2522,7 @@ BRK_COLD static void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, 
 }
 BRK_COLD void brk_slicefx(uint32_t slice, const brk_slicefx_t *f) { brk_slicefx_ctx(&default_context, slice, f); }
 
-static void brk_sends_ctx(brk_engine_context_t *ctx, float *echo, float *verb)
+void brk_sends_ctx(brk_engine_context_t *ctx, float *echo, float *verb)
 {
     ctx->voice.send_echo = echo;
     ctx->voice.send_verb = verb;
@@ -2491,7 +2537,7 @@ BRK_COLD void brk_keyset_defaults(brk_keyset_t *k)
     k->mode = KEY_LOOP;
 }
 
-BRK_COLD static void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, const brk_keyset_t *k)
+BRK_COLD void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, const brk_keyset_t *k)
 {
     keyword_t u;
     if (key >= BRK_KEYS)
@@ -2501,7 +2547,7 @@ BRK_COLD static void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, con
 }
 BRK_COLD void brk_keyset(uint32_t key, const brk_keyset_t *k) { brk_keyset_ctx(&default_context, key, k); }
 
-BRK_COLD static void brk_set_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b)
+BRK_COLD void brk_set_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b)
 {
     ctx->lifecycle.current_break = b;
     ctx->handoff.cut_request = 0u;
@@ -2511,11 +2557,11 @@ BRK_COLD static void brk_set_break_ctx(brk_engine_context_t *ctx, const brk_brea
     ctx->handoff.cut_complete = 0u;
 }
 BRK_COLD void brk_set_break(const brk_break_t *b) { brk_set_break_ctx(&default_context, b); }
-BRK_COLD static void brk_mute_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.mute_request = on; }
+BRK_COLD void brk_mute_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.mute_request = on; }
 BRK_COLD void brk_mute(int on) { brk_mute_ctx(&default_context, on); }
-BRK_COLD static void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples) { ctx->lifecycle.change_lead = samples; }
+BRK_COLD void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples) { ctx->lifecycle.change_lead = samples; }
 BRK_COLD void brk_change_lead(uint32_t samples) { brk_change_lead_ctx(&default_context, samples); }
-BRK_COLD static void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
+BRK_COLD void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
 {
     ctx->handoff.window_break = 0;
     ctx->handoff.window_lo = lo;
@@ -2524,13 +2570,13 @@ BRK_COLD static void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t
     ctx->handoff.window_break = b;
 }
 BRK_COLD void brk_window(const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head) { brk_window_ctx(&default_context, b, lo, hi, head); }
-BRK_COLD static void brk_rebase_ctx(brk_engine_context_t *ctx, const brk_break_t *from, const brk_break_t *to)
+BRK_COLD void brk_rebase_ctx(brk_engine_context_t *ctx, const brk_break_t *from, const brk_break_t *to)
 {
     ctx->handoff.rebase_to = to;
     ctx->handoff.rebase_from = from;                    /* (last: the render takes both) */
 }
 BRK_COLD void brk_rebase(const brk_break_t *from, const brk_break_t *to) { brk_rebase_ctx(&default_context, from, to); }
-BRK_COLD static void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi)
+BRK_COLD void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi)
 {
     if (k >= 2u)
         return;
@@ -2540,7 +2586,7 @@ BRK_COLD static void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const 
     ctx->handoff.guard_break[k] = b;
 }
 BRK_COLD void brk_guard(uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi) { brk_guard_ctx(&default_context, k, b, lo, hi); }
-BRK_COLD static void brk_swap_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b)
+BRK_COLD void brk_swap_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b)
 {
     ctx->handoff.cut_request = 0u;
     ctx->handoff.cut_request_dest = 0;
@@ -2550,7 +2596,7 @@ BRK_COLD static void brk_swap_break_ctx(brk_engine_context_t *ctx, const brk_bre
     ctx->lifecycle.pending_swap = b;
 }
 BRK_COLD void brk_swap_break(const brk_break_t *b) { brk_swap_break_ctx(&default_context, b); }
-BRK_COLD static int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, const brk_break_t *b)
+BRK_COLD int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, const brk_break_t *b)
 {
     if (!b || shot >= BRK_LY_SHOTS || !ctx->layer.shot_sources[shot].d || ctx->layer.shot_sources[shot].len < 2u ||
         !(ctx->layer.shot_config[shot] >> 25 & 1u) || ((ctx->layer.shot_config[shot] >> 18 & 3u) != SHM_ONE) || ctx->handoff.cut_request || ctx->handoff.cut_active_dest)
@@ -2560,7 +2606,7 @@ BRK_COLD static int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, c
     return 1;
 }
 BRK_COLD int brk_cut_swap(uint32_t shot, const brk_break_t *b) { return brk_cut_swap_ctx(&default_context, shot, b); }
-static int brk_cut_busy_ctx(brk_engine_context_t *ctx) { return ctx->handoff.cut_request != 0u || ctx->handoff.cut_active_dest != 0; }
+int brk_cut_busy_ctx(brk_engine_context_t *ctx) { return ctx->handoff.cut_request != 0u || ctx->handoff.cut_active_dest != 0; }
 int brk_cut_busy(void) { return brk_cut_busy_ctx(&default_context); }
 
 /* the render: the break waiting takes over, its voices start clean and it sounds again */
@@ -2578,52 +2624,52 @@ static const brk_break_t *swap_now(brk_engine_context_t *ctx)
     ctx->lifecycle.mute_gain = 1.0f;
     return ctx->lifecycle.current_break;
 }
-static const brk_break_t *brk_get_break_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.current_break; }
+const brk_break_t *brk_get_break_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.current_break; }
 const brk_break_t *brk_get_break(void) { return brk_get_break_ctx(&default_context); }
-BRK_COLD static void brk_play_ctx(brk_engine_context_t *ctx, int on)
+BRK_COLD void brk_play_ctx(brk_engine_context_t *ctx, int on)
 {
     if (on && !ctx->control.playing)
         ctx->control.reset++;                       /* play starts at the pattern's first ctx->scheduler.step */
     ctx->control.playing = on ? 1 : 0;
 }
 BRK_COLD void brk_play(int on) { brk_play_ctx(&default_context, on); }
-BRK_COLD static void brk_reset_ctx(brk_engine_context_t *ctx) { ctx->control.reset++; }
+BRK_COLD void brk_reset_ctx(brk_engine_context_t *ctx) { ctx->control.reset++; }
 BRK_COLD void brk_reset(void) { brk_reset_ctx(&default_context); }
-BRK_COLD static void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm) { ctx->control.tempo = brk_clampf(bpm, 40.0f, 300.0f); }
+BRK_COLD void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm) { ctx->control.tempo = brk_clampf(bpm, 40.0f, 300.0f); }
 BRK_COLD void brk_tempo(float bpm) { brk_tempo_ctx(&default_context, bpm); }
-static float brk_get_tempo_ctx(brk_engine_context_t *ctx) { return ctx->control.tempo; }
+float brk_get_tempo_ctx(brk_engine_context_t *ctx) { return ctx->control.tempo; }
 float brk_get_tempo(void) { return brk_get_tempo_ctx(&default_context); }
-BRK_COLD static void brk_pitch_ctx(brk_engine_context_t *ctx, float st) { ctx->control.pitch = brk_clampf(st, -24.0f, 24.0f); }
+BRK_COLD void brk_pitch_ctx(brk_engine_context_t *ctx, float st) { ctx->control.pitch = brk_clampf(st, -24.0f, 24.0f); }
 BRK_COLD void brk_pitch(float st) { brk_pitch_ctx(&default_context, st); }
-BRK_COLD static void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms)
+BRK_COLD void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms)
 {
     ctx->control.grain = brk_clampf(grain_ms, 10.0f, 80.0f) * ((float)BRK_SR / 1000.0f);
     ctx->control.keep = keep_length != 0;
 }
 BRK_COLD void brk_pitch_mode(int keep_length, float grain_ms) { brk_pitch_mode_ctx(&default_context, keep_length, grain_ms); }
-BRK_COLD static void brk_half_ctx(brk_engine_context_t *ctx, int h) { ctx->control.half_request = h < 0 || h > 1 ? -1 : h; }
+BRK_COLD void brk_half_ctx(brk_engine_context_t *ctx, int h) { ctx->control.half_request = h < 0 || h > 1 ? -1 : h; }
 BRK_COLD void brk_half(int h) { brk_half_ctx(&default_context, h); }
-BRK_COLD static void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n) { ctx->control.phrase = n && n <= 16u ? (bits & 0xFFFFu) | n << 16 : 0u; }
+BRK_COLD void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n) { ctx->control.phrase = n && n <= 16u ? (bits & 0xFFFFu) | n << 16 : 0u; }
 BRK_COLD void brk_phrase(uint32_t bits, uint32_t n) { brk_phrase_ctx(&default_context, bits, n); }
-static int brk_get_half_ctx(brk_engine_context_t *ctx) { return ctx->control.half_request; }
+int brk_get_half_ctx(brk_engine_context_t *ctx) { return ctx->control.half_request; }
 int brk_get_half(void) { return brk_get_half_ctx(&default_context); }
-BRK_COLD static void brk_swing_ctx(brk_engine_context_t *ctx, float s) { ctx->control.swing = brk_clampf(s, 0.5f, 0.75f); }
+BRK_COLD void brk_swing_ctx(brk_engine_context_t *ctx, float s) { ctx->control.swing = brk_clampf(s, 0.5f, 0.75f); }
 BRK_COLD void brk_swing(float s) { brk_swing_ctx(&default_context, s); }
-BRK_COLD static void brk_gate_ctx(brk_engine_context_t *ctx, float g) { ctx->control.gate = brk_clampf(g, 0.05f, 1.0f); }
+BRK_COLD void brk_gate_ctx(brk_engine_context_t *ctx, float g) { ctx->control.gate = brk_clampf(g, 0.05f, 1.0f); }
 BRK_COLD void brk_gate(float g) { brk_gate_ctx(&default_context, g); }
-BRK_COLD static void brk_snap_ctx(brk_engine_context_t *ctx, float slices) { ctx->control.snap = brk_clampf(slices, 0.0f, 16.0f); }
+BRK_COLD void brk_snap_ctx(brk_engine_context_t *ctx, float slices) { ctx->control.snap = brk_clampf(slices, 0.0f, 16.0f); }
 BRK_COLD void brk_snap(float slices) { brk_snap_ctx(&default_context, slices); }
-BRK_COLD static void brk_gen_ctx(brk_engine_context_t *ctx, const brk_gen_t *g) { ctx->control.generator = *g; }
+BRK_COLD void brk_gen_ctx(brk_engine_context_t *ctx, const brk_gen_t *g) { ctx->control.generator = *g; }
 BRK_COLD void brk_gen(const brk_gen_t *g) { brk_gen_ctx(&default_context, g); }
-BRK_COLD static void brk_seed_ctx(brk_engine_context_t *ctx, uint32_t seed) { ctx->scheduler.rng = seed ? seed : 1u; }
+BRK_COLD void brk_seed_ctx(brk_engine_context_t *ctx, uint32_t seed) { ctx->scheduler.rng = seed ? seed : 1u; }
 BRK_COLD void brk_seed(uint32_t seed) { brk_seed_ctx(&default_context, seed); }
-BRK_COLD static void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s)
+BRK_COLD void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s)
 {
     if (i < BRK_MAX_STEPS)
         ctx->control.pattern[i] = *s;
 }
 BRK_COLD void brk_step_set(uint32_t i, const brk_step_t *s) { brk_step_set_ctx(&default_context, i, s); }
-BRK_COLD static void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk_step_t *s)
+BRK_COLD void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk_step_t *s)
 {
     if (i < BRK_MAX_STEPS)
         *s = ctx->control.pattern[i];
@@ -2631,9 +2677,9 @@ BRK_COLD static void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk
 BRK_COLD void brk_step_get(uint32_t i, brk_step_t *s) { brk_step_get_ctx(&default_context, i, s); }
 
 static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel);
-BRK_COLD static void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }
+BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }
 BRK_COLD void brk_key(int slice, int down) { brk_key_ctx(&default_context, slice, down); }
-BRK_COLD static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel)
+BRK_COLD void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel)
 {
     if (ctx->event.key_write - ctx->event.key_read >= QLEN)
         return;                          /* full: the press is dropped rather than a queue overrun */
@@ -2645,7 +2691,7 @@ BRK_COLD static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int d
 }
 BRK_COLD void brk_key_vel(int slice, int down, uint32_t vel) { brk_key_vel_ctx(&default_context, slice, down, vel); }
 
-BRK_COLD static void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down)
+BRK_COLD void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down)
 {
     if (pad < 0 || pad >= BRK_NPADS)
         return;
@@ -2666,17 +2712,17 @@ BRK_COLD static void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down)
 }
 BRK_COLD void brk_pad(int pad, int down) { brk_pad_ctx(&default_context, pad, down); }
 
-BRK_COLD static void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents) { ctx->control.jog += detents; }
+BRK_COLD void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents) { ctx->control.jog += detents; }
 BRK_COLD void brk_jog(int32_t detents) { brk_jog_ctx(&default_context, detents); }
-BRK_COLD static void brk_half_mode_ctx(brk_engine_context_t *ctx, int dbl) { ctx->control.half_mode = dbl != 0; }
+BRK_COLD void brk_half_mode_ctx(brk_engine_context_t *ctx, int dbl) { ctx->control.half_mode = dbl != 0; }
 BRK_COLD void brk_half_mode(int dbl) { brk_half_mode_ctx(&default_context, dbl); }
-BRK_COLD static void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch) { ctx->control.half_pitch = (int8_t)(pitch < -12 ? -12 : pitch > 12 ? 12 : pitch); }
+BRK_COLD void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch) { ctx->control.half_pitch = (int8_t)(pitch < -12 ? -12 : pitch > 12 ? 12 : pitch); }
 BRK_COLD void brk_half_pitch(int pitch) { brk_half_pitch_ctx(&default_context, pitch); }
-BRK_COLD static void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.glitch_config = word; }
+BRK_COLD void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.glitch_config = word; }
 BRK_COLD void brk_glitch(uint32_t word) { brk_glitch_ctx(&default_context, word); }
-BRK_COLD static void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice) { ctx->event.chromatic_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }
+BRK_COLD void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice) { ctx->event.chromatic_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }
 BRK_COLD void brk_chromatic_sample(int slice) { brk_chromatic_sample_ctx(&default_context, slice); }
-BRK_COLD static void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, int pitch, int down)
+BRK_COLD void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, int pitch, int down)
 {
     chrom_ev_t *e;
     if (key < 0 || key >= 27 || ctx->event.chromatic_write - ctx->event.chromatic_read >= QLEN)
@@ -2689,10 +2735,10 @@ BRK_COLD static void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, i
     ctx->event.chromatic_write++;
 }
 BRK_COLD void brk_chromatic_key(int key, int pitch, int down) { brk_chromatic_key_ctx(&default_context, key, pitch, down); }
-BRK_COLD static void brk_random_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.random_config = word; }
+BRK_COLD void brk_random_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.random_config = word; }
 BRK_COLD void brk_random(uint32_t word) { brk_random_ctx(&default_context, word); }
 
-BRK_COLD static void brk_randomize_ctx(brk_engine_context_t *ctx)
+BRK_COLD void brk_randomize_ctx(brk_engine_context_t *ctx)
 {
     const brk_break_t *b = ctx->lifecycle.current_break;
     uint32_t i, n;
@@ -2711,7 +2757,7 @@ BRK_COLD static void brk_randomize_ctx(brk_engine_context_t *ctx)
 }
 BRK_COLD void brk_randomize(void) { brk_randomize_ctx(&default_context); }
 
-static void brk_status_ctx(brk_engine_context_t *ctx, brk_status_t *st) { *st = ctx->lifecycle.status; }
+void brk_status_ctx(brk_engine_context_t *ctx, brk_status_t *st) { *st = ctx->lifecycle.status; }
 void brk_status(brk_status_t *st) { brk_status_ctx(&default_context, st); }
 
 /* the Slice Map, heard (MM-SM): the first 60 ms of each slice's hit through three bands, a low one (under ~120 Hz:
@@ -2737,10 +2783,10 @@ BRK_COLD void brk_role_hit(uint32_t role)
     if (role < N_ROLES)
         default_context.role.hit_requests[role]++;
 }
-static uint32_t brk_renders_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.render_count; }
+uint32_t brk_renders_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.render_count; }
 uint32_t brk_renders(void) { return brk_renders_ctx(&default_context); }
 
-static uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max)
+uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max)
 {
     uint32_t i, n = ctx->event.clock_count < max ? ctx->event.clock_count : max;
     for (i = 0; i < n; i++)
@@ -2749,7 +2795,7 @@ static uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, ui
 }
 uint32_t brk_clock_ticks(uint16_t *off, uint32_t max) { return brk_clock_ticks_ctx(&default_context, off, max); }
 
-static uint32_t brk_step_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *idx, uint32_t max)
+uint32_t brk_step_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *idx, uint32_t max)
 {
     uint32_t i, n = ctx->event.step_count < max ? ctx->event.step_count : max;
     for (i = 0; i < n; i++) {
@@ -2760,7 +2806,7 @@ static uint32_t brk_step_events_ctx(brk_engine_context_t *ctx, uint16_t *off, ui
 }
 uint32_t brk_step_events(uint16_t *off, uint8_t *idx, uint32_t max) { return brk_step_events_ctx(&default_context, off, idx, max); }
 
-static uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *bits, uint32_t max)
+uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *bits, uint32_t max)
 {
     uint32_t i, n = ctx->event.role_count < max ? ctx->event.role_count : max;
     for (i = 0; i < n; i++) {
@@ -2771,7 +2817,7 @@ static uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, ui
 }
 uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max) { return brk_role_events_ctx(&default_context, off, bits, max); }
 
-static void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age)
+void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age)
 {
     float sl = step_len(ctx), len, pos, err;
     if (!ctx->control.playing || !ctx->event.steps_total || !ctx->repeat.step_length)
@@ -2804,5 +2850,5 @@ static void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age)
 }
 void brk_sync(uint32_t n24, float age) { brk_sync_ctx(&default_context, n24, age); }
 
-static uint32_t brk_step_len_samples_ctx(brk_engine_context_t *ctx) { return (uint32_t)step_len(&default_context); }
+uint32_t brk_step_len_samples_ctx(brk_engine_context_t *ctx) { return (uint32_t)step_len(ctx); }
 uint32_t brk_step_len_samples(void) { return brk_step_len_samples_ctx(&default_context); }
