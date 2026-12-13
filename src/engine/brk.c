@@ -641,7 +641,7 @@ static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t
         return k0;
     if (l >= 0 && half_of(b, l) == half_of(b, s))
         return k1;
-    return a >= 0 && half_of(b, a) != half_of(b, s) ? K1 : K0;
+    return a >= 0 && half_of(b, a) != half_of(b, s) ? k1 : k0;
 }
 
 /* the half in force keeps the loop's own slices in it: one of the other half folds over */
