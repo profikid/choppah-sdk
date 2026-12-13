@@ -914,6 +914,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
     fx_slot_state_pool_t *pool = runtime->slots;
     reverb_state_t *r = runtime->reverb;
     dub_pool_t *dub = runtime->dub;
+    float bpm = runtime->control->bpm;
     const brk_fxslot_t *f = slot_of(pool, runtime->control, k);
     slot_st_t *s = slot_state(pool, k);
     slot_c_t *c = &pool->config[k];
