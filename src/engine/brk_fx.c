@@ -47,9 +47,12 @@ typedef struct {
 static volatile brk_fx_t p_fx;
 static volatile float p_wet_override = -1.0f; /* session performance macro; negative follows the saved FX setting */
 static brk_fx_t fx;                      /* the render's copy */
-static float lim_gain = 1.0f, dj_s;      /* the limiter; the DJ filter's smoothed position */
-static svf_t dj_b, dj_e, dj_v;           /* the DJ filter: on the break, its echo throw, its reverb throw */
-static svf_t dj_x[BRK_SRC - 1u];         /* ROUTE's DJ on sources 1-3 (LOOPS, SHOTS; 1 unused since the fills went) */
+typedef struct {
+    float limiter_gain, dj_position;
+    svf_t dj_break, dj_echo, dj_reverb;
+    svf_t dj_source[BRK_SRC - 1u];
+} fx_master_state_t;
+static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP",
                                             "BAND GATE"};
@@ -642,7 +645,7 @@ void brk_fx_defaults(brk_fx_t *p)
 }
 
 void brk_fx_tempo(float bpm) { p_bpm = brk_clampf(bpm, 40.0f, 300.0f); }
-float brk_fx_dj_now(void) { return dj_s; }
+float brk_fx_dj_now(void) { return fx_master.dj_position; }
 
 BRK_COLD void brk_fx_init(void)
 {
@@ -1381,7 +1384,7 @@ BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl)
 }
 
 /* the block's samples and slots: app RAM on the FM-1; its audio helpers stay in RAM too */
-typedef struct { svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
+typedef struct { fx_master_state_t *master; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
                  uint8_t pad_to[BRK_PAD_V]; const float *lay;
                  /* ROUTE: the sources given, sorted by their slot: samples, slot, share through, DJ filter's state
                   * (0: none), LOOPS or SHOTS (a pad's LAYER) */
@@ -1410,9 +1413,9 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
             dry += v * q->sd[s];
         }
         if (q->djb) {                    /* (the break's throws with it) */
-            float h = svf_run(&dj_e, &q->djc, ec, &lp);
+            float h = svf_run(&q->master->dj_echo, &q->djc, ec, &lp);
             ec = q->dj_hp ? h : lp;
-            h = svf_run(&dj_v, &q->djc, vb, &lp);
+            h = svf_run(&q->master->dj_reverb, &q->djc, vb, &lp);
             vb = q->dj_hp ? h : lp;
         }
         cur_throw = ec + dub_pool.vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
@@ -1507,10 +1510,10 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
         }
         {   /* the limiter: a fast attack, a slow release, then a soft clip for what gets past */
             float pk = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
-            float want = pk * lim_gain > 0.95f ? 0.95f / pk : 1.0f;
-            lim_gain += (want - lim_gain) * (want < lim_gain ? 0.5f : 0.0002f);
-            l[i] = knee(xl * lim_gain);
-            r[i] = knee(xr * lim_gain);
+            float want = pk * fx_master.limiter_gain > 0.95f ? 0.95f / pk : 1.0f;
+            fx_master.limiter_gain += (want - fx_master.limiter_gain) * (want < fx_master.limiter_gain ? 0.5f : 0.0002f);
+            l[i] = knee(xl * fx_master.limiter_gain);
+            r[i] = knee(xr * fx_master.limiter_gain);
         }
     }
 }
@@ -1548,10 +1551,10 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     wet = p_wet_override < 0.0f ? brk_clampf(fx.wet, 0.0f, 1.0f) : brk_clampf(p_wet_override, 0.0f, 1.0f);
     /* the FILTER pad throws the DJ filter to its target at its speed, with its resonance */
     dj = throw ? brk_clampf(fx.flt_target, -1.0f, 1.0f) : brk_clampf(fx.dj, -1.0f, 1.0f);
-    dj_s += (dj - dj_s) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.3f);
-    dj_hp = dj_s > 0.0f;
+    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.3f);
+    dj_hp = fx_master.dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
-    dj_hz = dj_hp ? 20.0f * brk_exp2f(dj_s * 8.2f) : 18000.0f * brk_exp2f(dj_s * 7.8f);
+    dj_hz = dj_hp ? 20.0f * brk_exp2f(fx_master.dj_position * 8.2f) : 18000.0f * brk_exp2f(fx_master.dj_position * 7.8f);
     djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f) : 0.35f);
     rv_taken = 0;
     pads_on = p_pad_on;
@@ -1597,6 +1600,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         }
     {
         fx_q_t q;
+        q.master = &fx_master;
         q.djc = djc;
         q.dub_chain = dub_k < BRK_FX_SLOTS && sc[dub_k].on;
         q.wet = wet;
@@ -1610,7 +1614,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         }
         q.lay = p_lay;
         {                                /* ROUTE: the sources given (the break, LOOPS, SHOTS), sorted by slot */
-            uint32_t dj = dj_s < -0.01f || dj_s > 0.01f ? p_rdj : 0u, j;   /* (the DJ filter only while it filters) */
+            uint32_t dj = fx_master.dj_position < -0.01f || fx_master.dj_position > 0.01f ? p_rdj : 0u, j;   /* (the DJ filter only while it filters) */
             q.ns = q.lay_m = 0u;
             q.djb = (uint8_t)(dj & 1u);
             for (k = 0; k < BRK_SRC; k++) {
@@ -1630,7 +1634,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                 q.sa[j] = at;
                 q.sw[j] = p_rwet[k];
                 q.sd[j] = 1.0f - p_rwet[k];
-                q.sf[j] = dj >> k & 1u ? (k ? &dj_x[k - 1u] : &dj_b) : 0;
+                q.sf[j] = dj >> k & 1u ? (k ? &fx_master.dj_source[k - 1u] : &fx_master.dj_break) : 0;
                 q.ns++;
             }
         }
