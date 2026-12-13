@@ -1,16 +1,16 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after playback state PRs #41–#63  
+**Audited revision:** SDK main after playback state PRs #41–#65  
 **Scope:** playback/transport in `src/engine/brk.c` and FX in `src/engine/brk_fx.c`.
 
 ## Executive finding
 
 The FX subsystem has an opaque caller-owned context. Playback/transport still has one file-static engine instance. Therefore the complete instrument SDK is **not multi-instance**.
 
-PRs #41 and #43–#63 create useful private ownership boundaries inside playback, but those owners are still static instances. They do not provide caller-owned playback state, independent engines, or thread-safe concurrent control.
+PRs #41 and #43–#65 create useful private ownership boundaries inside playback, but those owners are still static instances. They do not provide caller-owned playback state, independent engines, or thread-safe concurrent control.
 
-The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61 and #63 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler and modifier owners; none changes the singleton boundary.
+The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61, #63 and #65 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler, modifier and control-plane owners; none changes the singleton boundary.
 
 ## Playback state ownership
 
@@ -18,7 +18,7 @@ The following groups are present in `brk.c`. “Grouped” means a private struc
 
 | Ownership group | Representative state | Current boundary |
 |---|---|---|
-| Control mailboxes | tempo, pitch, swing, play/reset, generator, pad/key/slice settings, gate/snap/grain, split/phrase, random/glitch, scratch/jog, half-mode, overlay and layer controls | Still file-static control globals. Must retain publication semantics and distinguish control-written mailboxes from render-owned state. |
+| Control mailboxes | tempo, pitch, swing, play/reset, generator, pad/key/slice settings, gate/snap/grain, split/phrase, random/glitch, scratch/jog and half-mode controls; pattern storage | **Grouped in private `brk_control_state_t` (PR #65).** Volatile qualifications, defaults and packed single-word key/slice settings are preserved; still one static control owner. Overlay/layer and role/drum control mailboxes remain in their related owners. |
 | Musical scheduler | pattern step/last-slice cursors, bar count, held-slice mask, reset observation, pad mask, PRNG, next-step timing, MIDI sync rate and gate envelope | **Grouped in private `brk_scheduler_state_t` (PR #61)** for scheduler cursors/counters/pad mask/PRNG; next-step timing, MIDI sync correction, gate envelope and step phase are in `brk_timing_state_t` (PR #54). Tape-stop and half-speed latch remain separate file-static modifier state. |
 | Key/chromatic and clock/event queues | key and chromatic queues/indices, MIDI clock phase/offsets, step and role event snapshots, block sample and total-step counters | **Grouped in private `brk_event_state_t` (PR #41).** Still one static owner; legacy singleton API and queue producer assumptions remain. |
 | Break voices and key lanes | primary/layer voices, active voice indices, key lanes and their windows | **Grouped in private `brk_voice_state_t` (PR #57).** Lane pointers to voice arrays and active indices remain inside the same owner; still one static instance. |
@@ -76,10 +76,11 @@ Public entry points include `brk_fx_context_size()`, `brk_fx_context_init()` and
 - **PR #59 — `brk_lifecycle_state_t`:** current/pending break pointers, mute/change-lead mailboxes and fade state, playback/layer status snapshots, overlay enable and render counter. Public status copy-out APIs and mailbox volatility are preserved.
 - **PR #61 — `brk_scheduler_state_t`:** pattern step/last-slice cursors, bar count, held-slice mask, reset observation, current pad mask and PRNG. The grain-local increment remains local; public status step/bar mappings and random-state `last_slice` remain separate.
 - **PR #63 — `brk_modifier_state_t`:** tape-stop speed and HALF's latched DOUBLE mode. The `ly_sample` call keeps tape speed as an explicit per-call input; public `brk_status_t.tape` remains a copy-out field.
+- **PR #65 — `brk_control_state_t`:** UI/control-thread mailboxes for tempo, pitch, swing, playing/reset/pads, generator, padset, pattern, key/slice settings, scratch/jog/cut, HALF controls, RANDOM/GLITCH config and split/phrase settings. Existing volatility and defaults are preserved.
 
 These are staging boundaries only. Each owner is still a single static instance in `brk.c`.
 
-## Post-PR #63 residual-state findings
+## Post-PR #65 residual-state findings
 
 A source-level declaration pass over `brk.c` confirms the next work is not another arbitrary state struct. The remaining high-risk boundaries are:
 
@@ -87,7 +88,7 @@ A source-level declaration pass over `brk.c` confirms the next work is not anoth
 2. **Voice graph:** PR #57 groups primary/layer voices, active indices, key lanes and their internal voice/index pointers, plus echo/reverb send buffers into `brk_voice_state_t`. This keeps the graph coherent, but the owner is still one static instance.
 3. **Role/drum playback:** PR #55 groups Slice Map assignments, drum-lane mailboxes, requested/consumed role-hit counters and role-miss state into `brk_role_state_t`. Stateless Slice Map analysis remains in `sample_tools`.
 4. **Break lifecycle and status:** PR #59 groups current/pending break pointers, mute/change-lead mailboxes and fade state, overlay enable, status snapshots and render count into `brk_lifecycle_state_t`. The sample lifetime and last-render handoff contract remain critical to a future caller-owned context.
-5. **Control mailboxes:** the `p_*` settings remain static and are not interchangeable with render-owned state. Their producer assumptions and publication ordering need a documented control/render contract before context propagation.
+5. **Control plane:** PR #65 groups the UI/control-thread mailboxes and pattern/settings storage into `brk_control_state_t`. Overlay/layer and role/drum control mailboxes remain in their respective owners. The producer assumptions, publication ordering and queue contract still need to be formalized before context propagation.
 
 The FX source has one default static compatibility context (`fx_engine`) plus context-parameterized internals. Its other `static` declarations are helper functions or function pointers, not additional mutable global DSP instances. Playback remains the larger singleton boundary.
 
@@ -104,7 +105,7 @@ The FX source has one default static compatibility context (`fx_engine`) plus co
 
 ## Playback context migration sequence
 
-1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport counters (`step`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`), half-speed latch, tape-stop, mute/change-break timing, status/lifecycle and all control mailboxes. The voice/lane pointer graph is now grouped by PR #57 but remains static. The owners grouped through PR #63 are still file-static and do not complete this inventory.
+1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport counters (`step`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`), half-speed latch, tape-stop, mute/change-break timing, status/lifecycle and all control mailboxes. The voice/lane pointer graph is now grouped by PR #57 but remains static. The owners grouped through PR #65 are still file-static and do not complete this inventory.
 2. Establish deterministic playback fixtures and baseline audio/status behaviour for transport, tempo/pitch, keys, rolls/ratchets, split, glitch, chromatic, layer loops/shots and handover.
 3. Introduce a private playback-context aggregate. Keep it internal and pass it explicitly through helper call chains. Avoid a global active-context pointer.
 4. Move cohesive groups incrementally, preserving pointer relationships and public status mappings. Prefer small mechanical changes with an explicit diff audit of public structs and status fields.
