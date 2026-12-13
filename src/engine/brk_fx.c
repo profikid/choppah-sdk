@@ -226,7 +226,7 @@ static void rv_clear(reverb_state_t *r)
     r->odd = 0u;
 }
 
-BRK_INL void rv_put(r, reverb_state_t *r, uint32_t l, float x)
+BRK_INL void rv_put(reverb_state_t *r, uint32_t l, float x)
 {
     float v = x * RV_Q;
     r->mem[r->base[l] + r->w[l]] = (int16_t)(v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v);
@@ -234,7 +234,7 @@ BRK_INL void rv_put(r, reverb_state_t *r, uint32_t l, float x)
         r->w[l] = 0u;
 }
 
-BRK_INL float rv_tap(r, reverb_state_t *r, uint32_t l, uint32_t d)   /* d samples back (1 .. its length) */
+BRK_INL float rv_tap(reverb_state_t *r, uint32_t l, uint32_t d)   /* d samples back (1 .. its length) */
 {
     int32_t i = (int32_t)r->w[l] - (int32_t)d;
     if (i < 0)
@@ -242,7 +242,7 @@ BRK_INL float rv_tap(r, reverb_state_t *r, uint32_t l, uint32_t d)   /* d sample
     return (float)r->mem[r->base[l] + (uint32_t)i] * (1.0f / RV_Q);
 }
 
-BRK_INL float rv_tapf(r, reverb_state_t *r, uint32_t l, float d)  /* (linear between two: the modulated allpasses) */
+BRK_INL float rv_tapf(reverb_state_t *r, uint32_t l, float d)  /* (linear between two: the modulated allpasses) */
 {
     uint32_t i = (uint32_t)d;
     float t = d - (float)i;
@@ -250,7 +250,7 @@ BRK_INL float rv_tapf(r, reverb_state_t *r, uint32_t l, float d)  /* (linear bet
 }
 
 /* an allpass on line l, d samples long, coefficient g */
-BRK_INL float rv_ap(r, reverb_state_t *r, uint32_t l, float x, float d, float g)
+BRK_INL float rv_ap(reverb_state_t *r, uint32_t l, float x, float d, float g)
 {
     float z = d == (float)(uint32_t)d ? rv_tap(r, l, (uint32_t)d) : rv_tapf(r, l, d), v = x - g * z;
     rv_put(r, l, v);
