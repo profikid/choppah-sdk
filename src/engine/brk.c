@@ -1059,7 +1059,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
         ctx->repeat.step_pitch = keep;
     }
     if (ctx->repeat.roll_arm)
-        roll_begin(&default_context, b);
+        roll_begin(ctx, b);
 }
 
 /* pads pressed and let go since the last render */
