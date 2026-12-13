@@ -1548,10 +1548,10 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
         }
         {   /* the limiter: a fast attack, a slow release, then a soft clip for what gets past */
             float pk = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
-            float want = pk * fx_master.limiter_gain > 0.95f ? 0.95f / pk : 1.0f;
-            fx_master.limiter_gain += (want - fx_master.limiter_gain) * (want < fx_master.limiter_gain ? 0.5f : 0.0002f);
-            l[i] = knee(xl * fx_master.limiter_gain);
-            r[i] = knee(xr * fx_master.limiter_gain);
+            float want = pk * q->runtime->master->limiter_gain > 0.95f ? 0.95f / pk : 1.0f;
+            q->runtime->master->limiter_gain += (want - q->runtime->master->limiter_gain) * (want < q->runtime->master->limiter_gain ? 0.5f : 0.0002f);
+            l[i] = knee(xl * q->runtime->master->limiter_gain);
+            r[i] = knee(xr * q->runtime->master->limiter_gain);
         }
     }
 }
@@ -1592,10 +1592,10 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     wet = runtime.control->wet_override < 0.0f ? brk_clampf(runtime.slots->render.wet, 0.0f, 1.0f) : brk_clampf(runtime.control->wet_override, 0.0f, 1.0f);
     /* the FILTER pad throws the DJ filter to its target at its speed, with its resonance */
     dj = throw ? brk_clampf(runtime.slots->render.flt_target, -1.0f, 1.0f) : brk_clampf(runtime.slots->render.dj, -1.0f, 1.0f);
-    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(runtime.slots->render.flt_speed, 0.0f, 1.0f) : 0.3f);
-    dj_hp = fx_master.dj_position > 0.0f;
+    runtime.master->dj_position += (dj - runtime.master->dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(runtime.slots->render.flt_speed, 0.0f, 1.0f) : 0.3f);
+    dj_hp = runtime.master->dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
-    dj_hz = dj_hp ? 20.0f * brk_exp2f(fx_master.dj_position * 8.2f) : 18000.0f * brk_exp2f(fx_master.dj_position * 7.8f);
+    dj_hz = dj_hp ? 20.0f * brk_exp2f(runtime.master->dj_position * 8.2f) : 18000.0f * brk_exp2f(runtime.master->dj_position * 7.8f);
     djc = svf_coef(dj_hz, throw ? brk_clampf(runtime.slots->render.flt_res, 0.0f, 0.95f) : 0.35f);
     block.reverb_taken = 0;
     pads_on = slot_state_pool.pad_on;
@@ -1656,7 +1656,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         }
         q.lay = p_lay;
         {                                /* ROUTE: the sources given (the break, LOOPS, SHOTS), sorted by slot */
-            uint32_t dj = fx_master.dj_position < -0.01f || fx_master.dj_position > 0.01f ? p_rdj : 0u, j;   /* (the DJ filter only while it filters) */
+            uint32_t dj = runtime.master->dj_position < -0.01f || runtime.master->dj_position > 0.01f ? p_rdj : 0u, j;   /* (the DJ filter only while it filters) */
             q.ns = q.lay_m = 0u;
             q.djb = (uint8_t)(dj & 1u);
             for (k = 0; k < BRK_SRC; k++) {
@@ -1676,7 +1676,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
                 q.sa[j] = at;
                 q.sw[j] = p_rwet[k];
                 q.sd[j] = 1.0f - p_rwet[k];
-                q.sf[j] = dj >> k & 1u ? (k ? &fx_master.dj_source[k - 1u] : &fx_master.dj_break) : 0;
+                q.sf[j] = dj >> k & 1u ? (k ? &runtime.master->dj_source[k - 1u] : &runtime.master->dj_break) : 0;
                 q.ns++;
             }
         }
