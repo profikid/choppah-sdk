@@ -1,7 +1,7 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after playback state PRs #41–#52  
+**Audited revision:** SDK main after playback state PRs #41–#55  
 **Scope:** playback/transport in `src/engine/brk.c` and FX in `src/engine/brk_fx.c`.
 
 ## Executive finding
@@ -29,7 +29,9 @@ The following groups are present in `brk.c`. “Grouped” means a private struc
 | Scratch/tape-stop | jog origin, target/position filters, velocity, gain, record position, speed and mode | **Grouped in private `brk_scratch_state_t` (PR #48).** `p_jog` and `p_cut` remain control mailboxes. |
 | Split/phrase | active half and phrase-bar cursor | **Grouped in private `brk_split_state_t` (PR #49).** `p_half` and `p_phrase` remain control mailboxes. |
 | RANDOM | last-roll marker, grid/selected slices, pitch, previous slice and twist | **Grouped in private `brk_random_state_t` (PR #50).** `p_rnd` remains a control mailbox. |
-| GLITCH/chromatic | stutter/bend/crush mode, age/length/repeat timing, held sample/position, slice, crush counter and chromatic-key runtime | **Grouped in private `brk_glitch_state_t` (PR #52).** `p_glt` remains the control mailbox; chromatic event queue ownership remains in `brk_event_state_t`; general `step_age` remains scheduler state. |
+| GLITCH/chromatic | stutter/bend/crush mode, age/length/repeat timing, held sample/position, slice, crush counter and chromatic-key runtime | **Grouped in private `brk_glitch_state_t` (PR #52).** `p_glt` remains the control mailbox; chromatic event queue ownership remains in `brk_event_state_t`. |
+| Transport timing | next-step countdown, MIDI PLL correction, gate envelope, step-age phase and prior-playing transition | **Grouped in private `brk_timing_state_t` (PR #54).** Still one static owner; `brk_status_t` fields remain mapped separately. |
+| Role/drum playback | Slice Map assignments, drum-lane settings, role-hit request/consumed counters and role-miss state | **Grouped in private `brk_role_state_t` (PR #55).** Volatile qualifiers and request/seen semantics are preserved; stateless role analysis remains in `sample_tools`. |
 | Remaining transport/modifier state | `hlf_dbl` half-speed latch; `tape`, `gate_amp`, `step_age`; `mute_amp` and `chg_silent`; `p_ov_on`; scheduler counters and `sync_rate` | Still file-static. Separate control mailboxes from render-owned state; define reset and transport-transition semantics before moving. |
 | Role/drum lanes | `p_roles`, `p_dl`, `p_rhit`, `rhit_seen`, `role_miss` | Still file-static. Role-analysis computation is stateless in `sample_tools`, but playback role requests, hit accounting and miss/status state are not. |
 | Break/voice topology | `v[2]`, `cur`, `lv[2]`, `lcur`, `kl[2]`, `send_echo`, `send_verb`, current break and pending swap | Still file-static and cross-referenced by lane pointers. These are high-risk context boundaries: move the arrays and all pointer relationships as one unit, with per-context send buffers. |
@@ -67,17 +69,19 @@ Public entry points include `brk_fx_context_size()`, `brk_fx_context_init()` and
 - **PR #48 — `brk_scratch_state_t`:** scratch/tape-stop render state. Jog and cut control mailboxes remain outside the owner; public `brk_status_t` fields are unchanged.
 - **PR #49 — `brk_split_state_t`:** active split half and phrase-bar cursor. Split/phrase control mailboxes remain outside the owner.
 - **PR #50 — `brk_random_state_t`:** RANDOM's runtime selection/twist state. The RANDOM configuration mailbox remains outside the owner.
-- **PR #52 — `brk_glitch_state_t`:** GLITCH stutter/bend/crush runtime and chromatic-key owner state. The `p_glt` control mailbox remains outside; chromatic event queue ownership remains in `brk_event_state_t`; general `step_age` remains scheduler state.
+- **PR #52 — `brk_glitch_state_t`:** GLITCH stutter/bend/crush runtime and chromatic-key owner state. The `p_glt` control mailbox remains outside; chromatic event queue ownership remains in `brk_event_state_t`.
+- **PR #54 — `brk_timing_state_t`:** next-step countdown, MIDI PLL correction, gate envelope, step-age phase and prior-playing transition. Public `brk_status_t` fields remain separately mapped.
+- **PR #55 — `brk_role_state_t`:** Slice Map role assignments, drum-lane mailboxes, requested/consumed role-hit counters and role-miss state. Stateless analysis remains in `sample_tools`.
 
 These are staging boundaries only. Each owner is still a single static instance in `brk.c`.
 
-## Post-PR #52 residual-state findings
+## Post-PR #55 residual-state findings
 
 A source-level declaration pass over `brk.c` confirms the next work is not another arbitrary state struct. The remaining high-risk boundaries are:
 
-1. **Transport and scheduler:** `step`, `last_slice`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`, `to_next`, `sync_rate`, `step_age`, `tape`, `gate_amp`, `was_playing`, and `hlf_dbl`. Their update/reset order controls musical timing and stop/start transitions.
+1. **Transport and scheduler:** `step`, `last_slice`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`, `tape`, and `hlf_dbl` remain outside the timing owner. The next-step countdown, PLL correction, gate envelope, step-age phase and prior-playing transition are now grouped by PR #54. Their update/reset order controls musical timing and stop/start transitions.
 2. **Voice graph:** primary voices `v`/`cur`, layer voices `lv`/`lcur`, key lanes `kl` (which store pointers to voice arrays and active indices), plus echo/reverb send buffers. These must move together to preserve pointer topology and per-instance routing.
-3. **Role/drum playback:** `p_roles`, drum-lane mailboxes `p_dl`, requested role-hit counters `p_rhit`, consumed counters `rhit_seen`, and `role_miss`. Stateless Slice Map analysis has already moved to `sample_tools`; the playback-side requests and status remain singleton.
+3. **Role/drum playback:** PR #55 now groups Slice Map assignments, drum-lane mailboxes, requested/consumed role-hit counters and role-miss state into `brk_role_state_t`. Stateless Slice Map analysis remains in `sample_tools`; the grouped playback owner is still singleton.
 4. **Break lifecycle and status:** current/pending break pointers, mute/change-break state (`mute_amp`, `p_chg_lead`, `chg_silent`), overlay enable, layer status, playback status and render count. Sample lifetime and the last render that can read an old break must be explicit.
 5. **Control mailboxes:** the `p_*` settings remain static and are not interchangeable with render-owned state. Their producer assumptions and publication ordering need a documented control/render contract before context propagation.
 
@@ -96,7 +100,7 @@ The FX source has one default static compatibility context (`fx_engine`) plus co
 
 ## Playback context migration sequence
 
-1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport (`step`, `bar`, `to_next`, `sync_rate`), half-speed latch, tape/gate envelopes, mute/change-break timing, role/drum lanes, voice/lane topology, status/lifecycle and all control mailboxes. The owners grouped through PR #52 are still file-static and do not complete this inventory.
+1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport counters (`step`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`), half-speed latch, tape-stop, mute/change-break timing, voice/lane topology, status/lifecycle and all control mailboxes. The owners grouped through PR #55 are still file-static and do not complete this inventory.
 2. Establish deterministic playback fixtures and baseline audio/status behaviour for transport, tempo/pitch, keys, rolls/ratchets, split, glitch, chromatic, layer loops/shots and handover.
 3. Introduce a private playback-context aggregate. Keep it internal and pass it explicitly through helper call chains. Avoid a global active-context pointer.
 4. Move cohesive groups incrementally, preserving pointer relationships and public status mappings. Prefer small mechanical changes with an explicit diff audit of public structs and status fields.
