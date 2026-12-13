@@ -143,7 +143,7 @@ typedef struct {
     volatile uint32_t watch;
 } fx_slot_state_pool_t;
 
-static slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
+BRK_INL slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->chain[k] : pool->external[k - BRK_FX_SAVED];
 }
