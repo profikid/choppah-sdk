@@ -1,7 +1,7 @@
 # Engine State Ownership Audit
 
 **Status:** design baseline for the context/lifecycle refactor  
-**Audited revision:** `main` after SDK documentation PR #1  
+**Audited revision:** `main` after FX ownership PRs #9, #21, #23, #27, #30, #31 and #32  
 **Scope:** `src/engine/brk.c` and `src/engine/brk_fx.c`; supporting DSP files reviewed for translation-unit state.
 
 This is an inventory and migration design, not an implementation change. No audio code or public ABI is changed by this document.
@@ -15,6 +15,19 @@ The current SDK is not multi-instance because its mutable engine state is held i
 3. **FX graph and effect memory** in `brk_fx.c`: saved/extended slots, per-slot DSP state, pads, modulation, reverb memory, DUB delay pool, routing and metering state.
 
 The other source files are comparatively close to stateless helpers: `adpcm.c`, `brk_math.c`, and `brk_split.c` expose operations over caller-provided data and have no persistent file-scope mutable engine state in this audit. This makes them useful early extraction candidates, but their contracts and aliasing assumptions still need tests.
+
+## Implementation progress
+
+The FX side has begun the ownership migration, but remains a single static instance:
+
+- `fx_control_state_t` groups the published FX settings, BPM and wet override mailbox.
+- `fx_master_state_t` groups limiter gain, DJ-filter position and filter integrators.
+- `fx_slot_state_pool_t` owns saved/extended slot state, pad state, modulation state, pending hit inputs, meter selection and the render-side settings snapshot.
+- `fx_load_state_t` owns overload signalling and the load-shed/recovery scheduler.
+- `reverb_state_t` and `dub_pool_t` remain separate owners for reverb memory and DUB delay state/work memory.
+- `fx_runtime_context_t` now carries pointers to these owners. The render path uses the context for master processing, slot/pad state, DUB processing and load shedding; PR #32 removed direct singleton access from the top-level FX render loop.
+
+These are ownership boundaries, not independent instances. The owners are still file-scope singletons, the legacy public setters/getters still address that singleton, and there is no public opaque context API or two-instance test. No thread-safety or multi-instance claim follows from the grouping.
 
 ## State inventory
 
@@ -35,11 +48,13 @@ The other source files are comparatively close to stateless helpers: `adpcm.c`, 
 
 | State family | Representative storage | Ownership implication |
 |---|---|---|
-| FX parameter mailbox | `p_fx`, `p_bpm`, `p_wet_override`, `p_ext`, `p_pad`, `p_fxx`, `p_mbc`, `p_dub` | Per-instance control state with block-boundary snapshot semantics. |
-| FX graph and DSP state | `st_chain`, `st`, `ext_sl`, `pad_sl`, `pad_g`, `pad_pk`, `sc`, limiter and filter state | Per-instance graph and state; reset and reconfiguration must not leak between engines. |
-| Reverb | `rv_mem`, `rvp` | Large mutable delay memory must be explicitly allocated and sized. |
-| DUB delay | `dub`, `dub_total`, `dub_k` | Caller-provided work memory or explicit allocator; lifecycle and capacity must be validated. |
-| Routing and meters | `p_src`, `p_rat`, `p_rdj`, `p_rwet`, `p_rpads`, `p_rout`, `watch`, hit offsets/counters | Per-instance routing and telemetry; no hidden cross-instance state. |
+| Control mailbox | `fx_control_state_t` (`settings`, `bpm`, `wet_override`) | Grouped control-plane inputs; still a singleton and still uses the existing volatile publication model. |
+| Master processing | `fx_master_state_t` (limiter gain, DJ position, break/source/throw filter integrators) | Grouped master DSP state; accessed through `fx_runtime_context_t` in the render path. |
+| Slot and pad graph | `fx_slot_state_pool_t` (saved/extended slots, slot DSP state, pads, modulators, meter selection, pending hits, render snapshots) | Grouped slot/pad owner; still backed by one static pool and external pad-state memory. |
+| Load shedding | `fx_load_state_t` (overload signal, shed level, recovery countdown) | Grouped load scheduler; platform overload signal and render-side recovery remain one singleton domain. |
+| Reverb | `reverb_state_t rv_state` (`rv_mem`, delay-line/filter state) | Passed through the runtime context, but its large backing memory and lifecycle remain global/static and require explicit sizing/ownership before multiple contexts. |
+| DUB delay | `dub_pool_t` (`lines`, `mem`, capacity, pad gate/send, settings, chain slot) | Passed through the runtime context; backing work memory is still supplied through the existing global setup API. |
+| Routing and meters | `p_src`, `p_rat`, `p_rdj`, `p_rwet`, `p_rpads`, `p_rout`, plus public routing inputs | Routing inputs and public control APIs remain singleton state; no hidden cross-instance isolation yet. |
 | Immutable tables | preset/name/ratio/division tables | May remain shared read-only constants. |
 
 ## Important design constraints
