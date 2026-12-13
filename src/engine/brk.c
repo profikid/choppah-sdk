@@ -330,8 +330,6 @@ struct brk_engine_context {
     .handoff = {.cut_active_shot = -1} \
 }
 static brk_engine_context_t default_context = BRK_ENGINE_CONTEXT_INITIALIZER(default_context);
-/* Immutable after startup; copied into caller storage, then self-pointers are rebound. */
-static brk_engine_context_t context_template = BRK_ENGINE_CONTEXT_INITIALIZER(context_template);
 #undef BRK_ENGINE_CONTEXT_INITIALIZER
 
 typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;
@@ -342,6 +340,54 @@ static void brk_context_bind(brk_engine_context_t *ctx)
     ctx->voice.lanes[0].pc = &ctx->voice.current;
     ctx->voice.lanes[1].pv = ctx->voice.layer_voices;
     ctx->voice.lanes[1].pc = &ctx->voice.layer_current;
+}
+
+static void brk_context_defaults(brk_engine_context_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->lifecycle.mute_gain = 1.0f;
+    ctx->control.tempo = 136.9f;
+    ctx->control.swing = 0.5f;
+    ctx->control.gate = 1.0f;
+    ctx->control.snap = 0.5f;
+    ctx->control.grain = 1323.0f;
+    ctx->control.random_config = RND_SHUFFLE | 2u << 8 | 50u << 16;
+    ctx->control.glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24;
+    ctx->control.half_request = -1;
+    ctx->scheduler.step = -1;
+    ctx->scheduler.last_slice = -1;
+    ctx->scheduler.rng = 0x1234567u;
+    ctx->modifier.tape_speed = 1.0f;
+    ctx->timing.sync_rate = 1.0f;
+    ctx->timing.gate_amp = 1.0f;
+    ctx->repeat.roll_slice = -1;
+    ctx->repeat.roll_pad = -1;
+    ctx->repeat.roll_gain = 1.0f;
+    ctx->random.last_slice = -1;
+    ctx->glitch.chromatic_key = -1;
+    ctx->voice.lanes[0].slice = -1;
+    ctx->voice.lanes[0].pending = BRK_NO_SLICE;
+    ctx->voice.lanes[0].pending_wait = -1.0f;
+    ctx->voice.lanes[0].set = (brk_keyset_t){3u, 0u, 0u, 0u};
+    ctx->voice.lanes[0].vel = 1.0f;
+    ctx->voice.lanes[1].slice = -1;
+    ctx->voice.lanes[1].pending = BRK_NO_SLICE;
+    ctx->voice.lanes[1].pending_wait = -1.0f;
+    ctx->voice.lanes[1].set = (brk_keyset_t){3u, 0u, 0u, 0u};
+    ctx->voice.lanes[1].vel = 1.0f;
+    ctx->split.active_half = -1;
+    ctx->event.chromatic_sample = -1;
+    ctx->event.clock_phase = 12u;
+    ctx->layer.voice_config = 1u | 3u << 4;
+    ctx->layer.loop_gain = 1.0f;
+    ctx->layer.shot_gain = 1.0f;
+    ctx->layer.loop_voice_map[0] = -1;
+    ctx->layer.loop_voice_map[1] = -1;
+    ctx->layer.cut = 1.0f;
+    ctx->layer.loop_level = 1.0f;
+    ctx->layer.shot_level = 1.0f;
+    ctx->handoff.cut_active_shot = -1;
+    brk_context_bind(ctx);
 }
 
 size_t brk_engine_context_size(void) { return sizeof(brk_engine_context_t); }
@@ -2466,9 +2512,8 @@ brk_engine_context_t *brk_engine_context_init(void *memory, size_t bytes)
     size_t alignment = brk_engine_context_alignment();
     if (!memory || bytes < sizeof(brk_engine_context_t) || !alignment || (uintptr_t)memory % alignment)
         return 0;
-    memcpy(memory, &context_template, sizeof(brk_engine_context_t));
     ctx = (brk_engine_context_t *)memory;
-    brk_context_bind(ctx);
+    brk_context_defaults(ctx);
     brk_init_ctx(ctx);
     return ctx;
 }

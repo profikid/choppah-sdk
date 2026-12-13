@@ -65,6 +65,34 @@ static float peak(const float *samples)
     return p;
 }
 
+static void test_fresh_context_defaults(void)
+{
+    const size_t bytes = brk_engine_context_size();
+    const size_t alignment = brk_engine_context_alignment();
+    void *raw = 0;
+    void *memory = aligned_storage(bytes, alignment, &raw);
+    brk_engine_context_t *ctx;
+    brk_status_t status;
+    brk_ly_status_t layer;
+
+    CHECK(memory != 0, "fresh context storage allocated");
+    if (!memory)
+        goto done;
+    memset(memory, 0xA5, bytes);
+    ctx = brk_engine_context_init(memory, bytes);
+    CHECK(ctx != 0, "fresh context initialized from nonzero caller memory");
+    if (!ctx)
+        goto done;
+    CHECK(fabsf(brk_get_tempo_ctx(ctx) - 136.9f) < 0.001f,
+          "fresh context restores default tempo");
+    brk_status_ctx(ctx, &status);
+    brk_ly_status_ctx(ctx, &layer);
+    CHECK(!status.playing, "fresh context starts stopped");
+    CHECK(layer.on == 0u, "fresh context starts with no active layers");
+done:
+    free(raw);
+}
+
 static void test_role_context_isolation(void)
 {
     const size_t bytes = brk_engine_context_size();
@@ -783,6 +811,7 @@ done:
     free(pcm_b);
     free(raw_a);
     free(raw_b);
+    test_fresh_context_defaults();
     test_role_context_isolation();
     test_paired_playback_fx_contexts();
     test_layer_context_isolation();
