@@ -1,6 +1,6 @@
 # FX Runtime Context Migration Audit
 
-**Status:** public FX context API introduced in SDK preview 0.2.x; full playback-engine contexts remain future work.
+**Status:** public FX and playback context APIs are available in SDK preview 0.2.x. Paired playback+FX isolation has sample-for-sample host regression coverage. Broader layer/pad/DUB/routing stress and physical-target validation remain.
 
 ## Current ownership
 
@@ -30,19 +30,21 @@ The per-call fx_block_state_t snapshots hit inputs and holds sample index, first
 ## Validation currently in place
 
 - Existing full FX regression suite runs through the legacy default-context wrappers.
-- A three-context regression applies a DRIVE chain to one context, renders two untouched contexts with the same input, and verifies those two outputs remain sample-identical.
+- A three-context FX regression applies a DRIVE chain to one context, renders two untouched contexts with the same input, and verifies those two outputs remain sample-identical.
+- `tests/engine/test_contexts.c` pairs two caller-owned playback contexts with two FX contexts. Isolated playback→FX output is compared sample-for-sample with alternating interleaved blocks, using distinct tempo, DSP chains and echo/reverb send buffers.
+- The same playback suite covers two-context layer-loop source registration, configuration, activation and interleaved output isolation, plus reset/rebinding and Slice Map role-event isolation.
 - Host regression, ASan/UBSan and AArch64 cross-build are required CI gates.
-- This isolation test is a focused proof of separate settings/render state, not yet a long-run stress test of DUB tails, pad memory, concurrent control publication or every route combination.
+- The current paired test does not yet stress long DUB tails, external pad-slot memory, every layer/FX route combination, long-duration operation or concurrent control publication.
 
 ## Remaining scope
 
-The playback/transport implementation in src/engine/brk.c remains process-global. An FX context does not isolate the complete instrument or make the whole SDK multi-instance. The next architecture step is a separate opaque playback-engine context for voices, transport, event queues, sample/layer sources and status, with a documented relationship to the FX context.
+Playback/transport now has a separate opaque caller-owned `brk_engine_context_t` (see `docs/PLAYBACK_CONTEXTS.md`). Pair one playback context with one FX context and unique send/output/work buffers. The public legacy APIs remain wrappers over default instances. The paired regression demonstrates independent caller-owned instrument instances for the covered playback and FX paths; optional pad/DUB memory and broader routing remain explicit validation gates.
 
 ## Threading and memory contract
 
 - Use one serialized control producer and one render consumer per FX context. Do not issue simultaneous render calls on one context or multiple unsynchronized control writers.
 - volatile fields preserve the existing target-side publication pattern but are not, by themselves, portable synchronization primitives.
 - No heap allocation occurs in the FX process call.
-- Bind separate DUB delay buffers and pad-slot state buffers to each context. Do not share writable external buffers between contexts.
+- Bind separate DUB delay buffers and pad-slot state buffers to each context. Do not share writable external buffers between contexts. The existing paired isolation suite does not yet exercise both external buffer families.
 - Keep layer/source PCM alive until the context can no longer reference it.
 - brk_fx_context_init fully initializes caller storage. Reinitializing an existing context invalidates prior external buffer bindings; bind those buffers again.
