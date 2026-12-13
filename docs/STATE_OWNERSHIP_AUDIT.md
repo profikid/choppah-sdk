@@ -1,16 +1,16 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after playback state PRs #41–#65  
+**Audited revision:** SDK main after playback state PRs #41–#67  
 **Scope:** playback/transport in `src/engine/brk.c` and FX in `src/engine/brk_fx.c`.
 
 ## Executive finding
 
-The FX subsystem has an opaque caller-owned context. Playback/transport still has one file-static engine instance. Therefore the complete instrument SDK is **not multi-instance**.
+The FX subsystem has an opaque caller-owned context. Playback/transport now has one private `brk_engine_context_t` aggregate, but it is still instantiated once as `default_context` and helper functions still access it globally. Therefore the complete instrument SDK is **not multi-instance**.
 
-PRs #41 and #43–#65 create useful private ownership boundaries inside playback, but those owners are still static instances. They do not provide caller-owned playback state, independent engines, or thread-safe concurrent control.
+PRs #41 and #43–#67 create useful private ownership boundaries inside playback. PR #67 consolidates them into one aggregate, but that aggregate remains a static default instance. They do not yet provide caller-owned playback state, independent engines, or thread-safe concurrent control.
 
-The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61, #63 and #65 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler, modifier and control-plane owners; none changes the singleton boundary.
+The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61, #63 and #65 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler, modifier and control-plane owners. PR #67 aggregates them into `default_context`; none changes the singleton boundary.
 
 ## Playback state ownership
 
@@ -77,10 +77,11 @@ Public entry points include `brk_fx_context_size()`, `brk_fx_context_init()` and
 - **PR #61 — `brk_scheduler_state_t`:** pattern step/last-slice cursors, bar count, held-slice mask, reset observation, current pad mask and PRNG. The grain-local increment remains local; public status step/bar mappings and random-state `last_slice` remain separate.
 - **PR #63 — `brk_modifier_state_t`:** tape-stop speed and HALF's latched DOUBLE mode. The `ly_sample` call keeps tape speed as an explicit per-call input; public `brk_status_t.tape` remains a copy-out field.
 - **PR #65 — `brk_control_state_t`:** UI/control-thread mailboxes for tempo, pitch, swing, playing/reset/pads, generator, padset, pattern, key/slice settings, scratch/jog/cut, HALF controls, RANDOM/GLITCH config and split/phrase settings. Existing volatility and defaults are preserved.
+- **PR #67 — `brk_engine_context_t`:** aggregates lifecycle, control, scheduler, modifier, timing, repeat, DOUBLE, scratch, RANDOM, GLITCH, voice, split, event, layer, handoff and role owners into one private `default_context`. The legacy `brk_*` API remains a facade over this static instance; no context parameter is propagated yet.
 
 These are staging boundaries only. Each owner is still a single static instance in `brk.c`.
 
-## Post-PR #65 residual-state findings
+## Post-PR #67 residual-state findings
 
 A source-level declaration pass over `brk.c` confirms the next work is not another arbitrary state struct. The remaining high-risk boundaries are:
 
@@ -105,9 +106,9 @@ The FX source has one default static compatibility context (`fx_engine`) plus co
 
 ## Playback context migration sequence
 
-1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport counters (`step`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`), half-speed latch, tape-stop, mute/change-break timing, status/lifecycle and all control mailboxes. The voice/lane pointer graph is now grouped by PR #57 but remains static. The owners grouped through PR #65 are still file-static and do not complete this inventory.
+1. Finish the writer/reader and reset-semantics inventory for the remaining mutable state: transport counters (`step`, `bar`, `held_mask`, `reset_seen`, `pads_now`, `rng`), half-speed latch, tape-stop, mute/change-break timing, status/lifecycle and all control mailboxes. The voice/lane pointer graph is now grouped by PR #57 but remains static. The owners grouped through PR #65 are now members of the aggregate introduced by PR #67. The aggregate itself remains file-static and does not complete context propagation.
 2. Establish deterministic playback fixtures and baseline audio/status behaviour for transport, tempo/pitch, keys, rolls/ratchets, split, glitch, chromatic, layer loops/shots and handover.
-3. Introduce a private playback-context aggregate. Keep it internal and pass it explicitly through helper call chains. Avoid a global active-context pointer.
+3. **Completed staging step — PR #67:** introduce a private playback-context aggregate. Next, pass `brk_engine_context_t *ctx` explicitly through helper call chains. Do not use a global active-context pointer.
 4. Move cohesive groups incrementally, preserving pointer relationships and public status mappings. Prefer small mechanical changes with an explicit diff audit of public structs and status fields.
 5. Add caller-owned size/alignment/init/reset semantics and define external sample ownership. Keep render allocation-free.
 6. Retain existing `brk_*` functions as wrappers over one default playback context.
