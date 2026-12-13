@@ -124,9 +124,12 @@ static uint8_t hlf_dbl;
 #define DBL_HELD() (((pads_now >> PAD_HALF) & 1u) && hlf_dbl)
 /* GLITCH (1.10): the part playing, its treatment, and the treatments' state */
 static volatile uint32_t p_rnd = RND_SHUFFLE | 2u << 8 | 50u << 16;   /* RANDOM's MODE (brk_random) */
-static uint32_t rnd_at;                  /* RANDOM's last roll (status) */
-static int8_t rnd_grid, rnd_sl, rnd_pt, rnd_last = -1;
-static uint8_t rnd_tw;
+typedef struct {
+    uint32_t last_roll;
+    int8_t grid_slice, selected_slice, pitch, last_slice;
+    uint8_t twist;
+} brk_random_state_t;
+static brk_random_state_t random_state = {.last_slice = -1};
 static volatile uint32_t p_glt = 1u | 0u << 8 | 60u << 16 | 1u << 24;   /* 1/8, a bar, 60 %, pattern 1 */
 static uint8_t glt_on, glt_kind, glt_part;
 static uint8_t chrom_active;
@@ -840,22 +843,22 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
     } else
         s = (int32_t)(brk_rand(&rng) % n);
     repeat_state.step_pitch = (float)(int32_t)((brk_randf(&rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
-    rnd_tw = RT_NONE;
+    random_state.twist = RT_NONE;
     if (mode == RND_TWIST && brk_randf(&rng) * 100.0f < (float)((w >> 16) & 255u)) {
         uint32_t k = brk_rand(&rng) % 3u;
-        if (k == 1u && rnd_last < 0)
+        if (k == 1u && random_state.last_slice < 0)
             k = 0u;
         if (k == 0u) {                   /* reversed */
             *rev ^= 1;
-            rnd_tw = RT_REV;
+            random_state.twist = RT_REV;
         } else if (k == 1u) {            /* the last rolled slice again, a stutter */
-            s = rnd_last;
-            rnd_tw = RT_RPT;
+            s = random_state.last_slice;
+            random_state.twist = RT_RPT;
         } else
-            rnd_tw = RT_RAT;
+            random_state.twist = RT_RAT;
     }
     s = fold(b, s);
-    if (rnd_tw == RT_RAT) {              /* two hits in the step (as a step's ratchet) */
+    if (random_state.twist == RT_RAT) {              /* two hits in the step (as a step's ratchet) */
         repeat_state.ratchet_count = 1u;
         repeat_state.ratchet_len = (float)repeat_state.step_length * 0.5f;
         repeat_state.ratchet_left = repeat_state.ratchet_len;
@@ -863,11 +866,11 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         repeat_state.ratchet_reverse = *rev;
         repeat_state.ratchet_pitch = repeat_state.step_pitch;
     }
-    rnd_at = event_state.steps_total + 1u;           /* (counted up after the step: status.steps then) */
-    rnd_grid = (int8_t)fold(b, g);
-    rnd_sl = (int8_t)s;
-    rnd_last = (int8_t)s;
-    rnd_pt = (int8_t)repeat_state.step_pitch;
+    random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the step: status.steps then) */
+    random_state.grid_slice = (int8_t)fold(b, g);
+    random_state.selected_slice = (int8_t)s;
+    random_state.last_slice = (int8_t)s;
+    random_state.pitch = (int8_t)repeat_state.step_pitch;
     return s;
 }
 
@@ -1847,8 +1850,8 @@ void brk_render(float *out, uint32_t n)
         to_next = 0.0f;
         sync_rate = 1.0f;
         event_state.steps_total = 0u;
-        rnd_at = 0u;
-        rnd_last = -1;
+        random_state.last_roll = 0u;
+        random_state.last_slice = -1;
     }
     event_state.clock_count = 0u;
     event_state.step_count = 0u;
@@ -2248,11 +2251,11 @@ void brk_render(float *out, uint32_t n)
     status.silent_at = chg_silent;
     status.to_next = to_next > 0.0f ? (uint32_t)to_next : 0u;
     read_span(b, &status.read_lo, &status.read_hi);
-    status.rnd_at = rnd_at;
-    status.rnd_grid = rnd_grid;
-    status.rnd_slice = rnd_sl;
-    status.rnd_pitch = rnd_pt;
-    status.rnd_twist = rnd_tw;
+    status.rnd_at = random_state.last_roll;
+    status.rnd_grid = random_state.grid_slice;
+    status.rnd_slice = random_state.selected_slice;
+    status.rnd_pitch = random_state.pitch;
+    status.rnd_twist = random_state.twist;
     status.role_missing = role_miss;
 }
 
@@ -2328,8 +2331,8 @@ BRK_COLD void brk_init(void)
     repeat_state.ratchet_count = 0u;
     repeat_state.step_pitch = 0.0f;
     event_state.steps_total = 0u;
-    rnd_at = 0u;
-    rnd_last = -1;
+    random_state.last_roll = 0u;
+    random_state.last_slice = -1;
     was_playing = 0;
     event_state.clock_count = 0u;
     event_state.clock_phase = 12u;
