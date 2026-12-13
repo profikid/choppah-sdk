@@ -100,7 +100,6 @@ static brk_fxslot_t ext_sl[BRK_FX_SLOTS - BRK_FX_SAVED];           /* (the rende
 #define BG_HITS 12u
 static uint16_t hit_soff[BG_HITS], hit_roff[BG_HITS];
 static uint8_t hit_sidx[BG_HITS], hit_rbits[BG_HITS], hit_ns, hit_nr;
-static uint32_t block->sample_index;                    /* the sample of the block fx_samples is on (BAND GATE's hits) */
 typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
 /* the pads' voices (PRD B-55): their slots as set, which are on; the render's copies, each one's gate (eased), its
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
@@ -647,7 +646,7 @@ void brk_fx_defaults(brk_fx_t *p)
 void brk_fx_tempo(float bpm) { p_bpm = brk_clampf(bpm, 40.0f, 300.0f); }
 float brk_fx_dj_now(void) { return fx_master.dj_position; }
 
-BRK_COLD void brk_block->sample_indexnit(void)
+BRK_COLD void brk_fx_init(void)
 {
     p_wet_override = -1.0f;
     rv_clear(&rv_state);
