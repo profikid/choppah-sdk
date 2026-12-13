@@ -2,7 +2,7 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. The break playback engine remains process-global. FX also exposes caller-owned brk_fx_context_t instances; this isolates FX graphs, not complete instrument/playback engines.
+> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. Playback and FX now expose opaque caller-owned contexts. Legacy brk_* and brk_fx_* calls remain compatibility wrappers over default instances. Pair one playback context with one FX context and unique FX buffers; end-to-end paired-instrument isolation is still an integration test gate.
 
 ## What it is
 
@@ -19,7 +19,7 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
 
-Playback and FX are not yet separate targets. Playback remains process-global; the FX context API is independently instantiable but is not a full playback-engine context. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
+Playback and FX remain in the same complete runtime target, but both subsystems now support caller-owned contexts. See [Playback context API](docs/PLAYBACK_CONTEXT_API.md), [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
 
 ## Build from source
 
@@ -54,10 +54,10 @@ See [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, audio callba
 
 ## Important constraints
 
-- **Context boundary:** playback/transport remains a single process-global instance. FX supports independent caller-owned contexts through brk_fx_context_size(), brk_fx_context_init() and brk_fx_*_ctx functions; legacy brk_fx_* functions still address the default FX context.
+- **Context boundary:** playback supports caller-owned contexts through brk_engine_context_size(), brk_engine_context_alignment(), brk_engine_context_init(), brk_engine_context_reset(), brk_engine_context_render() and the brk_*_ctx API. FX has its own caller-owned brk_fx_context_t API. Legacy functions still target their respective default contexts.
 - **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
 - **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
-- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block plus separate external DUB delay and pad-slot buffers.
+- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. Each playback context needs aligned, stable storage and caller-owned break/layer PCM. Pair it with a separate FX context and unique DUB delay/pad-slot buffers; do not copy or relocate initialized playback contexts.
 - **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
 
 Read [API contract](docs/API_CONTRACT.md) before integrating. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).

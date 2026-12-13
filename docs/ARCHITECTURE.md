@@ -4,7 +4,7 @@
 
 CHOPPAH SDK is the portable C99 audio engine shared by device applications. It owns break playback and musical processing; each device application owns the services around it.
 
-The preview SDK now exposes three independently linkable utility components. Playback and FX still share process-global mutable state and remain one complete engine target. This is an honest partial modularization, not a claim that the runtime is multi-instance.
+The preview SDK exposes three independently linkable utility components. Playback and FX remain in one complete runtime target, but each subsystem now has caller-owned context state. Full instrument isolation requires one playback context paired with one FX context and separate external FX buffers.
 
 ## Layer model
 
@@ -54,7 +54,7 @@ Keep device-specific code out of the SDK:
 
 ## Runtime limitation
 
-The playback and FX engine is still one process-global instance. Its mutable state is concentrated in `brk.c` and `brk_fx.c`; the context extraction plan is tracked in [State ownership audit](STATE_OWNERSHIP_AUDIT.md). Do not create a second `choppah::core` instance or call its control APIs from unsynchronized producers.
+Playback and FX each expose caller-owned context APIs; legacy calls still use one default instance per subsystem. The context types are not separate CMake targets: `choppah::core` remains the complete runtime. Pair contexts explicitly and serialize control producers; see [Playback context API](PLAYBACK_CONTEXT_API.md) and [State ownership audit](STATE_OWNERSHIP_AUDIT.md).
 
 ## Evolution
 

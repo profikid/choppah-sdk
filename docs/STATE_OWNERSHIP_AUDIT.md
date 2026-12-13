@@ -6,7 +6,7 @@
 
 ## Executive finding
 
-The FX subsystem has an opaque caller-owned context. Playback/transport now has one private `brk_engine_context_t` aggregate, but it is still instantiated once as `default_context` and helper functions still access it globally. Therefore the complete instrument SDK is **not multi-instance**.
+Playback and FX now each expose opaque caller-owned contexts. Playback contexts are initialized in caller storage with reported size/alignment; the legacy `brk_*` facade still targets `default_context`. The new regression proves two playback contexts can render independently and in alternating blocks without state bleed. Full playback+FX pair integration and long-run isolation remain to be validated.
 
 PRs #41 and #43–#71 create useful private ownership boundaries inside playback. PR #67 consolidates them into one aggregate, but that aggregate remains a static default instance. They do not yet provide caller-owned playback state, independent engines, or thread-safe concurrent control.
 
@@ -14,16 +14,16 @@ The remaining migration must preserve the main-thread control / audio-render han
 
 ## Playback state ownership
 
-The following groups are present in `brk.c`. “Grouped” means a private struct exists; it does not mean the state is caller-owned.
+The following groups are members of `brk_engine_context_t` and are instantiated per caller-owned playback context. Legacy wrappers continue to use the static `default_context`.
 
 | Ownership group | Representative state | Current boundary |
 |---|---|---|
-| Control mailboxes | tempo, pitch, swing, play/reset, generator, pad/key/slice settings, gate/snap/grain, split/phrase, random/glitch, scratch/jog and half-mode controls; pattern storage | **Grouped in private `brk_control_state_t` (PR #65).** Volatile qualifications, defaults and packed single-word key/slice settings are preserved; still one static control owner. Overlay/layer and role/drum control mailboxes remain in their related owners. |
-| Musical scheduler | pattern step/last-slice cursors, bar count, held-slice mask, reset observation, pad mask, PRNG, next-step timing, MIDI sync rate and gate envelope | **Grouped in private `brk_scheduler_state_t` (PR #61)** for scheduler cursors/counters/pad mask/PRNG; next-step timing, MIDI sync correction, gate envelope and step phase are in `brk_timing_state_t` (PR #54). PR #77 passes the context through scheduler decisions and DOUBLE/GLITCH/role helpers; PR #79 does so for RANDOM roll selection and pad transitions. Tape-stop and half-speed latch are in `brk_modifier_state_t` (PR #63). |
-| Key/chromatic and clock/event queues | key and chromatic queues/indices, MIDI clock phase/offsets, step and role event snapshots, block sample and total-step counters | **Grouped in private `brk_event_state_t` (PR #41).** Still one static owner; legacy singleton API and queue producer assumptions remain. |
-| Break voices and key lanes | primary/layer voices, active voice indices, key lanes and their windows | **Grouped in private `brk_voice_state_t` (PR #57).** PR #74 propagates the supplied context through key settings, lane start/release, chromatic start and lane selection; PR #76 fixes the final fallback to return lanes from that context. The render facade still supplies `default_context`. |
+| Control mailboxes | tempo, pitch, swing, play/reset, generator, pad/key/slice settings, gate/snap/grain, split/phrase, random/glitch, scratch/jog and half-mode controls; pattern storage | **Owned per playback context in `brk_control_state_t` (PR #65).** Context-specific control APIs are exported in `brk_context.h`; legacy wrappers use the default context. Overlay/layer and role/drum control mailboxes remain in their related owners. |
+| Musical scheduler | pattern step/last-slice cursors, bar count, held-slice mask, reset observation, pad mask, PRNG, next-step timing, MIDI sync rate and gate envelope | **Grouped in private `brk_scheduler_state_t` (PR #61)** for scheduler cursors/counters/pad mask/PRNG; next-step timing, MIDI sync correction, gate envelope and step phase are in `brk_timing_state_t` (PR #54). PR #77 passes the context through scheduler decisions and DOUBLE/GLITCH/role helpers; PR #79 does so for RANDOM roll selection and pad transitions. All are now per-context. Tape-stop and half-speed latch are in `brk_modifier_state_t` (PR #63). |
+| Key/chromatic and clock/event queues | key and chromatic queues/indices, MIDI clock phase/offsets, step and role event snapshots, block sample and total-step counters | **Owned per playback context in `brk_event_state_t` (PR #41).** PR #93 exports context-aware key/pad/chromatic/MIDI sync and event-reader APIs. The single-producer queue contract remains. |
+| Break voices and key lanes | primary/layer voices, active voice indices, key lanes and their windows | **Grouped in private `brk_voice_state_t` (PR #57).** PR #74 propagates the supplied context through key settings, lane start/release, chromatic start and lane selection; PR #76 fixes the final fallback to return lanes from that context. The legacy render facade supplies `default_context`; `brk_engine_context_render()` supplies the caller's context. |
 | Repeat/ratchet/gate-cycle | roll, ratchet and gate-cycle counters/timing/slice/pitch state | **Grouped in private `brk_repeat_state_t` (PR #45).** Still one static owner. Legacy status fields remain separately mapped and must not be renamed. |
-| Layer playback | loop/shot sources, ADPCM checkpoints and decoders, loop and shot voices, instruments, queues, gains and render scratch | **Grouped in private `brk_layer_state_t` (PR #44).** PR #83 passes context through internal loop-window/bar, shot-start, block/step, sample and status helpers. Public `brk_ly_*` control functions still target `default_context`; source PCM remains caller-owned. |
+| Layer playback | loop/shot sources, ADPCM checkpoints and decoders, loop and shot voices, instruments, queues, gains and render scratch | **Grouped in private `brk_layer_state_t` (PR #44).** PR #83 passes context through internal loop-window/bar, shot-start, block/step, sample and status helpers. PR #90 exports context-aware layer producer/control APIs; source PCM remains caller-owned. |
 | Break handoff and sample guards | CUT requests/completion, guard publications/snapshots, window and rebase state | **Grouped in private `brk_handoff_state_t` (PR #43).** Publication order and render snapshot timing are part of the contract. |
 | DOUBLE timing | arm/active flags, virtual step, remaining hits and hit timing | **Grouped in private `brk_double_state_t` (PR #47).** Still one static owner. |
 | Scratch/tape-stop | jog origin, target/position filters, velocity, gain, record position, speed and mode | **Grouped in private `brk_scratch_state_t` (PR #48).** `p_jog` and `p_cut` remain control mailboxes. |
@@ -81,7 +81,7 @@ Public entry points include `brk_fx_context_size()`, `brk_fx_context_init()` and
 
 These are staging boundaries only. Each owner is still a single static instance in `brk.c`.
 
-## Post-PR #88 context-propagation findings
+## Public playback context API (PR #95)
 
 ### Explicit propagation completed
 
@@ -121,24 +121,24 @@ The FX source has one default static compatibility context (fx_engine) plus cont
 
 ## Playback context migration sequence
 
-1. **Completed:** inventory and group the mutable state owners (PRs #41–#65), then aggregate them into private `brk_engine_context_t` (PR #67). Explicit propagation has begun with PRs #69–#71. Remaining work is to eliminate direct `default_context` reads from all render and helper paths.
+1. **Completed:** group and aggregate playback state (PRs #41–#67), propagate the context through render/control/event/layer paths (PRs #69–#93), then expose caller-owned storage and the public API (PR #95).
 2. Establish deterministic playback fixtures and baseline audio/status behaviour for transport, tempo/pitch, keys, rolls/ratchets, split, glitch, chromatic, layer loops/shots and handover.
 3. **Completed staging step — PR #67:** introduce a private playback-context aggregate.
-4. **In progress — PRs #69–#71:** pass `brk_engine_context_t *ctx` explicitly through voice sampling, timing and trigger helpers. Continue through key/lane, scheduler, layer and lifecycle paths. Do not use a global active-context pointer.
-5. Complete caller-owned storage initialization, including alignment checks and rebinding internal lane pointers to each context's own voice arrays.
-6. Expose a reviewed opaque context API only after every public control, event and layer entry point routes to the supplied context. Keep render allocation-free.
+4. **Completed — PRs #69–#93:** pass the context explicitly through voice, key/lane, scheduler, random, pad, event/MIDI, lifecycle and layer paths. Do not use a global active-context pointer.
+5. **Completed — PR #95:** caller-owned storage size/alignment/init/reset, template copy and lane-pointer rebinding.
+6. **Completed — PR #95:** expose the opaque context API and all context-specific control/event/layer entry points. Keep render allocation-free.
 7. Retain existing `brk_*` functions as wrappers over one default playback context.
 8. Integrate one FX context per playback context in a documented adapter boundary. Do not imply that FX context creation alone makes the instrument multi-instance.
-9. Add alternating two-playback-context tests and long-run interleaving coverage, then extend sanitizers and AArch64 builds.
+9. **Completed baseline — PR #95:** alternate two differently configured playback contexts and compare against isolated renders under host, ASan/UBSan and AArch64 CI. Long-run and paired FX tests remain.
 
 ## Acceptance gates
 
 - Legacy single-instance playback output and public status remain unchanged within a documented comparison tolerance.
-- Two independent playback contexts can be initialized, controlled and rendered in alternating order without state bleed.
+- **Passed baseline:** two independent playback contexts can be initialized, controlled and rendered in alternating order without state bleed.
 - Reset and partial-init semantics are deterministic; repeated start/stop and reinitialization are covered.
 - No render-time allocation, blocking I/O or mutex acquisition.
 - Control/render concurrency and queue producer constraints are documented and race-tested.
 - Caller-owned PCM/source lifetime and all work-buffer sizes/alignment are explicit.
 - Host regression, ASan/UBSan and AArch64 cross-build pass.
 
-Until these gates pass, the complete SDK remains single-instance even though FX is context-capable. This audit does not authorize changes to the FM-1 or Boy product repositories.
+Playback and FX subsystems now have caller-owned contexts; do not claim end-to-end instrument isolation until paired FX routing and long-run stress tests pass. This audit does not authorize changes to the FM-1 or Boy product repositories.

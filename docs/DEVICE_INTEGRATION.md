@@ -31,14 +31,14 @@ Do not put device handles, file paths, UI state or platform structs in SDK-facin
 
 The exact API call sequence depends on the selected features and the current headers. At a high level:
 
-1. Allocate long-lived application-owned sample and FX storage.
-2. Initialize the engine and FX subsystem using the public initialization functions.
-3. Initialize default FX and musical state, then apply saved application settings.
+1. Allocate long-lived application-owned playback-context storage, FX-context storage, FX work buffers and sample/source storage.
+2. Query playback context size/alignment and FX context size, allocate aligned storage, then initialize both contexts.
+3. Bind separate FX delay/pad buffers and send routing to each playback/FX pair, then apply saved application settings through the matching *_ctx functions.
 4. Register/load a break descriptor whose PCM and slice metadata remain alive.
 5. Start the device audio stream only after all callback-visible state is valid.
 6. On shutdown, stop the audio stream before releasing any engine-visible memory.
 
-Consult the installed headers for exact signatures and required ordering. The SDK does not currently expose a general opaque context or a universal `create/destroy` object.
+Consult the installed headers for exact signatures and required ordering. Playback and FX expose opaque caller-owned contexts; there is no universal create/destroy object. See [Playback context API](PLAYBACK_CONTEXT_API.md) and [API contract](API_CONTRACT.md).
 
 ## 4. Audio callback rules
 
@@ -72,7 +72,7 @@ Do not copy FM-1 memory budgets or buffer sizes into a different target without 
 
 ## 7. Threading
 
-The current engine is process-global and is not generally thread-safe. Use one designated control/main thread to publish settings and events, and one audio render consumer following the documented publication model. The key-event queue is single-producer; serialize producers in the adapter rather than calling it from several input/MIDI threads.
+Each playback/FX subsystem can be instantiated with caller-owned context storage, but the API is not generally thread-safe. Use one designated control/main thread to publish settings and events, and one audio render consumer following the documented publication model. The key-event queue is single-producer; serialize producers in the adapter rather than calling it from several input/MIDI threads.
 
 See [API contract](API_CONTRACT.md) for the current limitations.
 
