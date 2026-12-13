@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(choppah_sdk_external_consumer LANGUAGES C)
+find_package(ChoppahCore CONFIG REQUIRED)
+add_executable(choppah_external_consumer main.c)
+target_link_libraries(choppah_external_consumer PRIVATE choppah::core)
