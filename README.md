@@ -2,49 +2,77 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** this repository is being prepared for the 0.2.0 preview series. The API is intentionally low-level and is not yet a stable 1.0 ABI. Do not assume multi-instance support.
+> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. It currently exposes one process-global engine instance; do not assume multi-instance support.
 
-## What is included
+## What it is
 
-- C99 break engine, FX, split processing and IMA ADPCM decoder.
-- Public C/C++ compatible headers.
-- CMake package exported as `ChoppahCore`, with consumer target `choppah::core`.
-- Host API smoke tests and an AArch64 cross-compile check.
+The SDK contains the shared audio engine: break playback, musical processing, effects, DSP math, split/sample-preparation helpers and IMA ADPCM decoding. It is designed to be embedded by device applications.
 
-This is the engine only. It does not include FM-1 firmware, device adapters, UI, PortMaster launchers, sample packs, commercial audio, or the private Core development tooling.
+It is **not** a complete instrument firmware or operating-system abstraction. Device applications provide audio I/O, sample and pack loading, filesystems, MIDI, controls, UI, persistence and platform lifecycle.
 
-## Build
+## Modular structure
+
+The public API is organized into five logical modules:
+
+| Module | Header | Responsibility |
+| --- | --- | --- |
+| Break engine | `brk.h` | Playback, transport, slices, pads, patterns, layers, events and rendering |
+| Effects | `brk_fx.h` | FX chain, pad effects, routing, meters and external FX memory |
+| DSP math | `brk_math.h` | Shared math and signal-processing primitives |
+| Split/preparation | `brk_split.h` | PCM resampling, fades, chopping and slice-role helpers |
+| ADPCM | `adpcm.h` | IMA ADPCM decode |
+
+The modules have separate public headers and source units, but they are not independently linkable in this preview. The supported package is the complete `choppah::core` static library. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md) and the [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
+
+## Build from source
+
+Requirements: CMake 3.20+, a C99 compiler, and a C++20 compiler for the optional C++ smoke test.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -C Release
 cmake --install build --prefix "$PWD/stage"
 ```
 
-A consumer project can then use:
+## Consume from CMake
+
+After installing the package:
 
 ```cmake
 find_package(ChoppahCore CONFIG REQUIRED)
 target_link_libraries(my_device_app PRIVATE choppah::core)
 ```
 
-The package installs headers below `include/choppah/engine/` and the static library under the platform's standard library directory.
+Public headers are installed below `include/choppah/engine/`; the package exports `ChoppahCore` and the target `choppah::core`.
 
-## Important API constraints
+A minimal C consumer:
 
-- **Single instance / process-global state:** the current engine API uses global `brk_*` functions and static state. It does not provide independent engine contexts.
-- **Render rate:** the engine's base rate is fixed at 44,100 Hz (`BRK_SR`).
-- **Threading:** follow the header's main-loop-to-render publication model. The API is not generally thread-safe. The key-event queue is single-producer.
-- **Memory ownership:** break descriptors reference caller-owned PCM and slice data. Keep those buffers alive while the engine can render or crossfade them.
-- **FX memory:** pad state and delay-line storage are supplied by the consumer through the documented buffer functions. Allocation sizes are device/application concerns; FM-1 sizing is not a universal profile.
-- **Audio integration:** the engine renders mono break audio. Stereo mixing, callback scheduling, device I/O and platform lifecycle belong to the device adapter.
+```c
+#include <choppah/engine/brk.h>
 
-Read [the API contract](docs/API_CONTRACT.md) before integrating. See [the release notes](CHANGELOG.md) for preview limitations.
+int main(void) {
+    brk_init();
+    brk_play(0);
+    return 0;
+}
+```
+
+See [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, audio callback, sample lifetime, FX memory and validation guidance.
+
+## Important constraints
+
+- **Single instance:** process-global `brk_*` state; no independent engine contexts.
+- **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
+- **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
+- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. FX work buffers are supplied by the consumer.
+- **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
+
+Read [API contract](docs/API_CONTRACT.md) before integrating. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
 
 ## Versioning
 
-The package version is declared in the root CMake project. Preview tags use `sdk-vX.Y.Z-preview.N`; stable releases will use `sdk-vX.Y.Z`. The public SDK release is separate from FM-1 firmware releases, but the supported SDK pin for each firmware release will be recorded in that firmware's release notes.
+The package version is declared in the root CMake project. Preview tags use `sdk-vX.Y.Z-preview.N`; stable releases use `sdk-vX.Y.Z`. The SDK release is independent of device firmware releases. Each consuming firmware/device release should record the exact SDK tag or commit it was validated against.
 
 ## License
 
