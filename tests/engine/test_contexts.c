@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "choppah/engine/brk_context.h"
+#include "choppah/engine/brk_fx.h"
 #include "brk_synth.h"
 
 #define RATE 22050u
@@ -123,6 +124,134 @@ done:
     free(raw_b);
 }
 
+static void paired_render_block(brk_engine_context_t *play, brk_fx_context_t *fx,
+                                 float *dry, float *echo, float *verb,
+                                 float *left, float *right)
+{
+    brk_engine_context_render(play, dry, BLOCK);
+    brk_fx_process_ctx(fx, dry, 0, echo, verb, 0, left, right, BLOCK, 0u);
+}
+
+static void test_paired_playback_fx_contexts(void)
+{
+    const size_t play_bytes = brk_engine_context_size();
+    const size_t play_align = brk_engine_context_alignment();
+    const size_t fx_bytes = brk_fx_context_size();
+    void *raw_pa = 0, *raw_pb = 0, *raw_fa = 0, *raw_fb = 0;
+    void *mem_pa = aligned_storage(play_bytes, play_align, &raw_pa);
+    void *mem_pb = aligned_storage(play_bytes, play_align, &raw_pb);
+    void *mem_fa = aligned_storage(fx_bytes, 8u, &raw_fa);
+    void *mem_fb = aligned_storage(fx_bytes, 8u, &raw_fb);
+    brk_engine_context_t *pa, *pb;
+    brk_fx_context_t *fa, *fb;
+    brk_break_t break_a, break_b;
+    int16_t *pcm_a = 0, *pcm_b = 0;
+    uint32_t len_a = brk_synth_style_len(0u, RATE);
+    uint32_t len_b = brk_synth_style_len(4u, RATE);
+    float dry_a[BLOCK], dry_b[BLOCK];
+    float echo_a[BLOCK], echo_b[BLOCK], verb_a[BLOCK], verb_b[BLOCK];
+    float ref_la[FRAMES], ref_ra[FRAMES], ref_lb[FRAMES], ref_rb[FRAMES];
+    float alt_la[FRAMES], alt_ra[FRAMES], alt_lb[FRAMES], alt_rb[FRAMES];
+    brk_fx_t fx_settings;
+    uint32_t i;
+    float worst = 0.0f;
+
+    CHECK(mem_pa && mem_pb && mem_fa && mem_fb, "paired playback/FX context storage allocated");
+    if (!mem_pa || !mem_pb || !mem_fa || !mem_fb)
+        goto done;
+    pa = brk_engine_context_init(mem_pa, play_bytes);
+    pb = brk_engine_context_init(mem_pb, play_bytes);
+    fa = brk_fx_context_init(mem_fa, fx_bytes);
+    fb = brk_fx_context_init(mem_fb, fx_bytes);
+    CHECK(pa && pb && fa && fb, "two playback contexts and two FX contexts initialized");
+    if (!pa || !pb || !fa || !fb)
+        goto done;
+
+    pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
+    pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
+    CHECK(pcm_a && pcm_b, "paired-context break fixtures allocated");
+    if (!pcm_a || !pcm_b)
+        goto done;
+    brk_synth_style(pcm_a, RATE, 0u, &break_a);
+    brk_synth_style(pcm_b, RATE, 4u, &break_b);
+    configure(pa, &break_a, 120.0f, 0.0f, 0x1234u);
+    configure(pb, &break_b, 174.0f, 5.0f, 0x9876u);
+    brk_sends_ctx(pa, echo_a, verb_a);
+    brk_sends_ctx(pb, echo_b, verb_b);
+
+    brk_fx_defaults(&fx_settings);
+    brk_fx_slot_defaults(&fx_settings.slot[0], FXT_DRIVE);
+    fx_settings.slot[0].on = 1u;
+    fx_settings.slot[0].p[0] = 1.0f;
+    fx_settings.slot[0].mix = 1.0f;
+    brk_fx_set_ctx(fa, &fx_settings);
+    brk_fx_defaults(&fx_settings);
+    brk_fx_slot_defaults(&fx_settings.slot[0], FXT_CRUNCH);
+    fx_settings.slot[0].on = 1u;
+    fx_settings.slot[0].p[0] = 0.8f;
+    fx_settings.slot[0].p[1] = 0.7f;
+    fx_settings.slot[0].mix = 1.0f;
+    brk_fx_set_ctx(fb, &fx_settings);
+
+    /* Isolated references: render the complete playback -> FX chain for A, then B. */
+    for (i = 0; i < BLOCKS; i++)
+        paired_render_block(pa, fa, dry_a, echo_a, verb_a,
+                            ref_la + i * BLOCK, ref_ra + i * BLOCK);
+    for (i = 0; i < BLOCKS; i++)
+        paired_render_block(pb, fb, dry_b, echo_b, verb_b,
+                            ref_lb + i * BLOCK, ref_rb + i * BLOCK);
+
+    /* Reinitialize all four contexts and interleave their blocks. */
+    pa = brk_engine_context_init(mem_pa, play_bytes);
+    pb = brk_engine_context_init(mem_pb, play_bytes);
+    fa = brk_fx_context_init(mem_fa, fx_bytes);
+    fb = brk_fx_context_init(mem_fb, fx_bytes);
+    configure(pa, &break_a, 120.0f, 0.0f, 0x1234u);
+    configure(pb, &break_b, 174.0f, 5.0f, 0x9876u);
+    brk_sends_ctx(pa, echo_a, verb_a);
+    brk_sends_ctx(pb, echo_b, verb_b);
+    brk_fx_defaults(&fx_settings);
+    brk_fx_slot_defaults(&fx_settings.slot[0], FXT_DRIVE);
+    fx_settings.slot[0].on = 1u;
+    fx_settings.slot[0].p[0] = 1.0f;
+    fx_settings.slot[0].mix = 1.0f;
+    brk_fx_set_ctx(fa, &fx_settings);
+    brk_fx_defaults(&fx_settings);
+    brk_fx_slot_defaults(&fx_settings.slot[0], FXT_CRUNCH);
+    fx_settings.slot[0].on = 1u;
+    fx_settings.slot[0].p[0] = 0.8f;
+    fx_settings.slot[0].p[1] = 0.7f;
+    fx_settings.slot[0].mix = 1.0f;
+    brk_fx_set_ctx(fb, &fx_settings);
+
+    for (i = 0; i < BLOCKS; i++) {
+        paired_render_block(pa, fa, dry_a, echo_a, verb_a,
+                            alt_la + i * BLOCK, alt_ra + i * BLOCK);
+        paired_render_block(pb, fb, dry_b, echo_b, verb_b,
+                            alt_lb + i * BLOCK, alt_rb + i * BLOCK);
+    }
+    for (i = 0; i < FRAMES; i++) {
+        float d = fabsf(ref_la[i] - alt_la[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_ra[i] - alt_ra[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_lb[i] - alt_lb[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_rb[i] - alt_rb[i]);
+        if (d > worst) worst = d;
+    }
+    CHECK(worst < 1e-6f, "paired playback+FX contexts remain isolated when interleaved (max delta %.9f)",
+          (double)worst);
+
+done:
+    free(pcm_a);
+    free(pcm_b);
+    free(raw_pa);
+    free(raw_pb);
+    free(raw_fa);
+    free(raw_fb);
+}
+
 int main(void)
 {
     const size_t bytes = brk_engine_context_size();
@@ -203,6 +332,7 @@ done:
     free(raw_a);
     free(raw_b);
     test_role_context_isolation();
+    test_paired_playback_fx_contexts();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
