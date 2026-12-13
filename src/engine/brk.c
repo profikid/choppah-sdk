@@ -2206,7 +2206,7 @@ void brk_render(float *out, uint32_t n)
     status.pads = pads_now;
     status.playing = (uint8_t)playing;
     status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
-    status.roll_count = (uint16_t)repeat_state.roll_count;
+    status.roll_n = (uint16_t)repeat_state.roll_count;
     status.roll_slice = repeat_state.roll_slice;
     status.tape = tape;
     status.scr = scr_on;
