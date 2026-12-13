@@ -2630,9 +2630,6 @@ BRK_COLD static void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk
 }
 BRK_COLD void brk_step_get(uint32_t i, brk_step_t *s) { brk_step_get_ctx(&default_context, i, s); }
 
-static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel);
-static void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }
-BRK_COLD void brk_key(int slice, int down) { brk_key_ctx(&default_context, slice, down); }
 static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel) {
     if (ctx->event.key_write - ctx->event.key_read >= QLEN)
         return;                          /* full: the press is dropped rather than a queue overrun */
@@ -2643,6 +2640,8 @@ static void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint
     ctx->event.key_write++;
 }
 BRK_COLD void brk_key_vel(int slice, int down, uint32_t vel) { brk_key_vel_ctx(&default_context, slice, down, vel); }
+static void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }
+BRK_COLD void brk_key(int slice, int down) { brk_key_ctx(&default_context, slice, down); }
 
 static void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down) {
     if (pad < 0 || pad >= BRK_NPADS)
