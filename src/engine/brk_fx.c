@@ -93,8 +93,16 @@ typedef struct {
 /* each slot's state: the chain's first four here, slots 5 and 6 and the pads' voices in the caller's RAM (the pool:
  * brk_fx_pad_buffer; 0: none, and those pass the sound on) */
 typedef struct {
+    float ph, sh, env, mod;
+    float in, out, pk_in, pk_out;
+    float p[4];
+    uint32_t rng;
+    uint32_t track;
+} fx_mod_state_t;
+typedef struct {
     slot_st_t chain[BRK_FX_SAVED];
     slot_st_t *external[BRK_FX_ALL - BRK_FX_SAVED]; /* slots 5/6 and pads: caller-owned storage */
+    fx_mod_state_t mod[BRK_FX_ALL];
 } fx_slot_state_pool_t;
 static fx_slot_state_pool_t slot_state_pool;
 static slot_st_t *slot_state(uint32_t k)
@@ -124,13 +132,7 @@ void brk_fx_overload(void) { shed_hit = 1u; }
 uint32_t brk_fx_shed(void) { return shed_lv; }
 static volatile uint32_t watch = BRK_FX_ALL;     /* the slot the screen meters (BRK_FX_ALL: none) */
 void brk_fx_watch(uint32_t slot) { watch = slot; }
-static struct {
-    float ph, sh, env, mod;              /* the modulator: its phase, S&H's held value, the input followed, now */
-    float in, out, pk_in, pk_out;        /* the meters (peaks falling back) and this block's peaks */
-    float p[4];                          /* the settings as modulated this block */
-    uint32_t rng;
-    uint32_t track;                      /* its peaks followed this block: the screen's slot, or its ENV needs them */
-} md[BRK_FX_ALL];
+/* Per-slot modulator state is part of fx_slot_state_pool_t. */
 static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
 const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16",
                                                     "1/4T", "1/8T"};
@@ -188,12 +190,12 @@ void brk_fx_set_fxx(uint32_t slot, const brk_fxx_t *x)
 BRK_COLD void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m)
 {
     uint32_t i, live = slot < BRK_FX_ALL;
-    m->in = live ? md[slot].in : 0.0f;
-    m->out = live ? md[slot].out : 0.0f;
-    m->mod = live ? md[slot].mod : 0.0f;
-    m->ph = live ? md[slot].ph : 0.0f;
+    m->in = live ? slot_state_pool.mod[slot].in : 0.0f;
+    m->out = live ? slot_state_pool.mod[slot].out : 0.0f;
+    m->mod = live ? slot_state_pool.mod[slot].mod : 0.0f;
+    m->ph = live ? slot_state_pool.mod[slot].ph : 0.0f;
     for (i = 0; i < 4u; i++)
-        m->p[i] = live ? md[slot].p[i] : 0.0f;
+        m->p[i] = live ? slot_state_pool.mod[slot].p[i] : 0.0f;
 }
 
 /* ------------------------------------------------------------------- reverb --- */
@@ -865,29 +867,29 @@ BRK_COLD static void mod_block(uint32_t k, uint32_t n, const float *x)
     float depth = (brk_clampf(x[FXX_DEPTH], 0.0f, 1.0f) - 0.5f) * 2.0f, m, *t;
     uint32_t shape = brk_idx(x[FXX_SHAPE], BRK_MOD_SHAPES), i;
     float steps = MOD_STEPS[brk_idx(x[FXX_RATE], BRK_MOD_DIVS)];
-    md[k].ph += (float)n / (steps * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
-    if (md[k].ph >= 1.0f) {
-        md[k].ph -= (float)(int32_t)md[k].ph;
-        md[k].sh = 2.0f * brk_randf(&md[k].rng) - 1.0f;
+    slot_state_pool.mod[k].ph += (float)n / (steps * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
+    if (slot_state_pool.mod[k].ph >= 1.0f) {
+        slot_state_pool.mod[k].ph -= (float)(int32_t)slot_state_pool.mod[k].ph;
+        slot_state_pool.mod[k].sh = 2.0f * brk_randf(&slot_state_pool.mod[k].rng) - 1.0f;
     }
-    md[k].env += (md[k].pk_in - md[k].env) * (md[k].pk_in > md[k].env ? 0.6f : 0.08f);
+    slot_state_pool.mod[k].env += (slot_state_pool.mod[k].pk_in - slot_state_pool.mod[k].env) * (slot_state_pool.mod[k].pk_in > slot_state_pool.mod[k].env ? 0.6f : 0.08f);
     if (shape == MOD_ENV)
-        m = md[k].env > 0.0001f ? brk_clampf((6.0206f * c_log2(md[k].env) + 36.0f) * (1.0f / 36.0f), 0.0f, 1.0f) : 0.0f;
+        m = slot_state_pool.mod[k].env > 0.0001f ? brk_clampf((6.0206f * c_log2(slot_state_pool.mod[k].env) + 36.0f) * (1.0f / 36.0f), 0.0f, 1.0f) : 0.0f;
     else
-        m = shape == MOD_SH ? md[k].sh : brk_mod_wave(shape, md[k].ph);
-    md[k].mod = m;
-    md[k].in = md[k].pk_in > md[k].in * 0.94f ? md[k].pk_in : md[k].in * 0.94f;
-    md[k].out = md[k].pk_out > md[k].out * 0.94f ? md[k].pk_out : md[k].out * 0.94f;
-    md[k].pk_in = md[k].pk_out = 0.0f;
-    md[k].track = k == watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
+        m = shape == MOD_SH ? slot_state_pool.mod[k].sh : brk_mod_wave(shape, slot_state_pool.mod[k].ph);
+    slot_state_pool.mod[k].mod = m;
+    slot_state_pool.mod[k].in = slot_state_pool.mod[k].pk_in > slot_state_pool.mod[k].in * 0.94f ? slot_state_pool.mod[k].pk_in : slot_state_pool.mod[k].in * 0.94f;
+    slot_state_pool.mod[k].out = slot_state_pool.mod[k].pk_out > slot_state_pool.mod[k].out * 0.94f ? slot_state_pool.mod[k].pk_out : slot_state_pool.mod[k].out * 0.94f;
+    slot_state_pool.mod[k].pk_in = slot_state_pool.mod[k].pk_out = 0.0f;
+    slot_state_pool.mod[k].track = k == watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
     if (depth < -0.01f || depth > 0.01f) {
         i = brk_idx(x[FXX_TARGET], 4u);
         t = i < 3u ? &f->p[i] : &f->mix;
         *t = brk_clampf(*t + 0.5f * depth * m, 0.0f, 1.0f);
     }
     for (i = 0; i < 3u; i++)
-        md[k].p[i] = f->p[i];
-    md[k].p[3] = f->mix;
+        slot_state_pool.mod[k].p[i] = f->p[i];
+    slot_state_pool.mod[k].p[3] = f->mix;
 }
 
 BRK_COLD static void slot_block(reverb_state_t *r, fx_block_state_t *block, uint32_t k, const float *x)
@@ -1492,11 +1494,11 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
                     continue;
                 }
             }
-            tr = md[k].track && !(i & 3u);   /* (its peaks: the screen's slot, every 4th sample) */
+            tr = slot_state_pool.mod[k].track && !(i & 3u);   /* (its peaks: the screen's slot, every 4th sample) */
             if (tr) {
                 float a = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
-                if (a > md[k].pk_in)
-                    md[k].pk_in = a;
+                if (a > slot_state_pool.mod[k].pk_in)
+                    slot_state_pool.mod[k].pk_in = a;
             }
             slot_run(&rv_state, q->block, k, &xl, &xr);
             if (k >= BRK_FX_SLOTS) {     /* the dry sound and what the pad adds (its wet, followed for its tail) */
@@ -1509,8 +1511,8 @@ BRK_AUDIO_RAM static void fx_samples(const fx_q_t *q, const float *in, const flo
             }
             if (tr) {
                 float a = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
-                if (a > md[k].pk_out)
-                    md[k].pk_out = a;
+                if (a > slot_state_pool.mod[k].pk_out)
+                    slot_state_pool.mod[k].pk_out = a;
             }
         }
         if (q->out != 1.0f) {            /* (ROUTE's OUT: a trim into it) */
