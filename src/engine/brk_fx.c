@@ -46,7 +46,6 @@ typedef struct {
 
 static volatile brk_fx_t p_fx;
 static volatile float p_wet_override = -1.0f; /* session performance macro; negative follows the saved FX setting */
-static brk_fx_t fx;                      /* the render's copy */
 typedef struct {
     float limiter_gain, dj_position;
     svf_t dj_break, dj_echo, dj_reverb;
@@ -122,6 +121,7 @@ typedef struct {
     slot_c_t config[BRK_FX_ALL];
     volatile brk_fxslot_t ext_settings[BRK_FX_SLOTS - BRK_FX_SAVED];
     brk_fxslot_t ext_render[BRK_FX_SLOTS - BRK_FX_SAVED];
+    brk_fx_t render;                     /* the block's stable copy of the published FX settings */
     volatile brk_fxslot_t pad_settings[BRK_PAD_V];
     volatile uint32_t pad_on;
     brk_fxslot_t pad_render[BRK_PAD_V];
@@ -870,7 +870,7 @@ typedef struct {
  * meters */
 static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, uint32_t k)
 {
-    return k < BRK_FX_SAVED ? &fx.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
+    return k < BRK_FX_SAVED ? &pool->render.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
 }
 BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x)
 {
@@ -1563,7 +1563,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
     uint32_t pads_on;
     block.hits = pending_hits;
-    fx = *(const brk_fx_t *)&p_fx;
+    runtime.slots->render = *(const brk_fx_t *)&p_fx;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
     for (dub_pool.chain_slot = 0; dub_pool.chain_slot < BRK_FX_SLOTS && slot_of(&slot_state_pool, dub_pool.chain_slot)->type != FXT_DELAY; dub_pool.chain_slot++)
@@ -1581,14 +1581,14 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
             d->s.meter *= 0.84f;
         }
     }
-    wet = p_wet_override < 0.0f ? brk_clampf(fx.wet, 0.0f, 1.0f) : brk_clampf(p_wet_override, 0.0f, 1.0f);
+    wet = p_wet_override < 0.0f ? brk_clampf(runtime.slots->render.wet, 0.0f, 1.0f) : brk_clampf(p_wet_override, 0.0f, 1.0f);
     /* the FILTER pad throws the DJ filter to its target at its speed, with its resonance */
-    dj = throw ? brk_clampf(fx.flt_target, -1.0f, 1.0f) : brk_clampf(fx.dj, -1.0f, 1.0f);
-    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.3f);
+    dj = throw ? brk_clampf(runtime.slots->render.flt_target, -1.0f, 1.0f) : brk_clampf(runtime.slots->render.dj, -1.0f, 1.0f);
+    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(runtime.slots->render.flt_speed, 0.0f, 1.0f) : 0.3f);
     dj_hp = fx_master.dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
     dj_hz = dj_hp ? 20.0f * brk_exp2f(fx_master.dj_position * 8.2f) : 18000.0f * brk_exp2f(fx_master.dj_position * 7.8f);
-    djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f) : 0.35f);
+    djc = svf_coef(dj_hz, throw ? brk_clampf(runtime.slots->render.flt_res, 0.0f, 0.95f) : 0.35f);
     block.reverb_taken = 0;
     pads_on = slot_state_pool.pad_on;
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
