@@ -185,6 +185,75 @@ done:
     free(raw_b);
 }
 
+static void test_fx_pad_buffer_context_isolation(void)
+{
+    const size_t bytes = brk_fx_context_size();
+    const size_t pool_bytes = (size_t)BRK_FX_POOL_ST * BRK_PAD_ST_BYTES;
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, 8u, &raw_a);
+    void *mem_b = aligned_storage(bytes, 8u, &raw_b);
+    brk_fx_context_t *a, *b;
+    uint8_t *pad_a = 0, *pad_b = 0, *snapshot_a = 0, *snapshot_b = 0;
+    brk_fxslot_t pad;
+    float in[BLOCK], left[BLOCK], right[BLOCK];
+    uint32_t i;
+
+    CHECK(mem_a && mem_b, "pad-isolation FX context storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    CHECK(a && b, "pad-isolation FX contexts initialized");
+    if (!a || !b)
+        goto done;
+
+    pad_a = (uint8_t *)malloc(pool_bytes);
+    pad_b = (uint8_t *)malloc(pool_bytes);
+    snapshot_a = (uint8_t *)malloc(pool_bytes);
+    snapshot_b = (uint8_t *)malloc(pool_bytes);
+    CHECK(pad_a && pad_b && snapshot_a && snapshot_b, "external pad state pools allocated");
+    if (!pad_a || !pad_b || !snapshot_a || !snapshot_b)
+        goto done;
+    memset(pad_a, 0, pool_bytes);
+    memset(pad_b, 0x5a, pool_bytes);
+    brk_fx_pad_buffer_ctx(a, pad_a);
+    brk_fx_pad_buffer_ctx(b, pad_b);
+    memcpy(snapshot_a, pad_a, pool_bytes);
+    memcpy(snapshot_b, pad_b, pool_bytes);
+
+    brk_fx_slot_defaults(&pad, FXT_DRIVE);
+    pad.on = 1u;
+    pad.mix = 1.0f;
+    brk_fx_set_pad_ctx(a, 0u, &pad, 1u);
+    for (i = 0; i < BLOCK; i++)
+        in[i] = (i & 1u) ? 0.35f : -0.25f;
+    brk_fx_process_ctx(a, in, 0, 0, 0, 0, left, right, BLOCK, 0u);
+    CHECK((brk_fx_pad_busy_ctx(a) & 1u) != 0u,
+          "pad activation is owned by context A");
+    CHECK((brk_fx_pad_busy_ctx(b) & 1u) == 0u,
+          "pad activation does not leak into context B");
+    CHECK(memcmp(pad_a, snapshot_a, pool_bytes) != 0,
+          "context A's pad processing updates its bound external state");
+    CHECK(memcmp(pad_b, snapshot_b, pool_bytes) == 0,
+          "context A's pad processing leaves context B's external state untouched");
+
+    memcpy(snapshot_a, pad_a, pool_bytes);
+    brk_fx_set_pad_ctx(b, 0u, &pad, 1u);
+    brk_fx_process_ctx(b, in, 0, 0, 0, 0, left, right, BLOCK, 0u);
+    CHECK((brk_fx_pad_busy_ctx(b) & 1u) != 0u,
+          "pad activation is independently owned by context B");
+    CHECK(memcmp(pad_a, snapshot_a, pool_bytes) == 0,
+          "context B's pad processing leaves context A's external state untouched");
+
+done:
+    free(pad_a);
+    free(pad_b);
+    free(snapshot_a);
+    free(snapshot_b);
+    free(raw_a);
+    free(raw_b);
+}
+
 static void test_paired_playback_fx_contexts(void)
 {
     const size_t play_bytes = brk_engine_context_size();
@@ -511,6 +580,7 @@ done:
     test_paired_playback_fx_contexts();
     test_layer_context_isolation();
     test_fx_dub_buffer_context_isolation();
+    test_fx_pad_buffer_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
