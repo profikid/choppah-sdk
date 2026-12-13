@@ -871,55 +871,55 @@ static int glt_free(brk_engine_context_t *ctx)
 
 
 /* RANDOM's roll (the default_context.scheduler.step's): the slice by the MODE, its pitch, TWIST's twist; what it did kept for the screen */
-BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
+BRK_COLD static int32_t rnd_roll(brk_engine_context_t *ctx, const brk_break_t *b, int *rev)
 {
-    uint32_t w = default_context.control.random_config, mode = (w & 255u) % BRK_RND_MODES, n = b->nslices ? b->nslices : 1u;
-    int32_t g = follow_slice(b, (uint32_t)default_context.scheduler.step), s;
+    uint32_t w = ctx->control.random_config, mode = (w & 255u) % BRK_RND_MODES, n = b->nslices ? b->nslices : 1u;
+    int32_t g = follow_slice(b, (uint32_t)ctx->scheduler.step), s;
     if (g < 0)                           /* (between the loop's own slices: the one sounding) */
-        g = (int32_t)((uint32_t)default_context.scheduler.step * n / loop_steps(b));
+        g = (int32_t)((uint32_t)ctx->scheduler.step * n / loop_steps(b));
     if (mode == RND_DRIFT) {             /* +-1 .. +-RANGE slices from the loop's, round the break */
         uint32_t r = (w >> 8) & 255u, o;
         r = r < 1u ? 1u : r > BRK_RND_RANGE ? BRK_RND_RANGE : r;
         uint32_t lo = 0u, m = n;
-        if (default_context.split.active_half >= 0 && b->split && b->split < b->nslices) {   /* (one half in force: round that half) */
-            lo = default_context.split.active_half ? b->split : 0u;
-            m = default_context.split.active_half ? b->nslices - b->split : b->split;
+        if (ctx->split.active_half >= 0 && b->split && b->split < b->nslices) {   /* (one half in force: round that half) */
+            lo = ctx->split.active_half ? b->split : 0u;
+            m = ctx->split.active_half ? b->nslices - b->split : b->split;
         }
-        g = fold(&default_context, b, g);
-        o = 1u + brk_rand(&default_context.scheduler.rng) % r;
+        g = fold(ctx, b, g);
+        o = 1u + brk_rand(&ctx->scheduler.rng) % r;
         o = o < m ? o : m > 1u ? m - 1u : 0u;
-        s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&default_context.scheduler.rng) & 1u) ? o : m - o)) % m);
+        s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&ctx->scheduler.rng) & 1u) ? o : m - o)) % m);
     } else
-        s = (int32_t)(brk_rand(&default_context.scheduler.rng) % n);
-    default_context.repeat.step_pitch = (float)(int32_t)((brk_randf(&default_context.scheduler.rng) * 2.0f - 1.0f) * default_context.control.padset.rnd_pitch);
-    default_context.random.twist = RT_NONE;
-    if (mode == RND_TWIST && brk_randf(&default_context.scheduler.rng) * 100.0f < (float)((w >> 16) & 255u)) {
-        uint32_t k = brk_rand(&default_context.scheduler.rng) % 3u;
-        if (k == 1u && default_context.random.last_slice < 0)
+        s = (int32_t)(brk_rand(&ctx->scheduler.rng) % n);
+    ctx->repeat.step_pitch = (float)(int32_t)((brk_randf(&ctx->scheduler.rng) * 2.0f - 1.0f) * ctx->control.padset.rnd_pitch);
+    ctx->random.twist = RT_NONE;
+    if (mode == RND_TWIST && brk_randf(&ctx->scheduler.rng) * 100.0f < (float)((w >> 16) & 255u)) {
+        uint32_t k = brk_rand(&ctx->scheduler.rng) % 3u;
+        if (k == 1u && ctx->random.last_slice < 0)
             k = 0u;
         if (k == 0u) {                   /* reversed */
             *rev ^= 1;
-            default_context.random.twist = RT_REV;
+            ctx->random.twist = RT_REV;
         } else if (k == 1u) {            /* the last rolled slice again, a stutter */
-            s = default_context.random.last_slice;
-            default_context.random.twist = RT_RPT;
+            s = ctx->random.last_slice;
+            ctx->random.twist = RT_RPT;
         } else
-            default_context.random.twist = RT_RAT;
+            ctx->random.twist = RT_RAT;
     }
-    s = fold(&default_context, b, s);
-    if (default_context.random.twist == RT_RAT) {              /* two hits in the default_context.scheduler.step (as a default_context.scheduler.step's ratchet) */
-        default_context.repeat.ratchet_count = 1u;
-        default_context.repeat.ratchet_len = (float)default_context.repeat.step_length * 0.5f;
-        default_context.repeat.ratchet_left = default_context.repeat.ratchet_len;
-        default_context.repeat.ratchet_slice = s;
-        default_context.repeat.ratchet_reverse = *rev;
-        default_context.repeat.ratchet_pitch = default_context.repeat.step_pitch;
+    s = fold(ctx, b, s);
+    if (ctx->random.twist == RT_RAT) {              /* two hits in the ctx->scheduler.step (as a ctx->scheduler.step's ratchet) */
+        ctx->repeat.ratchet_count = 1u;
+        ctx->repeat.ratchet_len = (float)ctx->repeat.step_length * 0.5f;
+        ctx->repeat.ratchet_left = ctx->repeat.ratchet_len;
+        ctx->repeat.ratchet_slice = s;
+        ctx->repeat.ratchet_reverse = *rev;
+        ctx->repeat.ratchet_pitch = ctx->repeat.step_pitch;
     }
-    default_context.random.last_roll = default_context.event.steps_total + 1u;           /* (counted up after the default_context.scheduler.step: default_context.lifecycle.status.steps then) */
-    default_context.random.grid_slice = (int8_t)fold(&default_context, b, g);
-    default_context.random.selected_slice = (int8_t)s;
-    default_context.random.last_slice = (int8_t)s;
-    default_context.random.pitch = (int8_t)default_context.repeat.step_pitch;
+    ctx->random.last_roll = ctx->event.steps_total + 1u;           /* (counted up after the ctx->scheduler.step: ctx->lifecycle.status.steps then) */
+    ctx->random.grid_slice = (int8_t)fold(ctx, b, g);
+    ctx->random.selected_slice = (int8_t)s;
+    ctx->random.last_slice = (int8_t)s;
+    ctx->random.pitch = (int8_t)ctx->repeat.step_pitch;
     return s;
 }
 
@@ -1025,7 +1025,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     if ((s = drum_slice(ctx, b, ctx->event.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
         ctx->repeat.step_pitch = 0.0f;
     } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {
-        s = rnd_roll(b, &rev);           /* a random slice (by the MODE), a random pitch for it */
+        s = rnd_roll(ctx, b, &rev);           /* a random slice (by the MODE), a random pitch for it */
     } else {
         int32_t f;
         if (!p->on)
@@ -1063,32 +1063,32 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
 }
 
 /* pads pressed and let go since the last render */
-static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
+static void pads_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t now, float sl)
 {
-    uint32_t on = now & ~default_context.scheduler.pads_now, off = default_context.scheduler.pads_now & ~now;
-    voice_t *c = &default_context.voice.voices[default_context.voice.current];
+    uint32_t on = now & ~ctx->scheduler.pads_now, off = ctx->scheduler.pads_now & ~now;
+    voice_t *c = &ctx->voice.voices[ctx->voice.current];
     uint32_t rolls = now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32), k;
-    default_context.scheduler.pads_now = now;
+    ctx->scheduler.pads_now = now;
     for (k = 0; k < 3u; k++)             /* the roll pad pressed last sets the rate */
         if ((on >> k) & 1u)
-            default_context.repeat.roll_pad = (int32_t)k;
-    if (default_context.repeat.roll_pad < 0 || !((rolls >> default_context.repeat.roll_pad) & 1u))
-        for (default_context.repeat.roll_pad = -1, k = 0; k < 3u; k++)
+            ctx->repeat.roll_pad = (int32_t)k;
+    if (ctx->repeat.roll_pad < 0 || !((rolls >> ctx->repeat.roll_pad) & 1u))
+        for (ctx->repeat.roll_pad = -1, k = 0; k < 3u; k++)
             if ((rolls >> k) & 1u)
-                default_context.repeat.roll_pad = (int32_t)k;
+                ctx->repeat.roll_pad = (int32_t)k;
     if (rolls) {
-        default_context.repeat.roll_len = ROLL_STEPS[default_context.control.padset.roll_div[default_context.repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
-        if (default_context.repeat.roll_slice < 0 && !default_context.repeat.roll_arm) {
-            if (default_context.control.playing)
-                default_context.repeat.roll_arm = 1u;           /* on the grid: from the next default_context.scheduler.step */
+        ctx->repeat.roll_len = ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
+        if (ctx->repeat.roll_slice < 0 && !ctx->repeat.roll_arm) {
+            if (ctx->control.playing)
+                ctx->repeat.roll_arm = 1u;           /* on the grid: from the next ctx->scheduler.step */
             else if (c->active) {        /* free play: from the slice's start, now */
-                roll_begin(&default_context, b);
-                default_context.repeat.roll_left = 0.0f;
+                roll_begin(ctx, b);
+                ctx->repeat.roll_left = 0.0f;
             }
         }
     } else {
-        default_context.repeat.roll_slice = -1;
-        default_context.repeat.roll_arm = 0u;
+        ctx->repeat.roll_slice = -1;
+        ctx->repeat.roll_arm = 0u;
     }
     if (on & 1u << PAD_REVERSE && c->active) {   /* reverse flips the voice playing now */
         c->dir = -1.0f;
@@ -1098,19 +1098,19 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         c->dir = 1.0f;
         c->hi = (float)b->len;
     }
-    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next default_context.scheduler.step (stopped: SPEED's
+    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next ctx->scheduler.step (stopped: SPEED's
                                           * speed alone) */
-        default_context.modifier.half_double_latched = (uint8_t)(default_context.control.half_mode != 0);
-        default_context.dbl.arm = (uint8_t)(default_context.modifier.half_double_latched && default_context.control.playing);
+        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0);
+        ctx->dbl.arm = (uint8_t)(ctx->modifier.half_double_latched && ctx->control.playing);
     }
     if (off & 1u << PAD_HALF)
-        default_context.dbl.arm = default_context.dbl.on = 0u, default_context.dbl.remaining = 0u;
-    if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next default_context.scheduler.step (it counted on) */
-        default_context.glitch.on = 0u;
-    if (on & 1u << PAD_TAPESTOP && default_context.control.padset.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
+        ctx->dbl.arm = ctx->dbl.on = 0u, ctx->dbl.remaining = 0u;
+    if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next ctx->scheduler.step (it counted on) */
+        ctx->glitch.on = 0u;
+    if (on & 1u << PAD_TAPESTOP && ctx->control.padset.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
-            voice_start(&default_context, b, default_context.scheduler.last_slice >= 0 && (uint32_t)default_context.scheduler.last_slice < b->nslices ? default_context.scheduler.last_slice : 0, 0, -1.0f, 1.0f);
-            c = &default_context.voice.voices[default_context.voice.current];
+            voice_start(ctx, b, ctx->scheduler.last_slice >= 0 && (uint32_t)ctx->scheduler.last_slice < b->nslices ? ctx->scheduler.last_slice : 0, 0, -1.0f, 1.0f);
+            c = &ctx->voice.voices[ctx->voice.current];
         }
         c->lo = 0.0f;
         c->hi = (float)b->len;
@@ -1118,15 +1118,15 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         c->loop = 0;
         c->wrap = 1u;
         c->gate_left = -1.0f;
-        default_context.scratch.on = 1u;
-        default_context.scratch.initializing = 1u;
-        default_context.scratch.jog_origin = default_context.control.jog;
-        default_context.scratch.target = default_context.scratch.position = default_context.scratch.record_position = 0.0f;
-        default_context.modifier.tape_speed = 1.0f;
+        ctx->scratch.on = 1u;
+        ctx->scratch.initializing = 1u;
+        ctx->scratch.jog_origin = ctx->control.jog;
+        ctx->scratch.target = ctx->scratch.position = ctx->scratch.record_position = 0.0f;
+        ctx->modifier.tape_speed = 1.0f;
     }
-    if (off & 1u << PAD_TAPESTOP && default_context.scratch.on) {   /* let go: it spins back up; stopped, it fades away */
-        default_context.scratch.on = 2u;
-        if (!default_context.control.playing && c->active) {
+    if (off & 1u << PAD_TAPESTOP && ctx->scratch.on) {   /* let go: it spins back up; stopped, it fades away */
+        ctx->scratch.on = 2u;
+        if (!ctx->control.playing && c->active) {
             c->amp_to = 0.0f;
             c->amp_step = c->amp / FADE_OUT + 1e-6f;
         }
@@ -1973,7 +1973,7 @@ void brk_render(float *out, uint32_t n)
         }
     }
     if (pads != default_context.scheduler.pads_now)
-        pads_changed(b, pads, sl);
+        pads_changed(&default_context, b, pads, sl);
     {
         int want_chromatic = ((default_context.scheduler.pads_now >> PAD_GLITCH) & 1u) && (default_context.control.glitch_config & BRK_GLT_MODE_CHROMATIC);
         if (want_chromatic && !default_context.glitch.chromatic_active) {
