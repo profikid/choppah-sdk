@@ -97,10 +97,13 @@ static brk_repeat_state_t repeat_state = {
     .roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f
 };
 /* DOUBLE (1.10): the loop read R times as fast on the grid. The step's own hit, then R-1 more inside it, each the
- * slice the loop (or the pattern) has at the virtual step dbl_vs: twice as many steps in the same time */
-static uint8_t dbl_arm, dbl_on;          /* pressed while playing: from the next step; running */
-static uint32_t dbl_n, dbl_vs;           /* the step's hits still to come; the virtual step */
-static float dbl_len, dbl_left;
+ * slice the loop (or the pattern) has at the virtual step `dbl_vs`: twice as many steps in the same time */
+typedef struct {
+    uint8_t arm, on;
+    uint32_t remaining, virtual_step;
+    float hit_length, hit_left;
+} brk_double_state_t;
+static brk_double_state_t double_state;
 /* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (p_jog, a count) are where the hand
  * wants the record; it follows through two one-poles (no steps: the knob clicks, the record glides), plus what is
  * left of its own spin (scr_vd: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
@@ -758,11 +761,11 @@ static int dbl_free(void)
            K0->slice < 0 && K0->pending == BRK_NO_SLICE;
 }
 
-/* DOUBLE's hit at the virtual step dbl_vs: the pattern's slice there, or the loop's own when one starts there (else
+/* DOUBLE's hit at the virtual step `dbl_vs`: the pattern's slice there, or the loop's own when one starts there (else
  * the voice runs on); the generator and the drum lanes keep to the real steps */
 static void dbl_hit(const brk_break_t *b)
 {
-    uint32_t vs = dbl_vs % loop_steps(b);
+    uint32_t vs = double_state.virtual_step % loop_steps(b);
     const brk_step_t *p = &pat[vs];
     int rev = (pads_now >> PAD_REVERSE) & 1u;
     int32_t s;
@@ -926,19 +929,19 @@ static void on_step(const brk_break_t *b)
         repeat_state.gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
     if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && event_state.steps_total >= K1->pending_at)
         key_snapped(K1, b);              /* the layer's snap point (the pads leave it alone) */
-    if ((dbl_arm || dbl_on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a step */
+    if ((double_state.arm || double_state.on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a step */
         uint32_t r = 2u + p_ps.dbl_rate % BRK_DBL_RATES;
-        dbl_arm = 0u;
-        dbl_on = 1u;
-        dbl_vs = (uint32_t)step * r;
-        dbl_n = r - 1u;
-        dbl_len = (float)repeat_state.step_length / (float)r;
-        dbl_left = dbl_len;
+        double_state.arm = 0u;
+        double_state.on = 1u;
+        double_state.virtual_step = (uint32_t)step * r;
+        double_state.remaining = r - 1u;
+        double_state.hit_length = (float)repeat_state.step_length / (float)r;
+        double_state.hit_left = double_state.hit_length;
         repeat_state.ratchet_count = 0u;
         dbl_hit(b);
         return;
     }
-    dbl_n = 0u;
+    double_state.remaining = 0u;
     if (((pads_now >> PAD_GLITCH) & 1u) && !(p_glt & BRK_GLT_MODE_CHROMATIC) && glt_free()) { /* GLITCH: a part on the grid */
         uint32_t w = p_glt, gs = 1u << ((w & 255u) % BRK_GLT_GRIDS);
         if (!(event_state.steps_total % gs))
@@ -1040,10 +1043,10 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next step (stopped: SPEED's
                                           * speed alone) */
         hlf_dbl = (uint8_t)(p_hmode != 0);
-        dbl_arm = (uint8_t)(hlf_dbl && p_playing);
+        double_state.arm = (uint8_t)(hlf_dbl && p_playing);
     }
     if (off & 1u << PAD_HALF)
-        dbl_arm = dbl_on = 0u, dbl_n = 0u;
+        double_state.arm = double_state.on = 0u, double_state.remaining = 0u;
     if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next step (it counted on) */
         glt_on = 0u;
     if (on & 1u << PAD_TAPESTOP && p_ps.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
@@ -2032,12 +2035,12 @@ void brk_render(float *out, uint32_t n)
                     }
                 }
             }
-            if (dbl_n && dbl_on) {       /* DOUBLE: the step's other hits */
-                dbl_left -= 1.0f;
-                if (dbl_left <= 0.0f) {
-                    dbl_left += dbl_len;
-                    dbl_n--;
-                    dbl_vs++;
+            if (double_state.remaining && double_state.on) {       /* DOUBLE: the step's other hits */
+                double_state.hit_left -= 1.0f;
+                if (double_state.hit_left <= 0.0f) {
+                    double_state.hit_left += double_state.hit_length;
+                    double_state.remaining--;
+                    double_state.virtual_step++;
                     dbl_hit(b);
                 }
             }
