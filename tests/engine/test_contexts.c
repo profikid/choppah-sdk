@@ -65,6 +65,34 @@ static float peak(const float *samples)
     return p;
 }
 
+static void test_fresh_context_defaults(void)
+{
+    const size_t bytes = brk_engine_context_size();
+    const size_t alignment = brk_engine_context_alignment();
+    void *raw = 0;
+    void *memory = aligned_storage(bytes, alignment, &raw);
+    brk_engine_context_t *ctx;
+    brk_status_t status;
+    brk_ly_status_t layer;
+
+    CHECK(memory != 0, "fresh context storage allocated");
+    if (!memory)
+        goto done;
+    memset(memory, 0xA5, bytes);
+    ctx = brk_engine_context_init(memory, bytes);
+    CHECK(ctx != 0, "fresh context initialized from nonzero caller memory");
+    if (!ctx)
+        goto done;
+    CHECK(fabsf(brk_get_tempo_ctx(ctx) - 136.9f) < 0.001f,
+          "fresh context restores default tempo");
+    brk_status_ctx(ctx, &status);
+    brk_ly_status_ctx(ctx, &layer);
+    CHECK(!status.playing, "fresh context starts stopped");
+    CHECK(layer.on == 0u, "fresh context starts with no active layers");
+done:
+    free(raw);
+}
+
 static void test_role_context_isolation(void)
 {
     const size_t bytes = brk_engine_context_size();
@@ -246,6 +274,95 @@ static void test_fx_dub_audio_context_isolation(void)
 done:
     free(delay_a);
     free(delay_b);
+    free(raw_a);
+    free(raw_b);
+}
+
+static void setup_fx_source_context(brk_fx_context_t *ctx,
+                                      const float *fills, const float *loops, const float *shots)
+{
+    const uint8_t at[BRK_SRC] = {0u, 0u, 2u, 4u};
+    const float wet[BRK_SRC] = {1.0f, 1.0f, 1.0f, 1.0f};
+    brk_fx_sources_ctx(ctx, fills, loops, shots);
+    brk_fx_route_ctx(ctx, at, wet, 0u, 0.0f, 1.0f);
+}
+
+static void render_fx_source_context(brk_fx_context_t *ctx, float *left, float *right)
+{
+    uint32_t i;
+    for (i = 0; i < BLOCKS; i++)
+        brk_fx_process_ctx(ctx, 0, 0, 0, 0, 0,
+                           left + i * BLOCK, right + i * BLOCK, BLOCK, 0u);
+}
+
+static void test_fx_source_route_context_isolation(void)
+{
+    const size_t bytes = brk_fx_context_size();
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, 8u, &raw_a);
+    void *mem_b = aligned_storage(bytes, 8u, &raw_b);
+    brk_fx_context_t *a, *b;
+    float fills_a[BLOCK], loops_a[BLOCK], shots_a[BLOCK];
+    float fills_b[BLOCK], loops_b[BLOCK], shots_b[BLOCK];
+    float ref_la[FRAMES], ref_ra[FRAMES], ref_lb[FRAMES], ref_rb[FRAMES];
+    float alt_la[FRAMES], alt_ra[FRAMES], alt_lb[FRAMES], alt_rb[FRAMES];
+    uint32_t i;
+    float worst = 0.0f, peak_a = 0.0f, peak_b = 0.0f;
+
+    CHECK(mem_a && mem_b, "source-route FX context storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    CHECK(a && b, "source-route FX contexts initialized");
+    if (!a || !b)
+        goto done;
+
+    for (i = 0; i < BLOCK; i++) {
+        fills_a[i] = 0.08f;
+        loops_a[i] = 0.12f;
+        shots_a[i] = 0.16f;
+        fills_b[i] = -0.06f;
+        loops_b[i] = -0.10f;
+        shots_b[i] = -0.14f;
+    }
+    setup_fx_source_context(a, fills_a, loops_a, shots_a);
+    setup_fx_source_context(b, fills_b, loops_b, shots_b);
+    render_fx_source_context(a, ref_la, ref_ra);
+    render_fx_source_context(b, ref_lb, ref_rb);
+    for (i = 0; i < FRAMES; i++) {
+        float va = fabsf(ref_la[i]) + fabsf(ref_ra[i]);
+        float vb = fabsf(ref_lb[i]) + fabsf(ref_rb[i]);
+        if (va > peak_a) peak_a = va;
+        if (vb > peak_b) peak_b = vb;
+    }
+    CHECK(peak_a > 0.05f && peak_b > 0.05f,
+          "each FX context renders its own routed fill/loop/shot sources");
+
+    a = brk_fx_context_init(mem_a, bytes);
+    b = brk_fx_context_init(mem_b, bytes);
+    setup_fx_source_context(a, fills_a, loops_a, shots_a);
+    setup_fx_source_context(b, fills_b, loops_b, shots_b);
+    for (i = 0; i < BLOCKS; i++) {
+        brk_fx_process_ctx(a, 0, 0, 0, 0, 0,
+                           alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(b, 0, 0, 0, 0, 0,
+                           alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
+    }
+    for (i = 0; i < FRAMES; i++) {
+        float d = fabsf(ref_la[i] - alt_la[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_ra[i] - alt_ra[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_lb[i] - alt_lb[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_rb[i] - alt_rb[i]);
+        if (d > worst) worst = d;
+    }
+    CHECK(worst < 1e-6f,
+          "fill/loop/shot source pointers and slot routes remain isolated when interleaved");
+
+done:
     free(raw_a);
     free(raw_b);
 }
@@ -694,11 +811,13 @@ done:
     free(pcm_b);
     free(raw_a);
     free(raw_b);
+    test_fresh_context_defaults();
     test_role_context_isolation();
     test_paired_playback_fx_contexts();
     test_layer_context_isolation();
     test_fx_dub_buffer_context_isolation();
     test_fx_dub_audio_context_isolation();
+    test_fx_source_route_context_isolation();
     test_fx_pad_buffer_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
