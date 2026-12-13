@@ -526,7 +526,7 @@ BRK_COLD static float dub_want(const brk_dub_params_t *p, float bpm)   /* the ti
     if (p->division >= BRK_DLY_DIVS)
         return p->division < BRK_DUB_DIV_CHOICES ? (float)BRK_DUB_MS[p->division - BRK_DLY_DIVS] * 2.205f :
                22050.0f * 60.0f / (bpm * 4.0f);
-    return DLY_STEPS[p->division] * 22050.0f * 60.0f / (runtime->control->bpm * 4.0f);
+    return DLY_STEPS[p->division] * 22050.0f * 60.0f / (bpm * 4.0f);
 }
 BRK_COLD static void dl_settings(dl_c_t *c, const brk_dub_params_t *p, uint32_t n, float bpm)
 {
