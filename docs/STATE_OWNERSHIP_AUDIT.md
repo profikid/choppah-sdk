@@ -1,7 +1,7 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after playback state PRs #41–#83  
+**Audited revision:** SDK main after playback state PRs #41–#87  
 **Scope:** playback/transport in `src/engine/brk.c` and FX in `src/engine/brk_fx.c`.
 
 ## Executive finding
@@ -10,7 +10,7 @@ The FX subsystem has an opaque caller-owned context. Playback/transport now has 
 
 PRs #41 and #43–#71 create useful private ownership boundaries inside playback. PR #67 consolidates them into one aggregate, but that aggregate remains a static default instance. They do not yet provide caller-owned playback state, independent engines, or thread-safe concurrent control.
 
-The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61, #63 and #65 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler, modifier and control-plane owners. PR #67 aggregates them into `default_context`; PRs #69–#71, #74, #77, #79 and #83 pass it through voice rendering, timing, trigger, key/lane, scheduler, RANDOM, pad transitions and internal layer rendering. PR #76 removes the remaining legacy lane-pointer fallback.
+The remaining migration must preserve the main-thread control / audio-render handoff, queue semantics, musical timing, external sample ownership and legacy status/API behaviour. PRs #52, #54, #55, #57, #59, #61, #63 and #65 add private GLITCH, timing, role, voice-graph, lifecycle, scheduler, modifier and control-plane owners. PR #67 aggregates them into `default_context`; PRs #69–#71, #74, #77, #79, #83 and #85 pass it through voice rendering, timing, trigger, key/lane, scheduler, RANDOM, pad transitions, internal layer rendering and the main render loop. PR #76 removes the remaining legacy lane-pointer fallback; PR #87 makes initialization context-aware.
 
 ## Playback state ownership
 
