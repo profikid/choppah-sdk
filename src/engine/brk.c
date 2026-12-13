@@ -167,7 +167,7 @@ typedef struct {
     voice_t layer_voices[2];
     int layer_current;
     lane_t lanes[2];
-    float *voice_state.send_echo, *voice_state.send_verb;
+    float *send_echo, *send_verb;
 } brk_voice_state_t;
 static brk_voice_state_t voice_state = {
     .lanes = {
