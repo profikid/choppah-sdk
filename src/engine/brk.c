@@ -1843,7 +1843,6 @@ static void read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t 
 
 static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
-    brk_engine_context_t *ctx = ctx;
     const brk_break_t *b;
     uint32_t i, pads = ctx->control.pads, chg_at = n;
     float sl = step_len(ctx), inc, pf, half, ratio, sw = brk_clampf(ctx->control.swing, 0.5f, 0.75f);
