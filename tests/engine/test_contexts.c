@@ -202,10 +202,10 @@ done:
     free(pcm_b);
     free(raw_a);
     free(raw_b);
+    test_role_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
-        puts("caller-owned playback contexts: independent interleaving passed");
-    test_role_context_isolation();
+        puts("caller-owned playback contexts: independent interleaving and role isolation passed");
     return failures ? 1 : 0;
 }
