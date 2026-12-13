@@ -136,10 +136,10 @@ static uint8_t hlf_dbl;
 static volatile uint32_t p_rnd = RND_SHUFFLE | 2u << 8 | 50u << 16;   /* RANDOM's MODE (brk_random) */
 typedef struct {
     uint32_t last_roll;
-    int8_t grid_slice, selected_slice, pitch, scheduler_state.last_slice;
+    int8_t grid_slice, selected_slice, pitch, last_slice;
     uint8_t twist;
 } brk_random_state_t;
-static brk_random_state_t random_state = {.scheduler_state.last_slice = -1};
+static brk_random_state_t random_state = {.last_slice = -1};
 static volatile uint32_t p_glt = 1u | 0u << 8 | 60u << 16 | 1u << 24;   /* 1/8, a scheduler_state.bar, 60 %, pattern 1 */
 typedef struct {
     uint8_t on, kind, part, chromatic_active;
@@ -871,7 +871,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
     random_state.twist = RT_NONE;
     if (mode == RND_TWIST && brk_randf(&scheduler_state.rng) * 100.0f < (float)((w >> 16) & 255u)) {
         uint32_t k = brk_rand(&scheduler_state.rng) % 3u;
-        if (k == 1u && random_state.scheduler_state.last_slice < 0)
+        if (k == 1u && random_state.last_slice < 0)
             k = 0u;
         if (k == 0u) {                   /* reversed */
             *rev ^= 1;
