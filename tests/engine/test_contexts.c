@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "choppah/engine/brk_context.h"
 #include "choppah/engine/brk_fx.h"
 #include "brk_synth.h"
@@ -255,6 +256,101 @@ done:
     free(raw_fb);
 }
 
+static void setup_layer_context(brk_engine_context_t *ctx, const brk_break_t *b,
+                                  const uint8_t *adpcm, uint32_t seed,
+                                  float tempo, float pitch)
+{
+    configure(ctx, b, tempo, pitch, seed);
+    brk_overlay_on_ctx(ctx, 1);
+    brk_ly_voices_ctx(ctx, 1u, 0u);
+    brk_ly_loop_ctx(ctx, 0u, adpcm, 2048u, 1u);
+    brk_ly_loop_cfg_ctx(ctx, 0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 0u));
+    brk_ly_want_ctx(ctx, 0u, 1, LYQ_NOW);
+}
+
+static void render_layer_block(brk_engine_context_t *ctx, float *dry,
+                               float *overlay, float *shots)
+{
+    brk_overlay_out_ctx(ctx, overlay);
+    brk_shots_out_ctx(ctx, shots);
+    brk_engine_context_render(ctx, dry, BLOCK);
+}
+
+static void test_layer_context_isolation(void)
+{
+    const size_t bytes = brk_engine_context_size();
+    const size_t alignment = brk_engine_context_alignment();
+    void *raw_a = 0, *raw_b = 0;
+    void *mem_a = aligned_storage(bytes, alignment, &raw_a);
+    void *mem_b = aligned_storage(bytes, alignment, &raw_b);
+    brk_engine_context_t *a, *b;
+    brk_break_t break_a, break_b;
+    int16_t *pcm_a = 0, *pcm_b = 0;
+    uint8_t adpcm_a[1024], adpcm_b[1024];
+    float dry_a[BLOCK], dry_b[BLOCK], overlay_a[BLOCK], overlay_b[BLOCK];
+    float shots_a[BLOCK], shots_b[BLOCK];
+    float ref_a[FRAMES], ref_b[FRAMES], alt_a[FRAMES], alt_b[FRAMES];
+    uint32_t len_a = brk_synth_style_len(0u, RATE);
+    uint32_t len_b = brk_synth_style_len(4u, RATE);
+    uint32_t i;
+    float worst = 0.0f;
+    brk_ly_status_t status_a, status_b;
+
+    memset(adpcm_a, 0x77, sizeof(adpcm_a));
+    memset(adpcm_b, 0x88, sizeof(adpcm_b));
+    CHECK(mem_a && mem_b, "layer-isolation playback storage allocated");
+    if (!mem_a || !mem_b)
+        goto done;
+    a = brk_engine_context_init(mem_a, bytes);
+    b = brk_engine_context_init(mem_b, bytes);
+    CHECK(a && b, "layer-isolation playback contexts initialized");
+    if (!a || !b)
+        goto done;
+    pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
+    pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
+    CHECK(pcm_a && pcm_b, "layer-isolation break fixtures allocated");
+    if (!pcm_a || !pcm_b)
+        goto done;
+    brk_synth_style(pcm_a, RATE, 0u, &break_a);
+    brk_synth_style(pcm_b, RATE, 4u, &break_b);
+
+    setup_layer_context(a, &break_a, adpcm_a, 0x1234u, 120.0f, 0.0f);
+    setup_layer_context(b, &break_b, adpcm_b, 0x9876u, 174.0f, 5.0f);
+    for (i = 0; i < BLOCKS; i++) {
+        render_layer_block(a, dry_a, overlay_a, shots_a);
+        memcpy(ref_a + i * BLOCK, overlay_a, sizeof(overlay_a));
+        render_layer_block(b, dry_b, overlay_b, shots_b);
+        memcpy(ref_b + i * BLOCK, overlay_b, sizeof(overlay_b));
+    }
+    brk_ly_status_ctx(a, &status_a);
+    brk_ly_status_ctx(b, &status_b);
+    CHECK((status_a.on & 1u) && (status_b.on & 1u), "each context starts its own layer loop");
+
+    a = brk_engine_context_init(mem_a, bytes);
+    b = brk_engine_context_init(mem_b, bytes);
+    setup_layer_context(a, &break_a, adpcm_a, 0x1234u, 120.0f, 0.0f);
+    setup_layer_context(b, &break_b, adpcm_b, 0x9876u, 174.0f, 5.0f);
+    for (i = 0; i < BLOCKS; i++) {
+        render_layer_block(a, dry_a, overlay_a, shots_a);
+        memcpy(alt_a + i * BLOCK, overlay_a, sizeof(overlay_a));
+        render_layer_block(b, dry_b, overlay_b, shots_b);
+        memcpy(alt_b + i * BLOCK, overlay_b, sizeof(overlay_b));
+    }
+    for (i = 0; i < FRAMES; i++) {
+        float d = fabsf(ref_a[i] - alt_a[i]);
+        if (d > worst) worst = d;
+        d = fabsf(ref_b[i] - alt_b[i]);
+        if (d > worst) worst = d;
+    }
+    CHECK(worst < 1e-6f, "layer loops remain isolated under interleaved context rendering");
+
+done:
+    free(pcm_a);
+    free(pcm_b);
+    free(raw_a);
+    free(raw_b);
+}
+
 int main(void)
 {
     const size_t bytes = brk_engine_context_size();
@@ -336,6 +432,7 @@ done:
     free(raw_b);
     test_role_context_isolation();
     test_paired_playback_fx_contexts();
+    test_layer_context_isolation();
     if (failures)
         fprintf(stderr, "%d context test(s) failed\\n", failures);
     else
