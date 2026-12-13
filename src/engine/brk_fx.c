@@ -1581,12 +1581,12 @@ static void (*volatile fx_samples_p)(const fx_q_t *, const float *, const float 
                                      const float *, float *, float *, uint32_t) = fx_samples;
 
 
-void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
-                    float *l, float *r, uint32_t n, uint32_t pads)
+static void fx_process_state(fx_engine_state_t *ctx, const float *in, const float *thru, const float *echo, const float *verb, const float *post,
+                              float *l, float *r, uint32_t n, uint32_t pads)
 {
     uint32_t k, i;
     fx_block_state_t block = {0};
-    fx_runtime_context_t runtime = {&fx_engine.control, &fx_engine.slots, &fx_engine.master, &fx_engine.reverb, &fx_engine.dub, &fx_engine.load, &fx_engine.route};
+    fx_runtime_context_t runtime = {&ctx->control, &ctx->slots, &ctx->master, &ctx->reverb, &ctx->dub, &ctx->load, &ctx->route};
     fx_slot_state_pool_t *pool = runtime.slots;
     dub_pool_t *dub = runtime.dub;
     svf_c djc;
@@ -1710,4 +1710,11 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     for (k = 0; k < BRK_PAD_V; k++)      /* a pad let go still sounds while it fades, or its tail rings */
         if (!(pads_on >> k & 1u) && pool->pad_gate[k] < 0.0003f && pool->pad_peak[k] < 0.0003f)
             pool->pad_busy &= ~(1u << k);
+}
+
+
+void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
+                    float *l, float *r, uint32_t n, uint32_t pads)
+{
+    fx_process_state(&fx_engine, in, thru, echo, verb, post, l, r, n, pads);
 }
