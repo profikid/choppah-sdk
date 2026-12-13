@@ -28,7 +28,6 @@
 #endif                      /* a flanger's line: 5.8 ms (it reaches 230 samples back) */
 
 BRK_INL float soft(float x) { return x / (1.0f + brk_absf(x)); }
-static volatile float p_bpm = 170.0f;
 typedef struct { float ic1, ic2; } svf_t;  /* a TPT state-variable filter (Simper) */
 typedef struct { float a1, a2, a3, k; } svf_c;
 BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
@@ -44,15 +43,18 @@ typedef struct {
 #define DL_MIN_FRAMES 2.205f              /* 0.1 ms; dl_read interpolates between delay-line samples */
 #define DL_FILTER_RESONANCE 0.42f        /* linked to CUTOFF; Q is about 0.86 */
 
-static volatile brk_fx_t p_fx;
-static volatile float p_wet_override = -1.0f; /* session performance macro; negative follows the saved FX setting */
-static brk_fx_t fx;                      /* the render's copy */
 typedef struct {
     float limiter_gain, dj_position;
     svf_t dj_break, dj_echo, dj_reverb;
     svf_t dj_source[BRK_SRC - 1u];
 } fx_master_state_t;
 static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
+typedef struct {
+    volatile brk_fx_t settings;
+    brk_fx_t render;
+    volatile float bpm, wet_override;
+} fx_control_state_t;
+static fx_control_state_t fx_control = {.bpm = 170.0f, .wet_override = -1.0f};
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP",
                                             "BAND GATE"};
@@ -399,6 +401,7 @@ typedef struct {
     fx_master_state_t *master;
     reverb_state_t *reverb;
     dub_pool_t *dub;
+    fx_control_state_t *control;
 } fx_runtime_context_t;
 
 BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
@@ -513,16 +516,16 @@ BRK_AUDIO_RAM BRK_SIZE_OPT static void dl_run(const dl_c_t *c, dl_state_t *s, in
     *yr = out_r * s->output_s * duck;
 }
 
-BRK_COLD static float dub_want(const brk_dub_params_t *p)   /* the time asked for, frames at 22.05 kHz */
+BRK_COLD static float dub_want(const brk_dub_params_t *p, float bpm)   /* the time asked for, frames at 22.05 kHz */
 {
     if (p->division >= BRK_DLY_DIVS)
         return p->division < BRK_DUB_DIV_CHOICES ? (float)BRK_DUB_MS[p->division - BRK_DLY_DIVS] * 2.205f :
-               22050.0f * 60.0f / (p_bpm * 4.0f);
-    return DLY_STEPS[p->division] * 22050.0f * 60.0f / (p_bpm * 4.0f);
+               22050.0f * 60.0f / (bpm * 4.0f);
+    return DLY_STEPS[p->division] * 22050.0f * 60.0f / (bpm * 4.0f);
 }
-BRK_COLD static void dl_settings(dl_c_t *c, const brk_dub_params_t *p, uint32_t n)
+BRK_COLD static void dl_settings(dl_c_t *c, const brk_dub_params_t *p, uint32_t n, float bpm)
 {
-    float want = dub_want(p), tone = brk_clampf(p->tone, 0.0f, 1.0f);
+    float want = dub_want(p, bpm), tone = brk_clampf(p->tone, 0.0f, 1.0f);
     float cutoff = 40.0f * c_exp2(brk_clampf(p->cutoff, 0.0f, 1.0f) * 7.6439f);
     c->time = brk_clampf(want, DL_MIN_FRAMES, n > 36u ? (float)(n - 4u) : 32.0f);
     c->capped = (uint8_t)(want > c->time + 1.0f);
@@ -679,12 +682,12 @@ void brk_fx_defaults(brk_fx_t *p)
     p->dub_mix = 0.85f;                   /* the throw should be unmistakable */
 }
 
-void brk_fx_tempo(float bpm) { p_bpm = brk_clampf(bpm, 40.0f, 300.0f); }
+void brk_fx_tempo(float bpm) { fx_control.bpm = brk_clampf(bpm, 40.0f, 300.0f); }
 float brk_fx_dj_now(void) { return fx_master.dj_position; }
 
 BRK_COLD void brk_fx_init(void)
 {
-    p_wet_override = -1.0f;
+    fx_control.wet_override = -1.0f;
     rv_clear(&rv_state);
     brk_fx_t d;
     brk_mbc_t m;
@@ -712,12 +715,12 @@ BRK_COLD void brk_fx_init(void)
 
 void brk_fx_set(const brk_fx_t *p)
 {
-    *(brk_fx_t *)&p_fx = *p;             /* written whole from the main loop; the render copies it per block */
+    *(brk_fx_t *)&fx_control.settings = *p;             /* written whole from the main loop; the render copies it per block */
 }
 
 void brk_fx_set_wet_override(float wet)
 {
-    p_wet_override = wet < 0.0f ? -1.0f : brk_clampf(wet, 0.0f, 1.0f);
+    fx_control.wet_override = wet < 0.0f ? -1.0f : brk_clampf(wet, 0.0f, 1.0f);
 }
 
 void brk_fx_set_ext(uint32_t k, const brk_fxslot_t *s)
@@ -868,19 +871,19 @@ typedef struct {
 /* a slot's modulator, once a block: its phase on the tempo, S&H's new value each cycle, ENV the slot's input followed
  * (-36 .. 0 dB as 0..1); the setting it targets moved by it (the render's copy of the slot: fresh each block); the
  * meters */
-static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, uint32_t k)
+static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, fx_control_state_t *control, uint32_t k)
 {
-    return k < BRK_FX_SAVED ? &fx.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
+    return k < BRK_FX_SAVED ? &control->render.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
 }
 BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x)
 {
     fx_slot_state_pool_t *pool = runtime->slots;
-    brk_fxslot_t *f = slot_of(pool, k);
+    brk_fxslot_t *f = slot_of(pool, runtime->control, k);
     fx_mod_state_t *state = &pool->mod[k];
     float depth = (brk_clampf(x[FXX_DEPTH], 0.0f, 1.0f) - 0.5f) * 2.0f, m, *t;
     uint32_t shape = brk_idx(x[FXX_SHAPE], BRK_MOD_SHAPES), i;
     float steps = MOD_STEPS[brk_idx(x[FXX_RATE], BRK_MOD_DIVS)];
-    state->ph += (float)n / (steps * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
+    state->ph += (float)n / (steps * (float)BRK_SR * 60.0f / (bpm * 4.0f));
     if (state->ph >= 1.0f) {
         state->ph -= (float)(int32_t)state->ph;
         state->sh = 2.0f * brk_randf(&state->rng) - 1.0f;
@@ -979,7 +982,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
             c->b = 250.0f - c->q[0];
         c->q[1] = 0.5f * x1;
         if (brk_idx(x2, BRK_FLSYNCS))
-            c->a = 1.0f / (FLSYNC_STEPS[brk_idx(x2, BRK_FLSYNCS)] * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
+            c->a = 1.0f / (FLSYNC_STEPS[brk_idx(x2, BRK_FLSYNCS)] * (float)BRK_SR * 60.0f / (bpm * 4.0f));
         break;
     case FXT_RING:                       /* a: left's step, b: right's */
         c->a = 20.0f * c_exp2(p0 * 6.64f) / (float)BRK_SR;
@@ -1092,7 +1095,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
     }
     case FXT_TREMOLO: {                  /* a: the cycle's step (on the tempo), b: depth, g: pan */
         uint32_t d = (uint32_t)(p0 * (float)(BRK_TREM_DIVS - 1u) + 0.5f);
-        c->a = 1.0f / (TREM_STEPS[d < BRK_TREM_DIVS ? d : 0u] * (float)BRK_SR * 60.0f / (p_bpm * 4.0f));
+        c->a = 1.0f / (TREM_STEPS[d < BRK_TREM_DIVS ? d : 0u] * (float)BRK_SR * 60.0f / (bpm * 4.0f));
         c->b = p1;
         c->g = p2;
         c->qi = (uint8_t)brk_idx(x0, 4u);   /* the shape (SINE TRI SQUARE SAW), q[0] the smoothing's coefficient */
@@ -1557,16 +1560,16 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 {
     uint32_t k, i;
     fx_block_state_t block = {0};
-    fx_runtime_context_t runtime = {&slot_state_pool, &fx_master, &rv_state, &dub_pool};
+    fx_runtime_context_t runtime = {&slot_state_pool, &fx_master, &rv_state, &dub_pool, &fx_control};
     svf_c djc;
     float dj, dj_hz, wet;
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
     uint32_t pads_on;
     block.hits = pending_hits;
-    fx = *(const brk_fx_t *)&p_fx;
+    fx_control.render = *(const brk_fx_t *)&fx_control.settings;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
-    for (dub_pool.chain_slot = 0; dub_pool.chain_slot < BRK_FX_SLOTS && slot_of(&slot_state_pool, dub_pool.chain_slot)->type != FXT_DELAY; dub_pool.chain_slot++)
+    for (dub_pool.chain_slot = 0; dub_pool.chain_slot < BRK_FX_SLOTS && slot_of(&slot_state_pool, &fx_control, dub_pool.chain_slot)->type != FXT_DELAY; dub_pool.chain_slot++)
         ;
     if (dub_pool.lines) {                           /* the two DUBs' settings (their lines fixed halves) */
         brk_dub_params_t pc = *(const brk_dub_params_t *)&dub_pool.settings[BRK_DUB_CHAIN];
@@ -1575,20 +1578,20 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
             dub_pool.lines[BRK_DUB_CHAIN].s = (dl_state_t){0};
         for (k = 0; k < BRK_DUB_LIVE; k++) {
             dub_t *d = &dub_pool.lines[k];
-            dl_settings(&d->c, k == BRK_DUB_CHAIN ? &pc : &pp, d->n);
+            dl_settings(&d->c, k == BRK_DUB_CHAIN ? &pc : &pp, d->n, fx_control.bpm);
             if (d->s.time_s <= 0.0f)
                 d->s.time_s = d->c.time;
             d->s.meter *= 0.84f;
         }
     }
-    wet = p_wet_override < 0.0f ? brk_clampf(fx.wet, 0.0f, 1.0f) : brk_clampf(p_wet_override, 0.0f, 1.0f);
+    wet = fx_control.wet_override < 0.0f ? brk_clampf(fx_control.render.wet, 0.0f, 1.0f) : brk_clampf(fx_control.wet_override, 0.0f, 1.0f);
     /* the FILTER pad throws the DJ filter to its target at its speed, with its resonance */
-    dj = throw ? brk_clampf(fx.flt_target, -1.0f, 1.0f) : brk_clampf(fx.dj, -1.0f, 1.0f);
-    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(fx.flt_speed, 0.0f, 1.0f) : 0.3f);
+    dj = throw ? brk_clampf(fx_control.render.flt_target, -1.0f, 1.0f) : brk_clampf(fx_control.render.dj, -1.0f, 1.0f);
+    fx_master.dj_position += (dj - fx_master.dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(fx_control.render.flt_speed, 0.0f, 1.0f) : 0.3f);
     dj_hp = fx_master.dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
     dj_hz = dj_hp ? 20.0f * brk_exp2f(fx_master.dj_position * 8.2f) : 18000.0f * brk_exp2f(fx_master.dj_position * 7.8f);
-    djc = svf_coef(dj_hz, throw ? brk_clampf(fx.flt_res, 0.0f, 0.95f) : 0.35f);
+    djc = svf_coef(dj_hz, throw ? brk_clampf(fx_control.render.flt_res, 0.0f, 0.95f) : 0.35f);
     block.reverb_taken = 0;
     pads_on = slot_state_pool.pad_on;
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
@@ -1612,7 +1615,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
             slot_state_pool.pad_busy |= 1u << v;
             slot_state_pool.pad_render[v].on = 1u;
         }
-        f = slot_of(&slot_state_pool, k);
+        f = slot_of(&slot_state_pool, &fx_control, k);
         fxx_get(&slot_state_pool, k, f->type < BRK_NFXT ? f->type : FXT_EMPTY, &xx);
         mod_block(&runtime, k, n, xx.x);
         slot_block(&runtime, &block, k, xx.x);
