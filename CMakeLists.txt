@@ -94,7 +94,7 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_engine_regression PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::core)
+    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::core choppah::sample_tools)
     add_test(NAME choppah_sdk_engine_regression
         COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
     )
