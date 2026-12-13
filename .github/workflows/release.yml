@@ -18,7 +18,7 @@ jobs:
       - name: Validate SDK tag against package version
         shell: bash
         run: |
-          VERSION="$(sed -n '/^project(ChoppahCore/,/)/s/^[[:space:]]*VERSION \\([0-9.]*\\)$/\\1/p' CMakeLists.txt | head -n 1)"
+          VERSION="$(sed -n '/^project(ChoppahCore/,/)/s/^[[:space:]]*VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)"
           if [[ -z "$VERSION" ]]; then
             echo "Could not read the ChoppahCore project version from CMakeLists.txt"
             exit 1
