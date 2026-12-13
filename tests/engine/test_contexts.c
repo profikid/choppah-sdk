@@ -213,6 +213,7 @@ static void test_fx_dub_audio_context_isolation(void)
         v = fabsf(ref_lb[i]) + fabsf(ref_rb[i]);
         if (v > tail_b) tail_b = v;
     }
+    fprintf(stderr, "DUB tail diagnostic: A=%g B=%g levels=%g/%g\\n", (double)tail_a, (double)tail_b, (double)brk_fx_dub_level_ctx(a, BRK_DUB_CHAIN), (double)brk_fx_dub_level_ctx(b, BRK_DUB_CHAIN));
     CHECK(tail_a > 1e-5f && tail_b > 1e-5f,
           "each caller-owned DUB context produces an audible delayed tail");
 
