@@ -561,7 +561,7 @@ static void key_begin(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b
     voice_t *n;
     if (s < 0 || (uint32_t)s >= b->nslices)
         return;
-    key_refresh(ctx, b, s);
+    key_refresh(ctx, k, b, s);
     k->lo = (float)b->slice[s] + (float)(k->set.start & 15u) * (1.0f / 16.0f) * (float)(b->slice[s + 1] - b->slice[s]);
     k->w = k->steps * ns;
     if (k->w < 32.0f)
