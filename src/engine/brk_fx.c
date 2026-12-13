@@ -90,7 +90,7 @@ typedef struct {
                                           * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
     uint32_t rng;                        /* CRUNCH's dither, TAPE's hiss */
 } slot_st_t;
-/* Per-slot state and its block-rate configuration. */
+/* Per-slot modulator state. */
 typedef struct {
     float ph, sh, env, mod;
     float in, out, pk_in, pk_out;
