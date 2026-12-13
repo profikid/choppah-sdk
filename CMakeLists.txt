@@ -9,29 +9,49 @@ project(ChoppahCore
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+function(choppah_configure_library target)
+    target_compile_features(${target} PUBLIC c_std_99)
+    target_include_directories(${target}
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    )
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter)
+    endif()
+endfunction()
+
+# Stateless utilities are real, independently linkable package components.
+add_library(choppah_math STATIC src/engine/brk_math.c)
+add_library(choppah::math ALIAS choppah_math)
+set_target_properties(choppah_math PROPERTIES EXPORT_NAME math)
+choppah_configure_library(choppah_math)
+
+add_library(choppah_adpcm STATIC src/engine/adpcm.c)
+add_library(choppah::adpcm ALIAS choppah_adpcm)
+set_target_properties(choppah_adpcm PROPERTIES EXPORT_NAME adpcm)
+choppah_configure_library(choppah_adpcm)
+
+add_library(choppah_sample_tools STATIC src/engine/brk_split.c)
+add_library(choppah::sample_tools ALIAS choppah_sample_tools)
+set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
+choppah_configure_library(choppah_sample_tools)
+target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
+
+# Playback and FX still share process-global state and remain one indivisible engine.
 add_library(choppah_core STATIC
-    src/engine/adpcm.c
     src/engine/brk.c
     src/engine/brk_fx.c
-    src/engine/brk_math.c
-    src/engine/brk_split.c
 )
 add_library(choppah::core ALIAS choppah_core)
 set_target_properties(choppah_core PROPERTIES EXPORT_NAME core)
-target_compile_features(choppah_core PUBLIC c_std_99)
-target_include_directories(choppah_core
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+choppah_configure_library(choppah_core)
+target_link_libraries(choppah_core PUBLIC choppah::adpcm choppah::math)
 if(NOT MSVC)
     target_link_libraries(choppah_core PUBLIC m)
 endif()
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(choppah_core PRIVATE -Wall -Wextra -Werror -Wno-unused-parameter)
-endif()
 
-install(TARGETS choppah_core
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_core
     EXPORT ChoppahCoreTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
@@ -71,6 +91,18 @@ if(BUILD_TESTING)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
     target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::core)
     add_test(NAME choppah_sdk_cpp_smoke COMMAND choppah_sdk_cpp_smoke)
+
+    add_executable(choppah_sdk_adpcm_component tests/components/adpcm.c)
+    target_link_libraries(choppah_sdk_adpcm_component PRIVATE choppah::adpcm)
+    add_test(NAME choppah_sdk_adpcm_component COMMAND choppah_sdk_adpcm_component)
+
+    add_executable(choppah_sdk_math_component tests/components/math.c)
+    target_link_libraries(choppah_sdk_math_component PRIVATE choppah::math)
+    add_test(NAME choppah_sdk_math_component COMMAND choppah_sdk_math_component)
+
+    add_executable(choppah_sdk_sample_tools_component tests/components/sample_tools.c)
+    target_link_libraries(choppah_sdk_sample_tools_component PRIVATE choppah::sample_tools)
+    add_test(NAME choppah_sdk_sample_tools_component COMMAND choppah_sdk_sample_tools_component)
 
     add_test(NAME choppah_sdk_installed_consumer
         COMMAND ${CMAKE_COMMAND}

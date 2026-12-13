@@ -2,9 +2,9 @@
 
 ## Design goal
 
-CHOPPAH SDK is the portable C99 audio engine shared by device applications. It is deliberately smaller than a firmware or a complete instrument application. It owns break playback and musical processing; each device application owns the services around it.
+CHOPPAH SDK is the portable C99 audio engine shared by device applications. It owns break playback and musical processing; each device application owns the services around it.
 
-The SDK is currently a **single process-global engine**, not a collection of independently instantiable DSP objects. Its source is divided into cohesive modules, but those modules are linked together as one engine. Do not interpret the file boundaries as independently supported libraries.
+The preview SDK now exposes three independently linkable utility components. Playback and FX still share process-global mutable state and remain one complete engine target. This is an honest partial modularization, not a claim that the runtime is multi-instance.
 
 ## Layer model
 
@@ -15,42 +15,32 @@ Device application
     audio callback, clock, storage, input, output, lifecycle
     |
     v
-CHOPPAH SDK (C99, fixed 44.1 kHz engine)
-  playback + musical state       brk.c / brk.h
-  effects and routing             brk_fx.c / brk_fx.h
-  DSP math primitives             brk_math.c / brk_math.h
-  break/slice preparation         brk_split.c / brk_split.h
-  IMA ADPCM decode                 adpcm.c / adpcm.h
+CHOPPAH SDK
+  choppah::core
+    playback + musical state       brk.c / brk.h
+    effects and routing             brk_fx.c / brk_fx.h
+    |
+    +--> choppah::adpcm             adpcm.c / adpcm.h
+    +--> choppah::math              brk_math.c / brk_math.h
+
+  Optional utility components
+    choppah::sample_tools           brk_split.c / brk_split.h
+    (depends on choppah::math)
     |
     v
 Caller-owned PCM, slice metadata, and caller-provided FX work buffers
 ```
 
-The arrows are ownership boundaries, not a promise that the engine can be linked without its supporting modules.
+## Component targets
 
-## Module responsibilities
-
-| Module | Responsibility | Public entry points |
+| CMake target | Responsibility | Dependencies |
 | --- | --- | --- |
-| Break engine | Playback, transport, slices, pads, patterns, overlays/layers, status and render | `brk_*`, selected role helpers |
-| FX engine | FX chain, pad FX, routing, meters, delay/reverb storage and overload handling | `brk_fx_*`, `brk_mbc_*` |
-| Math | Small deterministic math/DSP primitives shared by the engine and FX | `brk_*` math helpers |
-| Split/preparation | PCM resampling, fades, chopping and slice-role analysis helpers | `brk_sp_*`, `roles_*` |
-| ADPCM | IMA ADPCM decoding into caller-provided PCM | `adpcm_decode` |
+| `choppah::core` | Playback, transport, slices, pads, patterns, layers, FX chain, routing, meters and render | `choppah::adpcm`, `choppah::math` |
+| `choppah::adpcm` | IMA ADPCM decoding into caller-provided PCM | None |
+| `choppah::math` | Shared deterministic math/DSP primitives | None |
+| `choppah::sample_tools` | PCM resampling, fades, chopping and slice-role preparation helpers | `choppah::math` |
 
-The exact declarations and constants in the installed headers are authoritative. This table is a navigation aid, not a substitute for header documentation.
-
-## Dependency and linking model
-
-The supported CMake package currently exports one static target:
-
-- Package: `ChoppahCore`
-- Target: `choppah::core`
-- Public include root: `<choppah/engine/...>`
-
-Link the whole target. The current source modules share internal types, state and call paths; separate per-module link targets are not a supported configuration. The modularity guarantee today is source/header organization and API ownership, not independent linkability.
-
-A future release may split independently useful utilities into optional targets only after their dependency graph and public contracts are proven. Until then, a consumer should not cherry-pick source files or compile the SDK's `.c` files itself.
+These targets are exported by the installed `ChoppahCore` CMake package. A consumer can link a utility target without linking the playback engine. The `core` target remains the only supported way to consume the runtime.
 
 ## Device boundary
 
@@ -61,6 +51,10 @@ Keep device-specific code out of the SDK:
 - no device-specific paths, flash addresses or controller mappings;
 - no UI or application settings schema;
 - no implicit file loading or allocation in the render path.
+
+## Runtime limitation
+
+The playback and FX engine is still one process-global instance. Its mutable state is concentrated in `brk.c` and `brk_fx.c`; the context extraction plan is tracked in [State ownership audit](STATE_OWNERSHIP_AUDIT.md). Do not create a second `choppah::core` instance or call its control APIs from unsynchronized producers.
 
 ## Evolution
 
