@@ -115,6 +115,6 @@ No heap allocation, file I/O, decompression, network access, blocking lock, or u
 
 ## 7. Isolation evidence
 
-`tests/engine/test_contexts.c` initializes two caller-owned playback contexts and two FX contexts. It compares isolated playback+FX output against alternating interleaved blocks, sample-for-sample, while routing each playback context's echo/reverb sends to its own FX context. It also tests playback reset/rebinding and Slice Map role-event isolation.
+`tests/engine/test_contexts.c` initializes two caller-owned playback contexts and two FX contexts. It compares isolated playback+FX output against alternating interleaved blocks, sample-for-sample, while routing each playback context's echo/reverb sends to its own FX context. It also tests playback reset/rebinding, Slice Map role-event isolation, and separate layer loop/shot sources and outputs under interleaved rendering.
 
 This is portable host/AArch64 regression evidence, not a substitute for a physical device soak test or validation of a particular operating system/audio backend.
