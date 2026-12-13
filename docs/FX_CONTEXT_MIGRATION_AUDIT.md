@@ -1,57 +1,48 @@
 # FX Runtime Context Migration Audit
 
-Status: internal migration audit, not a public multi-instance API contract.
+**Status:** public FX context API introduced in SDK preview 0.2.x; full playback-engine contexts remain future work.
 
-## Current ownership boundaries
+## Current ownership
 
-The FX implementation now has explicit private owners for its major DSP domains:
+The FX implementation defines an opaque caller-owned brk_fx_context_t. Its private implementation owns:
 
-| Owner | Contents | Status |
-|---|---|---|
-| `fx_slot_state_pool_t` | Built-in slot DSP state; caller-backed external slot/pad DSP state pointers; per-slot modulation phase, RNG, envelope and meters; derived slot config; extra-chain and pad settings/render copies; pad gate/peak/busy state; per-slot FXX and multiband-compressor settings | Grouped; passed explicitly through slot setup/render |
-| `dub_pool_t` | DUB line descriptors, caller-backed delay memory, frame capacity, per-instance parameters, pad gate/send history and selected chain DELAY slot | Grouped; passed explicitly through setup/render |
-| `fx_master_state_t` | Limiter envelope, DJ filter position and master DJ filter integrators | Grouped; passed into sample rendering |
-| `reverb_state_t` | Plate delay memory, line cursors, damping/history, interpolation and plate parameters | Grouped; passed into slot setup/render |
-| `fx_block_state_t` | Snapshot of step/Slice Map hit inputs, sample index, first-reverb selection, per-sample delay/reverb sends | Per-call stack state |
-| `fx_runtime_context_t` | Non-owning pointers to the four persistent owners above | Constructed on the `brk_fx_process` stack and passed through render helpers |
+| Owner | Contents |
+|---|---|
+| fx_control_state_t | FX settings mailbox, tempo and wet override |
+| fx_slot_state_pool_t | Built-in slot DSP state, external slot/pad state pointers, per-slot modulation/RNG/meters, slot config, pad settings/render copies, gates/peaks/busy flags, FXX/MBC settings and pending hit input |
+| fx_master_state_t | Limiter envelope, DJ filter position and master DJ filter integrators |
+| fx_load_state_t | Overload signal, shed level and recovery countdown |
+| reverb_state_t | Plate delay memory, line cursors, damping/history, interpolation and plate parameters |
+| dub_pool_t | DUB line descriptors, caller-backed delay memory/capacity, per-instance parameters, pad send history and selected chain DELAY slot |
+| fx_route_state_t | Layer/source pointers, source slot positions, DJ mask, wet shares, pad level and output trim |
 
-The context is deliberately a non-owning view over the existing default singleton owners. It removes hidden dependencies from the render helper call graph, but **does not provide independent engine instances**.
+The per-call fx_block_state_t snapshots hit inputs and holds sample index, first-reverb selection and per-sample sends. fx_runtime_context_t is a non-owning render view over one owning FX context.
 
-## Remaining singleton state
+## Public API and compatibility
 
-The following mutable state still sits outside the four owner objects and must be assigned an explicit owner before an opaque multi-instance context can be considered:
+- brk_fx_context_size() reports required storage size.
+- brk_fx_context_init(memory, bytes) validates non-null storage, capacity and 8-byte alignment, initializes defaults and returns an opaque context pointer.
+- Stateful FX operations have brk_fx_*_ctx variants for settings, routing, sources/layer, pads, DUB buffers/settings, metering, overload controls and processing.
+- Existing brk_fx_* functions remain compatibility wrappers over the default static FX context. No active-global-context pointer is used.
+- Context memory belongs to the caller. There is no destroy function; releasing the storage ends its lifetime.
+- Reverb memory is part of the context. DUB delay memory and external pad-slot state remain caller-provided and must be unique per context. PCM/layer source pointers remain caller-owned.
 
-- Saved FX configuration and its render copy: `p_fx`, `fx`.
-- Tempo and wet override: `p_bpm`, `p_wet_override`.
-- Route/source inputs and controls: `p_src`, `p_rat`, `p_rdj`, `p_rwet`, `p_rpads`, `p_rout`, `p_lay`.
-- Pending trigger publication: `pending_hits` (copied into per-call block state, but still published through a singleton API).
-- CPU shedding and modulator-watch controls: `shed_hit`, `shed_lv`, `shed_n`, `watch`.
-- The default instances themselves: `slot_state_pool`, `fx_master`, `rv_state`, `dub_pool`.
+## Validation currently in place
 
-Some of these are configuration mailboxes shared between the main loop and audio callback. Moving them requires preserving their current publication/consumption semantics; a simple struct move is not enough if it changes atomicity, volatility, or callback timing.
+- Existing full FX regression suite runs through the legacy default-context wrappers.
+- A three-context regression applies a DRIVE chain to one context, renders two untouched contexts with the same input, and verifies those two outputs remain sample-identical.
+- Host regression, ASan/UBSan and AArch64 cross-build are required CI gates.
+- This isolation test is a focused proof of separate settings/render state, not yet a long-run stress test of DUB tails, pad memory, concurrent control publication or every route combination.
 
-## Required context API design
+## Remaining scope
 
-Do not expose the current pointer-view as if it were an engine context. The public context API should be added only after the following are explicit:
+The playback/transport implementation in src/engine/brk.c remains process-global. An FX context does not isolate the complete instrument or make the whole SDK multi-instance. The next architecture step is a separate opaque playback-engine context for voices, transport, event queues, sample/layer sources and status, with a documented relationship to the FX context.
 
-1. **Ownership and lifetime:** every mutable value belongs to one context; immutable tables remain shared and const.
-2. **Memory contract:** caller-owned aligned workspace for large DSP state and delay buffers, with size/alignment queries; no hidden allocation in the audio callback.
-3. **Initialization/reset:** deterministic init, reset and teardown semantics, including external pad and DUB buffer binding.
-4. **Processing contract:** explicit context parameter on all mutating/process APIs; no active-global-context pointer.
-5. **Threading:** define which setters may run concurrently with process, and preserve safe publication of parameter snapshots.
-6. **Compatibility:** keep the existing C API as a default-instance facade over one default context until FM1 migration is ready.
-7. **Isolation acceptance:** two contexts with different settings, samples, DUB/reverb buffers and pad memory must render independently when interleaved; resetting one must not affect the other.
-8. **Regression acceptance:** compare the compatibility facade against the current single-instance baseline for transport, slot routing, hit triggers, DUB, reverb, pad tails and limiter behaviour; retain host, ASan/UBSan and AArch64 CI.
+## Threading and memory contract
 
-## Recommended implementation order
-
-1. Move the remaining configuration mailboxes and route inputs into named owners, without changing their publication semantics.
-2. Turn the four current persistent owner instances into members of one private owning runtime structure.
-3. Change internal entry points to accept that owning context, retaining the default-instance facade.
-4. Add caller-workspace sizing/alignment and explicit bind/init/reset APIs.
-5. Add two-context interleaving/isolation tests before exposing or pinning the public API.
-6. Only then migrate the FM1 consumer and consider an SDK 1.0 stability contract.
-
-## Release boundary
-
-The current SDK remains a single-instance engine. The private owner/context refactors are preparatory work. Do not advertise multiple instances, freeze the context ABI, or bump the SDK to 1.0 until the isolation and memory/threading acceptance gates above pass on host and AArch64.
+- Use one serialized control producer and one render consumer per FX context. Do not issue simultaneous render calls on one context or multiple unsynchronized control writers.
+- volatile fields preserve the existing target-side publication pattern but are not, by themselves, portable synchronization primitives.
+- No heap allocation occurs in the FX process call.
+- Bind separate DUB delay buffers and pad-slot state buffers to each context. Do not share writable external buffers between contexts.
+- Keep layer/source PCM alive until the context can no longer reference it.
+- brk_fx_context_init fully initializes caller storage. Reinitializing an existing context invalidates prior external buffer bindings; bind those buffers again.

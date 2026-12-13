@@ -1,10 +1,10 @@
 # Engine State Ownership Audit
 
-**Status:** design baseline for the context/lifecycle refactor  
+**Status:** implementation audit updated 2026-12-13  
 **Audited revision:** `main` after SDK documentation PR #1  
 **Scope:** `src/engine/brk.c` and `src/engine/brk_fx.c`; supporting DSP files reviewed for translation-unit state.
 
-This is an inventory and migration design, not an implementation change. No audio code or public ABI is changed by this document.
+This document records remaining whole-engine ownership work after the FX context implementation. The FX subsystem now has an opaque caller-owned context API; playback/transport in brk.c remains process-global.
 
 ## Executive finding
 
@@ -31,7 +31,7 @@ The other source files are comparatively close to stateless helpers: `adpcm.c`, 
 | Status | `status`, `ly_st`, render counters and status snapshots | Per-instance observable state; snapshot consistency must be specified. |
 | Immutable tables | names, lookup arrays and constant step tables | Can remain shared read-only file-scope constants. |
 
-### `brk_fx.c`
+### `brk_fx.c` — current implementation
 
 | State family | Representative storage | Ownership implication |
 |---|---|---|
@@ -41,6 +41,10 @@ The other source files are comparatively close to stateless helpers: `adpcm.c`, 
 | DUB delay | `dub`, `dub_total`, `dub_k` | Caller-provided work memory or explicit allocator; lifecycle and capacity must be validated. |
 | Routing and meters | `p_src`, `p_rat`, `p_rdj`, `p_rwet`, `p_rpads`, `p_rout`, `watch`, hit offsets/counters | Per-instance routing and telemetry; no hidden cross-instance state. |
 | Immutable tables | preset/name/ratio/division tables | May remain shared read-only constants. |
+
+## FX context implementation status
+
+The former FX control, slot, master, load-shed, reverb, DUB and route state is owned by brk_fx_context_t. brk_fx_context_size() and brk_fx_context_init() provide caller-owned storage; brk_fx_*_ctx functions operate on an explicit context and legacy brk_fx_* functions forward to the default context. A focused three-context isolation test plus host, sanitizer and AArch64 CI are in place. The complete playback engine in brk.c remains global and single-instance.
 
 ## Important design constraints
 
@@ -77,9 +81,9 @@ The other source files are comparatively close to stateless helpers: `adpcm.c`, 
 - Make reset semantics explicit: transport reset, voice reset, FX reset and full context reset should not be accidentally conflated.
 - Add a two-context test that interleaves rendering and control changes and proves there is no state bleed.
 
-### 3. Introduce an opaque public context API
+### 3. Extend the context boundary to playback/transport
 
-Only after the private refactor and tests are stable, add versioned functions such as create/init, reset, render, query status and destroy. Exact names and allocation model are intentionally not frozen here. Prefer caller-supplied storage if embedded determinism requires it; otherwise provide a size/alignment query and allocator hooks with no render-time allocation.
+The FX context API is now public. The remaining major work is a separate opaque context for brk.c playback/transport, with caller-owned memory, reset semantics, explicit sample/layer ownership and a documented relationship to the FX context.
 
 ### 4. Split independently linkable components
 
@@ -98,4 +102,4 @@ Only after state ownership is explicit should transport/scheduling, playback, FX
 
 ## Out of scope for this audit
 
-This document does not claim the engine is already re-entrant, thread-safe, multi-instance, or independently linkable. It does not authorize changes to FM1 or Boy product repositories. Device adapters, audio backends, filesystem, MIDI, UI and hardware ABI remain outside the portable SDK engine boundary.
+This document does not claim the complete playback engine is multi-instance or generally thread-safe. FX now has a caller-owned context API; the full engine still has no playback context or independently linkable playback/FX components. It does not authorize changes to FM1 or Boy product repositories. Device adapters, audio backends, filesystem, MIDI, UI and hardware ABI remain outside the portable SDK engine boundary.
