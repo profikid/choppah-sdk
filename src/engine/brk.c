@@ -206,6 +206,7 @@ typedef struct {
     uint8_t held, rel, cut, chromatic, env_stage, root, note, sustain;
     ly_dec_t dec;
 } ly_shot_t;
+#define SQ_LEN 16u
 typedef struct {
     ly_src_t source[BRK_LY_LOOPS];
     adpcm_state_t checkpoints[LY_NCK];
