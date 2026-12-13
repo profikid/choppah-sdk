@@ -69,15 +69,18 @@ typedef struct {
     uint8_t fxt;
     float lvl, echo, verb;               /* its level; its throws */
     float f1, f2, fa1, fa2, fa3, fk;     /* LO-PASS / HI-PASS: a TPT state-variable filter */
-    float fq, fstep, fph, fhold;         /* CRUNCH: levels, the rate's step, phase, held; RING: fstep, fph, fq = mix */
+    float fq, fstep, fph, fhold;         /* CRUNCH: levels, the rate's scheduler_state.step, phase, held; RING: fstep, fph, fq = mix */
     float fg;                            /* DRIVE: gain */
 } voice_t;
 
-static int32_t step = -1, last_slice = -1;
-static uint32_t bar, held_mask, reset_seen, pads_now, rng = 0x1234567u;
+typedef struct {
+    int32_t step, last_slice;
+    uint32_t bar, held_mask, reset_seen, pads_now, rng;
+} brk_scheduler_state_t;
+static brk_scheduler_state_t scheduler_state = {.step = -1, .last_slice = -1, .rng = 0x1234567u};
 static float tape = 1.0f;                /* tape stop: 1 running .. 0 stopped */
 typedef struct {
-    float to_next;                       /* samples to the next step */
+    float to_next;                       /* samples to the next scheduler_state.step */
     float sync_rate;                      /* the MIDI PLL's small frequency correction */
     float gate_amp;
     float step_age;
@@ -103,8 +106,8 @@ typedef struct {
 static brk_repeat_state_t repeat_state = {
     .roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f
 };
-/* DOUBLE (1.10): the loop read R times as fast on the grid. The step's own hit, then R-1 more inside it, each the
- * slice the loop (or the pattern) has at the virtual step `dbl_vs`: twice as many steps in the same time */
+/* DOUBLE (1.10): the loop read R times as fast on the grid. The scheduler_state.step's own hit, then R-1 more inside it, each the
+ * slice the loop (or the pattern) has at the virtual scheduler_state.step `dbl_vs`: twice as many steps in the same time */
 typedef struct {
     uint8_t arm, on;
     uint32_t remaining, virtual_step;
@@ -128,16 +131,16 @@ static brk_scratch_state_t scratch_state; /* 0 none, 1 the hand on, 2 let go and
 static volatile int p_hmode;
 static volatile int8_t p_half_pitch;
 static uint8_t hlf_dbl;
-#define DBL_HELD() (((pads_now >> PAD_HALF) & 1u) && hlf_dbl)
+#define DBL_HELD() (((scheduler_state.pads_now >> PAD_HALF) & 1u) && hlf_dbl)
 /* GLITCH (1.10): the part playing, its treatment, and the treatments' state */
 static volatile uint32_t p_rnd = RND_SHUFFLE | 2u << 8 | 50u << 16;   /* RANDOM's MODE (brk_random) */
 typedef struct {
     uint32_t last_roll;
-    int8_t grid_slice, selected_slice, pitch, last_slice;
+    int8_t grid_slice, selected_slice, pitch, scheduler_state.last_slice;
     uint8_t twist;
 } brk_random_state_t;
-static brk_random_state_t random_state = {.last_slice = -1};
-static volatile uint32_t p_glt = 1u | 0u << 8 | 60u << 16 | 1u << 24;   /* 1/8, a bar, 60 %, pattern 1 */
+static brk_random_state_t random_state = {.scheduler_state.last_slice = -1};
+static volatile uint32_t p_glt = 1u | 0u << 8 | 60u << 16 | 1u << 24;   /* 1/8, a scheduler_state.bar, 60 %, pattern 1 */
 typedef struct {
     uint8_t on, kind, part, chromatic_active;
     int8_t chromatic_key;
@@ -155,8 +158,8 @@ typedef struct {
     int *pc;                             /* which of them plays */
     int32_t slice;                       /* the key looping, -1 none */
     int32_t pending;                     /* a key pressed while playing, waiting for its snap point (BRK_NO_SLICE) */
-    uint32_t pending_at;                 /* the snap: the step (counted from the reset) it begins on */
-    float pending_wait;                  /* or, less than a step apart, the samples until it does (< 0: a step) */
+    uint32_t pending_at;                 /* the snap: the scheduler_state.step (counted from the reset) it begins on */
+    float pending_wait;                  /* or, less than a scheduler_state.step apart, the samples until it does (< 0: a scheduler_state.step) */
     brk_keyset_t set;                    /* its settings, as the repeat playing began */
     float steps;                         /* its length in 16ths of the tempo */
     float left;                          /* samples to the next repeat */
@@ -187,7 +190,7 @@ static brk_voice_state_t voice_state = {
 #define K1 (&voice_state.lanes[1])
 /* the split (PRD S-030): brk_break_t.split */
 static volatile int p_half = -1;         /* the half asked for: -1 both, 0 the first, 1 the second */
-static volatile uint32_t p_phrase;       /* the split's PHRASE (brk_phrase): bit k the half of bar k, n << 16 bars */
+static volatile uint32_t p_phrase;       /* the split's PHRASE (brk_phrase): bit k the half of scheduler_state.bar k, n << 16 bars */
 typedef struct {
     int active_half;
     uint32_t phrase_bar;
@@ -235,7 +238,7 @@ typedef struct {
 typedef struct {
     float pos, amp, lp;                  /* its place (samples), its fade, its filter */
     uint32_t age;                        /* when it came on (renders): the oldest gives up its voice */
-    uint8_t on, pend, pon, pq, restart; /* on; a change waiting (pon at quantise pq); restart at bar 1 */
+    uint8_t on, pend, pon, pq, restart; /* on; a change waiting (pon at quantise pq); restart at scheduler_state.bar 1 */
     int8_t vox;                          /* its voice, or -1 */
 } ly_loop_t;
 typedef struct { uint8_t chromatic, root, attack, decay, sustain, release; } ly_sinst_t;
@@ -464,7 +467,7 @@ static void voice_start_in(voice_t *pv, int *pc, const brk_break_t *b, int32_t s
     voice_fx(n, b, s);
     n->active = 1;
     if (pv == voice_state.voices)
-        last_slice = s;
+        scheduler_state.last_slice = s;
 }
 static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
@@ -496,7 +499,7 @@ static void trigger(const brk_break_t *b, int32_t s, int rev)
             d += n;
         if (d * d < 0.49f * (n * n) / (float)(b->bars * b->bars * BRK_STEPS_PER_BAR * BRK_STEPS_PER_BAR)) {
             c->slice = s;
-            last_slice = s;
+            scheduler_state.last_slice = s;
             c->gate_left = -1.0f;
             c = 0;
         }
@@ -540,7 +543,7 @@ static void key_begin(lane_t *k, const brk_break_t *b, int32_t s)
     if (k->w < 32.0f)
         k->w = 32.0f;
     rev = k->set.mode == KEY_REVERSE || (k->set.mode == KEY_PINGPONG && (k->n & 1u));
-    rev ^= (int)((pads_now >> PAD_REVERSE) & 1u);
+    rev ^= (int)((scheduler_state.pads_now >> PAD_REVERSE) & 1u);
     hi = k->lo + k->w > (float)b->len ? (float)b->len : k->lo + k->w;
     voice_start_in(k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
     n = &k->pv[*k->pc];
@@ -624,7 +627,7 @@ static int32_t fold(const brk_break_t *b, int32_t s)
     return (uint32_t)s >= lo && (uint32_t)s < hi ? s : (int32_t)(lo + (uint32_t)s % (hi - lo));
 }
 
-/* the slice the loop itself plays at step i, or -1 (no slice starts there) */
+/* the slice the loop itself plays at scheduler_state.step i, or -1 (no slice starts there) */
 static int32_t follow_slice(const brk_break_t *b, uint32_t i)
 {
     uint32_t steps = b->bars * BRK_STEPS_PER_BAR, p = i % steps;
@@ -633,33 +636,33 @@ static int32_t follow_slice(const brk_break_t *b, uint32_t i)
     return f != prev ? f : -1;
 }
 
-/* the generator (PRD A-10): f is the loop's own slice at this step */
+/* the generator (PRD A-10): f is the loop's own slice at this scheduler_state.step */
 static int32_t generate(const brk_break_t *b, int32_t f)
 {
     brk_gen_t g = p_gen;
     float cx = g.complexity;
-    uint32_t in_bar = (uint32_t)step % BRK_STEPS_PER_BAR;
-    if (g.phrase_bars && bar % g.phrase_bars == g.phrase_bars - 1u)
-        cx += g.fill * (1.0f - cx);      /* the phrase's last bar breaks the rules */
+    uint32_t in_bar = (uint32_t)scheduler_state.step % BRK_STEPS_PER_BAR;
+    if (g.phrase_bars && scheduler_state.bar % g.phrase_bars == g.phrase_bars - 1u)
+        cx += g.fill * (1.0f - cx);      /* the phrase's last scheduler_state.bar breaks the rules */
     if (cx <= 0.0f)
         return f;                        /* straight: the loop as it is */
-    if ((in_bar == 0u || in_bar == 8u || in_bar == 4u || in_bar == 12u) && brk_randf(&rng) < g.anchor)
+    if ((in_bar == 0u || in_bar == 8u || in_bar == 4u || in_bar == 12u) && brk_randf(&scheduler_state.rng) < g.anchor)
         return f;                        /* kick on 1 and 3, snare on 2 and 4 */
-    if (brk_randf(&rng) >= cx)
+    if (brk_randf(&scheduler_state.rng) >= cx)
         return f;
-    if (last_slice >= 0 && brk_randf(&rng) < g.roll) {   /* a repeat, or the slice next door */
-        float r = brk_randf(&rng);
-        int32_t s = r < 0.5f ? last_slice : last_slice + (r < 0.75f ? -1 : 1);
+    if (scheduler_state.last_slice >= 0 && brk_randf(&scheduler_state.rng) < g.roll) {   /* a repeat, or the slice next door */
+        float r = brk_randf(&scheduler_state.rng);
+        int32_t s = r < 0.5f ? scheduler_state.last_slice : scheduler_state.last_slice + (r < 0.75f ? -1 : 1);
         return s < 0 ? 0 : (uint32_t)s >= b->nslices ? (int32_t)b->nslices - 1 : s;
     }
-    return (int32_t)(brk_rand(&rng) % b->nslices);
+    return (int32_t)(brk_rand(&scheduler_state.rng) % b->nslices);
 }
 
 static int suppressed(void)              /* pads that own the voice: the sequencer counts on but stays quiet */
 {
     if (repeat_state.roll_arm)
-        return DBL_HELD() || (pads_now & 1u << PAD_TAPESTOP) != 0u;
-    return DBL_HELD() || (pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 |
+        return DBL_HELD() || (scheduler_state.pads_now & 1u << PAD_TAPESTOP) != 0u;
+    return DBL_HELD() || (scheduler_state.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 |
                                       1u << PAD_TAPESTOP)) != 0u;
 }
 
@@ -687,20 +690,20 @@ static void key_snapped(lane_t *k, const brk_break_t *b)
     k->n = 0u;
     key_begin(k, b, s);
     k->left = k->steps * step_len();
-    if ((held_mask >> s) & 1u)
+    if ((scheduler_state.held_mask >> s) & 1u)
         k->slice = s;
     else
         key_let_go(k, b);                /* a tap: one hit */
 }
 
-/* a key pressed while playing: where it begins (brk_snap). Whole steps wait for that step (the swing's); less than a
- * step counts samples, straight. now_len: the step playing's length */
+/* a key pressed while playing: where it begins (brk_snap). Whole steps wait for that scheduler_state.step (the swing's); less than a
+ * scheduler_state.step counts samples, straight. now_len: the scheduler_state.step playing's length */
 static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
 {
     float sps = (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices, snap = p_snap * sps, pos, target;
     k->pending = s;
     k->pending_wait = -1.0f;
-    if (!event_state.steps_total || !repeat_state.step_length) {  /* not begun yet: the first step */
+    if (!event_state.steps_total || !repeat_state.step_length) {  /* not begun yet: the first scheduler_state.step */
         k->pending_at = event_state.steps_total;
         return;
     }
@@ -711,7 +714,7 @@ static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
     }
     target = snap * (float)((uint32_t)(pos / snap) + 1u);    /* the next grid point after now */
     if (snap >= 0.999f && target - (float)(uint32_t)(target + 0.001f) < 0.002f)
-        k->pending_at = (uint32_t)(target + 0.5f);   /* a whole step: on_step begins it */
+        k->pending_at = (uint32_t)(target + 0.5f);   /* a whole scheduler_state.step: on_step begins it */
     else
         k->pending_wait = (target - pos) * step_len();
 }
@@ -770,7 +773,7 @@ static void role_hit(const brk_break_t *b, uint32_t role)
 {
     chop_hit(b, role_first(b, role), 1.0f, 0, 100u, 0.0f);
 }
-/* the pattern's drum lanes at this step (bit at, the bar's 16th): the slice they put in the loop's place, -1 none.
+/* the pattern's drum lanes at this scheduler_state.step (bit at, the scheduler_state.bar's 16th): the slice they put in the loop's place, -1 none.
  * One voice, so one wins: the snare, then the kick, then the hat */
 static int32_t drum_slice(const brk_break_t *b, uint32_t at)
 {
@@ -788,17 +791,17 @@ static int32_t drum_slice(const brk_break_t *b, uint32_t at)
 /* DOUBLE: nothing else owns the loop's voice (a roll, TAPE STOP, a key looping or waiting) */
 static int dbl_free(void)
 {
-    return !(pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
+    return !(scheduler_state.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
            K0->slice < 0 && K0->pending == BRK_NO_SLICE;
 }
 
-/* DOUBLE's hit at the virtual step `dbl_vs`: the pattern's slice there, or the loop's own when one starts there (else
+/* DOUBLE's hit at the virtual scheduler_state.step `dbl_vs`: the pattern's slice there, or the loop's own when one starts there (else
  * the voice runs on); the generator and the drum lanes keep to the real steps */
 static void dbl_hit(const brk_break_t *b)
 {
     uint32_t vs = double_state.virtual_step % loop_steps(b);
     const brk_step_t *p = &pat[vs];
-    int rev = (pads_now >> PAD_REVERSE) & 1u;
+    int rev = (scheduler_state.pads_now >> PAD_REVERSE) & 1u;
     int32_t s;
     if (!p->on)
         return;
@@ -824,7 +827,7 @@ static uint32_t glt_hash(uint32_t x)
 
 BRK_COLD uint32_t brk_glitch_parts(uint32_t w)
 {
-    return 16u >> ((w & 255u) % BRK_GLT_GRIDS); /* one bar; bit 8 is MODE, not the legacy length */
+    return 16u >> ((w & 255u) % BRK_GLT_GRIDS); /* one scheduler_state.bar; bit 8 is MODE, not the legacy length */
 }
 
 BRK_COLD uint32_t brk_glitch_kind(uint32_t w, uint32_t part)
@@ -838,18 +841,18 @@ BRK_COLD uint32_t brk_glitch_kind(uint32_t w, uint32_t part)
 /* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
 static int glt_free(void)
 {
-    return !(pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
+    return !(scheduler_state.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
            !DBL_HELD() && K0->slice < 0 && K0->pending == BRK_NO_SLICE;
 }
 
 
-/* RANDOM's roll (the step's): the slice by the MODE, its pitch, TWIST's twist; what it did kept for the screen */
+/* RANDOM's roll (the scheduler_state.step's): the slice by the MODE, its pitch, TWIST's twist; what it did kept for the screen */
 BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
 {
     uint32_t w = p_rnd, mode = (w & 255u) % BRK_RND_MODES, n = b->nslices ? b->nslices : 1u;
-    int32_t g = follow_slice(b, (uint32_t)step), s;
+    int32_t g = follow_slice(b, (uint32_t)scheduler_state.step), s;
     if (g < 0)                           /* (between the loop's own slices: the one sounding) */
-        g = (int32_t)((uint32_t)step * n / loop_steps(b));
+        g = (int32_t)((uint32_t)scheduler_state.step * n / loop_steps(b));
     if (mode == RND_DRIFT) {             /* +-1 .. +-RANGE slices from the loop's, round the break */
         uint32_t r = (w >> 8) & 255u, o;
         r = r < 1u ? 1u : r > BRK_RND_RANGE ? BRK_RND_RANGE : r;
@@ -859,28 +862,28 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
             m = split_state.active_half ? b->nslices - b->split : b->split;
         }
         g = fold(b, g);
-        o = 1u + brk_rand(&rng) % r;
+        o = 1u + brk_rand(&scheduler_state.rng) % r;
         o = o < m ? o : m > 1u ? m - 1u : 0u;
-        s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&rng) & 1u) ? o : m - o)) % m);
+        s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&scheduler_state.rng) & 1u) ? o : m - o)) % m);
     } else
-        s = (int32_t)(brk_rand(&rng) % n);
-    repeat_state.step_pitch = (float)(int32_t)((brk_randf(&rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
+        s = (int32_t)(brk_rand(&scheduler_state.rng) % n);
+    repeat_state.step_pitch = (float)(int32_t)((brk_randf(&scheduler_state.rng) * 2.0f - 1.0f) * p_ps.rnd_pitch);
     random_state.twist = RT_NONE;
-    if (mode == RND_TWIST && brk_randf(&rng) * 100.0f < (float)((w >> 16) & 255u)) {
-        uint32_t k = brk_rand(&rng) % 3u;
-        if (k == 1u && random_state.last_slice < 0)
+    if (mode == RND_TWIST && brk_randf(&scheduler_state.rng) * 100.0f < (float)((w >> 16) & 255u)) {
+        uint32_t k = brk_rand(&scheduler_state.rng) % 3u;
+        if (k == 1u && random_state.scheduler_state.last_slice < 0)
             k = 0u;
         if (k == 0u) {                   /* reversed */
             *rev ^= 1;
             random_state.twist = RT_REV;
         } else if (k == 1u) {            /* the last rolled slice again, a stutter */
-            s = random_state.last_slice;
+            s = random_state.scheduler_state.last_slice;
             random_state.twist = RT_RPT;
         } else
             random_state.twist = RT_RAT;
     }
     s = fold(b, s);
-    if (random_state.twist == RT_RAT) {              /* two hits in the step (as a step's ratchet) */
+    if (random_state.twist == RT_RAT) {              /* two hits in the scheduler_state.step (as a scheduler_state.step's ratchet) */
         repeat_state.ratchet_count = 1u;
         repeat_state.ratchet_len = (float)repeat_state.step_length * 0.5f;
         repeat_state.ratchet_left = repeat_state.ratchet_len;
@@ -888,10 +891,10 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         repeat_state.ratchet_reverse = *rev;
         repeat_state.ratchet_pitch = repeat_state.step_pitch;
     }
-    random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the step: lifecycle_state.status.steps then) */
+    random_state.last_roll = event_state.steps_total + 1u;           /* (counted up after the scheduler_state.step: lifecycle_state.status.steps then) */
     random_state.grid_slice = (int8_t)fold(b, g);
     random_state.selected_slice = (int8_t)s;
-    random_state.last_slice = (int8_t)s;
+    random_state.scheduler_state.last_slice = (int8_t)s;
     random_state.pitch = (int8_t)repeat_state.step_pitch;
     return s;
 }
@@ -899,7 +902,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
 /* GLITCH: a part begins (gs steps of the grid): its treatment, and what it does to the voice now */
 static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
 {
-    uint32_t n = loop_steps(b), at = (uint32_t)step % n, ps = brk_glitch_parts(w) * gs;
+    uint32_t n = loop_steps(b), at = (uint32_t)scheduler_state.step % n, ps = brk_glitch_parts(w) * gs;
     float gp = (float)b->len * (float)at / (float)n;
     int32_t sl0 = fold(b, (int32_t)(at * b->nslices / n));
     glitch_state.on = 1u;
@@ -938,33 +941,33 @@ static void on_step(const brk_break_t *b)
     uint32_t n = loop_steps(b), hl = n / 2u;
     const brk_step_t *p;
     int32_t s = BRK_NO_SLICE;
-    int rev = (pads_now >> PAD_REVERSE) & 1u;
-    if (step < 0)
-        split_state.phrase_bar = 0u;                    /* (PLAY: the phrase from its first bar) */
-    step = (int32_t)(((uint32_t)(step + 1)) % n);
-    if (hl && !((uint32_t)step % hl)) {  /* a bar line (a split's halves are its bars): the half asked for */
+    int rev = (scheduler_state.pads_now >> PAD_REVERSE) & 1u;
+    if (scheduler_state.step < 0)
+        split_state.phrase_bar = 0u;                    /* (PLAY: the phrase from its first scheduler_state.bar) */
+    scheduler_state.step = (int32_t)(((uint32_t)(scheduler_state.step + 1)) % n);
+    if (hl && !((uint32_t)scheduler_state.step % hl)) {  /* a scheduler_state.bar line (a split's halves are its bars): the half asked for */
         uint32_t ph = p_phrase, pn = ph >> 16;
         split_state.active_half = b->split ? p_half : -1;
-        if (b->split && split_state.active_half < 0 && pn)   /* no half latched: the PHRASE's half for this bar */
+        if (b->split && split_state.active_half < 0 && pn)   /* no half latched: the PHRASE's half for this scheduler_state.bar */
             split_state.active_half = (int)((ph >> (split_state.phrase_bar % pn)) & 1u);
         split_state.phrase_bar++;
-        if (split_state.active_half >= 0 && (uint32_t)step / hl != (uint32_t)split_state.active_half)
-            step = (int32_t)((uint32_t)split_state.active_half * hl);   /* one half alone: round that bar again */
+        if (split_state.active_half >= 0 && (uint32_t)scheduler_state.step / hl != (uint32_t)split_state.active_half)
+            scheduler_state.step = (int32_t)((uint32_t)split_state.active_half * hl);   /* one half alone: round that scheduler_state.bar again */
     }
-    if (step == (split_state.active_half > 0 ? (int32_t)hl : 0))
-        bar++;
+    if (scheduler_state.step == (split_state.active_half > 0 ? (int32_t)hl : 0))
+        scheduler_state.bar++;
     timing_state.step_age = 0.0f;
     repeat_state.ratchet_count = 0u;
     repeat_state.step_pitch = 0.0f;
-    if (p_ps.gate_div != 0u || !(step & 1))
-        repeat_state.gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
+    if (p_ps.gate_div != 0u || !(scheduler_state.step & 1))
+        repeat_state.gate_pos = 0.0f;                 /* the gate starts with the scheduler_state.step (1/8: every other scheduler_state.step) */
     if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && event_state.steps_total >= K1->pending_at)
         key_snapped(K1, b);              /* the layer's snap point (the pads leave it alone) */
-    if ((double_state.arm || double_state.on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a step */
+    if ((double_state.arm || double_state.on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a scheduler_state.step */
         uint32_t r = 2u + p_ps.dbl_rate % BRK_DBL_RATES;
         double_state.arm = 0u;
         double_state.on = 1u;
-        double_state.virtual_step = (uint32_t)step * r;
+        double_state.virtual_step = (uint32_t)scheduler_state.step * r;
         double_state.remaining = r - 1u;
         double_state.hit_length = (float)repeat_state.step_length / (float)r;
         double_state.hit_left = double_state.hit_length;
@@ -973,7 +976,7 @@ static void on_step(const brk_break_t *b)
         return;
     }
     double_state.remaining = 0u;
-    if (((pads_now >> PAD_GLITCH) & 1u) && !(p_glt & BRK_GLT_MODE_CHROMATIC) && glt_free()) { /* GLITCH: a part on the grid */
+    if (((scheduler_state.pads_now >> PAD_GLITCH) & 1u) && !(p_glt & BRK_GLT_MODE_CHROMATIC) && glt_free()) { /* GLITCH: a part on the grid */
         uint32_t w = p_glt, gs = 1u << ((w & 255u) % BRK_GLT_GRIDS);
         if (!(event_state.steps_total % gs))
             glt_start(b, w, gs);
@@ -983,7 +986,7 @@ static void on_step(const brk_break_t *b)
         glitch_state.on = 0u;
     if (suppressed())
         return;
-    p = &pat[step];
+    p = &pat[scheduler_state.step];
     if (K0->pending != BRK_NO_SLICE && K0->pending_wait < 0.0f && event_state.steps_total >= K0->pending_at) {   /* the snap */
         key_snapped(K0, b);
         if (repeat_state.roll_arm)
@@ -997,15 +1000,15 @@ static void on_step(const brk_break_t *b)
     }
     if ((s = drum_slice(b, event_state.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
         repeat_state.step_pitch = 0.0f;
-    } else if (((pads_now >> PAD_RANDOM) & 1u) && brk_randf(&rng) < p_ps.rnd_amount) {
+    } else if (((scheduler_state.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&scheduler_state.rng) < p_ps.rnd_amount) {
         s = rnd_roll(b, &rev);           /* a random slice (by the MODE), a random pitch for it */
     } else {
         int32_t f;
         if (!p->on)
             return;
-        if (p->prob < 100u && brk_randf(&rng) * 100.0f >= (float)p->prob)
+        if (p->prob < 100u && brk_randf(&scheduler_state.rng) * 100.0f >= (float)p->prob)
             return;
-        f = follow_slice(b, (uint32_t)step);
+        f = follow_slice(b, (uint32_t)scheduler_state.step);
         if (p->slice >= 0)
             s = p->slice;
         else if (f >= 0)
@@ -1016,7 +1019,7 @@ static void on_step(const brk_break_t *b)
         if (p->flags & STEP_REVERSE)
             rev ^= 1;
         repeat_state.step_pitch = (float)p->pitch;
-        if (p->ratchet > 1u) {           /* the step's ratchet: the rest of the hits inside the step */
+        if (p->ratchet > 1u) {           /* the scheduler_state.step's ratchet: the rest of the hits inside the scheduler_state.step */
             repeat_state.ratchet_count = p->ratchet - 1u;
             repeat_state.ratchet_len = (float)repeat_state.step_length / (float)p->ratchet;
             repeat_state.ratchet_left = repeat_state.ratchet_len;
@@ -1027,7 +1030,7 @@ static void on_step(const brk_break_t *b)
     }
     K0->pitch = 0.0f;                    /* the loop's own sound now, not a key's */
     {
-        float keep = repeat_state.step_pitch;         /* (trigger leaves it; the random step set its own) */
+        float keep = repeat_state.step_pitch;         /* (trigger leaves it; the random scheduler_state.step set its own) */
         trigger(b, s, rev);
         repeat_state.step_pitch = keep;
     }
@@ -1038,10 +1041,10 @@ static void on_step(const brk_break_t *b)
 /* pads pressed and let go since the last render */
 static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
 {
-    uint32_t on = now & ~pads_now, off = pads_now & ~now;
+    uint32_t on = now & ~scheduler_state.pads_now, off = scheduler_state.pads_now & ~now;
     voice_t *c = &voice_state.voices[voice_state.current];
     uint32_t rolls = now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32), k;
-    pads_now = now;
+    scheduler_state.pads_now = now;
     for (k = 0; k < 3u; k++)             /* the roll pad pressed last sets the rate */
         if ((on >> k) & 1u)
             repeat_state.roll_pad = (int32_t)k;
@@ -1053,7 +1056,7 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         repeat_state.roll_len = ROLL_STEPS[p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS] * sl;
         if (repeat_state.roll_slice < 0 && !repeat_state.roll_arm) {
             if (p_playing)
-                repeat_state.roll_arm = 1u;           /* on the grid: from the next step */
+                repeat_state.roll_arm = 1u;           /* on the grid: from the next scheduler_state.step */
             else if (c->active) {        /* free play: from the slice's start, now */
                 roll_begin(b);
                 repeat_state.roll_left = 0.0f;
@@ -1071,18 +1074,18 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         c->dir = 1.0f;
         c->hi = (float)b->len;
     }
-    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next step (stopped: SPEED's
+    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next scheduler_state.step (stopped: SPEED's
                                           * speed alone) */
         hlf_dbl = (uint8_t)(p_hmode != 0);
         double_state.arm = (uint8_t)(hlf_dbl && p_playing);
     }
     if (off & 1u << PAD_HALF)
         double_state.arm = double_state.on = 0u, double_state.remaining = 0u;
-    if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next step (it counted on) */
+    if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next scheduler_state.step (it counted on) */
         glitch_state.on = 0u;
     if (on & 1u << PAD_TAPESTOP && p_ps.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
-            voice_start(b, last_slice >= 0 && (uint32_t)last_slice < b->nslices ? last_slice : 0, 0, -1.0f, 1.0f);
+            voice_start(b, scheduler_state.last_slice >= 0 && (uint32_t)scheduler_state.last_slice < b->nslices ? scheduler_state.last_slice : 0, 0, -1.0f, 1.0f);
             c = &voice_state.voices[voice_state.current];
         }
         c->lo = 0.0f;
@@ -1127,15 +1130,15 @@ static void voice_tick(const brk_break_t *b, voice_t *o, float inc, float pf, fl
     if (pf > 0.9999f && pf < 1.0001f)
         x = hermite(b, o->pos);
     else {
-        float g = p_grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, step = inc * pf * o->dir;
+        float g = p_grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
         float w0, w1, age;
         if (ph1 >= 1.0f)
             ph1 -= 1.0f;
         w0 = 1.0f - (ph0 > 0.5f ? 2.0f * ph0 - 1.0f : 1.0f - 2.0f * ph0);
         w1 = 1.0f - (ph1 > 0.5f ? 2.0f * ph1 - 1.0f : 1.0f - 2.0f * ph1);
         x = grain_at(b, o->g_pos[0]) * w0 + grain_at(b, o->g_pos[1]) * w1;
-        o->g_pos[0] += step;
-        o->g_pos[1] += step;
+        o->g_pos[0] += grain_step;
+        o->g_pos[1] += grain_step;
         age = o->g_age + 1.0f;
         if (o->g_age < half && age >= half)
             o->g_pos[1] = o->pos;        /* grain 1 at its foot: again from the voice */
@@ -1331,7 +1334,7 @@ void brk_overlay_on(int on) { lifecycle_state.overlay_enable = on != 0; }
 void brk_overlay_out(float *o) { layer_state.overlay_output = o; }
 void brk_shots_out(float *o) { layer_state.shot_output = o; }
 
-/* a loop's window: its first bar and its bars (cfg), inside the loop */
+/* a loop's window: its first scheduler_state.bar and its bars (cfg), inside the loop */
 static uint32_t ly_win(uint32_t i, uint32_t *wl)
 {
     uint32_t c = layer_state.loop_config[i], bars = layer_state.source[i].bars, ws = c >> 14 & 15u, w = (c >> 18 & 15u) + 1u;
@@ -1342,7 +1345,7 @@ static uint32_t ly_win(uint32_t i, uint32_t *wl)
     *wl = w;
     return ws;
 }
-/* loop i's place at the bar line beginning now: its window's bar for the transport's bar */
+/* loop i's place at the scheduler_state.bar line beginning now: its window's scheduler_state.bar for the transport's scheduler_state.bar */
 static void ly_bar(uint32_t i, uint32_t bar_n)
 {
     uint32_t wl, ws = ly_win(i, &wl);
@@ -1538,15 +1541,15 @@ static void ly_block(int playing)
         if (layer_state.shots[v].shot >= 0)
             layer_state.shots[v].rel = 1u;
 }
-/* a step begins (playing): the loops' and shots' points, the loops on their bars */
+/* a scheduler_state.step begins (playing): the loops' and shots' points, the loops on their bars */
 static void ly_step(uint32_t st)
 {
-    uint32_t i, wl, e = step >= 0 && step < (int32_t)BRK_MAX_STEPS ? pat[step].rsv[0] : 0u;
-    for (i = 0; i < BRK_LY_SV; i++)      /* the pattern's last hit (GATE, LOOP): a step long */
+    uint32_t i, wl, e = scheduler_state.step >= 0 && scheduler_state.step < (int32_t)BRK_MAX_STEPS ? pat[scheduler_state.step].rsv[0] : 0u;
+    for (i = 0; i < BRK_LY_SV; i++)      /* the pattern's last hit (GATE, LOOP): a scheduler_state.step long */
         if (layer_state.shots[i].held == 2u)
             layer_state.shots[i].held = 0u;
     if (e > BRK_EV_SHOT0 + BRK_LY_SHOTS && e <= BRK_EV_OFF0 + BRK_LY_LOOPS) {   /* a loop on (its group's others
-                                          * off) or off, here: the step is its point */
+                                          * off) or off, here: the scheduler_state.step is its point */
         uint32_t j = (e - BRK_EV_SHOT0 - BRK_LY_SHOTS - 1u) % BRK_LY_LOOPS, on = e <= BRK_EV_ON0 + BRK_LY_LOOPS,
                  g = layer_state.loop_config[j] >> 26 & 3u;
         if (on)
@@ -1584,8 +1587,8 @@ static void ly_step(uint32_t st)
             ly_start_shot((uint32_t)layer_state.pending_shots[i].shot, layer_state.pending_shots[i].note);
             layer_state.pending_shots[i].shot = -1;
         }
-    if (e > BRK_EV_SHOT0 && e <= BRK_EV_SHOT0 + BRK_LY_SHOTS) {   /* the pattern's shot: at once (the step is its
-                                          * point), let go at the next step */
+    if (e > BRK_EV_SHOT0 && e <= BRK_EV_SHOT0 + BRK_LY_SHOTS) {   /* the pattern's shot: at once (the scheduler_state.step is its
+                                          * point), let go at the next scheduler_state.step */
         ly_shot_t *o = ly_start_shot(e - BRK_EV_SHOT0 - 1u, layer_state.instruments[e - BRK_EV_SHOT0 - 1u].root);
         if (o)
             o->held = 2u;
@@ -1730,7 +1733,7 @@ static void ly_status(void)
 static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va)
 {
     const float A = 1.0f / (0.008f * (float)BRK_SR), STOP = 1.0f - 1.0f / (0.025f * (float)BRK_SR);
-    int held = (int)((pads_now >> PAD_TAPESTOP) & 1u);
+    int held = (int)((scheduler_state.pads_now >> PAD_TAPESTOP) & 1u);
     float T = (float)(p_jog - scratch_state.jog_origin) * norm * sl * 0.5f;   /* a detent: half a 16th of the record */
     float dxf, dx, a = 0.0f, e = 0.0f, w = 0.0f, sp, gt, n = (float)b->len;
     uint32_t k;
@@ -1770,7 +1773,7 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
         scratch_state.on = 0u;                     /* back at speed: the sequencer has it again (it counted on) */
 }
 
-/* where in b the voices read now and until the next bar line or so: from the lowest sample a voice reads (its window's
+/* where in b the voices read now and until the next scheduler_state.bar line or so: from the lowest sample a voice reads (its window's
  * start, if it loops or plays backwards) to the highest (its window's end then; a voice running forwards, a 16th of
  * the break's two bars ahead of it); [len, len) when none is. What a break change mustn't write over while b plays */
 static void read_span_of(const voice_t *o, float ahead, float *lo, float *hi)
@@ -1863,17 +1866,17 @@ void brk_render(float *out, uint32_t n)
     }
     lifecycle_state.change_silent_render = lifecycle_state.mute_request && lifecycle_state.mute_gain < 0.001f ? (lifecycle_state.change_silent_render ? lifecycle_state.change_silent_render : lifecycle_state.render_count) : 0u;
     ly_block(playing);
-    if (p_reset != reset_seen) {
+    if (p_reset != scheduler_state.reset_seen) {
         for (i = 0; i < BRK_LY_LOOPS; i++)
             layer_state.loops[i].pos = 0.0f;
-        reset_seen = p_reset;
-        step = -1;
-        bar = 0u;
+        scheduler_state.reset_seen = p_reset;
+        scheduler_state.step = -1;
+        scheduler_state.bar = 0u;
         timing_state.to_next = 0.0f;
         timing_state.sync_rate = 1.0f;
         event_state.steps_total = 0u;
         random_state.last_roll = 0u;
-        random_state.last_slice = -1;
+        random_state.scheduler_state.last_slice = -1;
     }
     event_state.clock_count = 0u;
     event_state.step_count = 0u;
@@ -1913,15 +1916,15 @@ void brk_render(float *out, uint32_t n)
             continue;
         if (e.down) {                    /* playing: quantised, the next snap point; stopped: now */
             lane_t *k = lane_for(b, e.slice);
-            held_mask |= 1u << e.slice;
+            scheduler_state.held_mask |= 1u << e.slice;
             k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);   /* (its velocity, squared: 8 of 16 is -12 dB) */
             key_press(k, b, e.slice, playing, sl);
         } else {
             uint32_t j;
-            held_mask &= ~(1u << e.slice);
+            scheduler_state.held_mask &= ~(1u << e.slice);
             for (j = 0; j < 2u; j++) {   /* the key looping let go: another still held takes over, or none */
                 lane_t *k = &voice_state.lanes[j], *o = &voice_state.lanes[j ^ 1u];
-                uint32_t m = held_mask;
+                uint32_t m = scheduler_state.held_mask;
                 if (e.slice != k->slice)
                     continue;
                 key_let_go(k, b);
@@ -1944,10 +1947,10 @@ void brk_render(float *out, uint32_t n)
             }
         }
     }
-    if (pads != pads_now)
+    if (pads != scheduler_state.pads_now)
         pads_changed(b, pads, sl);
     {
-        int want_chromatic = ((pads_now >> PAD_GLITCH) & 1u) && (p_glt & BRK_GLT_MODE_CHROMATIC);
+        int want_chromatic = ((scheduler_state.pads_now >> PAD_GLITCH) & 1u) && (p_glt & BRK_GLT_MODE_CHROMATIC);
         if (want_chromatic && !glitch_state.chromatic_active) {
             glitch_state.on = 0u;                 /* a mode change during GLITCH drops the old part's treatment */
             if (K1->slice >= 0)
@@ -1991,13 +1994,13 @@ void brk_render(float *out, uint32_t n)
     if ((pads >> PAD_REVERSE) & 1u)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
-    chg_at = n;                          /* a break change on its way: go silent just in time for the bar line */
+    chg_at = n;                          /* a break change on its way: go silent just in time for the scheduler_state.bar line */
     if (lifecycle_state.change_lead && playing && !lifecycle_state.mute_request && event_state.steps_total && repeat_state.step_length) {
-        uint32_t r = 15u - ((event_state.steps_total - 1u) & 15u);   /* whole 16ths left in the bar after this one */
+        uint32_t r = 15u - ((event_state.steps_total - 1u) & 15u);   /* whole 16ths left in the scheduler_state.bar after this one */
         float left = timing_state.to_next + (float)r * sl - ((r & 1u) ? (2.0f * sw - 1.0f) * sl : 0.0f);   /* (never over) */
         float lead = (float)lifecycle_state.change_lead;
         if (left >= lead && left - lead < (float)n)
-            chg_at = (uint32_t)(left - lead);    /* (armed too late for this bar: the next one) */
+            chg_at = (uint32_t)(left - lead);    /* (armed too late for this scheduler_state.bar: the next one) */
     }
     for (i = 0; i < n; i++) {
         float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
@@ -2008,13 +2011,13 @@ void brk_render(float *out, uint32_t n)
             timing_state.to_next -= 1.0f;
             if (timing_state.to_next <= 0.0f) {
                 /* swing: the even 16th takes sw of the pair, the odd one the rest */
-                float len = 2.0f * sl * ((((uint32_t)(step + 1)) & 1u) ? 1.0f - sw : sw);
+                float len = 2.0f * sl * ((((uint32_t)(scheduler_state.step + 1)) & 1u) ? 1.0f - sw : sw);
                 repeat_state.step_length = (uint32_t)len;
-                if (lifecycle_state.pending_swap) {            /* a break waiting: in on this step (the main loop asks at a bar's end) */
+                if (lifecycle_state.pending_swap) {            /* a break waiting: in on this scheduler_state.step (the main loop asks at a scheduler_state.bar's end) */
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                 }
-                if (handoff_state.cut_request && !(event_state.steps_total & 15u)) { /* fill-assisted break: begin on a bar boundary */
+                if (handoff_state.cut_request && !(event_state.steps_total & 15u)) { /* fill-assisted break: begin on a scheduler_state.bar boundary */
                     uint32_t fs = handoff_state.cut_request - 1u;
                     const brk_break_t *dest = handoff_state.cut_request_dest;
                     handoff_state.cut_active_dest = dest;     /* publish busy before clearing the pending request */
@@ -2041,7 +2044,7 @@ void brk_render(float *out, uint32_t n)
                 ly_step(event_state.steps_total);   /* the layer's points; the loops on their bars (no drift, ever) */
                 event_state.steps_total++;
                 timing_state.to_next += len;
-                if (!(step & 1)) {       /* MIDI clock: twelve straight ticks over each pair of 16ths */
+                if (!(scheduler_state.step & 1)) {       /* MIDI clock: twelve straight ticks over each pair of 16ths */
                     event_state.clock_left = 0.0f;
                     event_state.clock_phase = 0u;
                 }
@@ -2066,7 +2069,7 @@ void brk_render(float *out, uint32_t n)
                     }
                 }
             }
-            if (double_state.remaining && double_state.on) {       /* DOUBLE: the step's other hits */
+            if (double_state.remaining && double_state.on) {       /* DOUBLE: the scheduler_state.step's other hits */
                 double_state.hit_left -= 1.0f;
                 if (double_state.hit_left <= 0.0f) {
                     double_state.hit_left += double_state.hit_length;
@@ -2075,7 +2078,7 @@ void brk_render(float *out, uint32_t n)
                     dbl_hit(b);
                 }
             }
-            if (repeat_state.ratchet_count) {             /* the step's ratchet hits */
+            if (repeat_state.ratchet_count) {             /* the scheduler_state.step's ratchet hits */
                 repeat_state.ratchet_left -= 1.0f;
                 if (repeat_state.ratchet_left <= 0.0f) {
                     repeat_state.ratchet_left += repeat_state.ratchet_len;
@@ -2093,7 +2096,7 @@ void brk_render(float *out, uint32_t n)
                 if (j && glitch_state.chromatic_active)
                     continue;            /* its layer voice is the chromatic keyboard, not the split key */
                 if (k->pending != BRK_NO_SLICE && k->pending_wait >= 0.0f && playing && go) {
-                    k->pending_wait -= 1.0f;   /* a snap less than a step (or OFF): its moment */
+                    k->pending_wait -= 1.0f;   /* a snap less than a scheduler_state.step (or OFF): its moment */
                     if (k->pending_wait <= 0.0f)
                         key_snapped(k, b);
                 }
@@ -2117,7 +2120,7 @@ void brk_render(float *out, uint32_t n)
                 repeat_state.roll_left += repeat_state.roll_len;
                 float dc = brk_clampf(p_ps.roll_decay, -0.9f, 0.9f);
                 repeat_state.roll_count++;                /* each repeat at the level, then quieter (the decay) or louder (a swell) */
-                voice_start(b, repeat_state.roll_slice, (pads_now >> PAD_REVERSE) & 1u, repeat_state.roll_pos, repeat_state.roll_gain);
+                voice_start(b, repeat_state.roll_slice, (scheduler_state.pads_now >> PAD_REVERSE) & 1u, repeat_state.roll_pos, repeat_state.roll_gain);
                 if (dc >= 0.0f)
                     repeat_state.roll_gain *= 1.0f - dc;
                 else
@@ -2127,7 +2130,7 @@ void brk_render(float *out, uint32_t n)
             }
         }
         /* tape stop: stop_beats down to nothing, spin_steps back up */
-        if ((pads_now >> PAD_TAPESTOP) & 1u && p_ps.stop_mode != STOP_SCRATCH) {
+        if ((scheduler_state.pads_now >> PAD_TAPESTOP) & 1u && p_ps.stop_mode != STOP_SCRATCH) {
             tape -= 1.0f / (brk_clampf(p_ps.stop_beats, 0.25f, 4.0f) * 4.0f * sl);
             if (tape < 0.0f)
                 tape = 0.0f;
@@ -2142,7 +2145,7 @@ void brk_render(float *out, uint32_t n)
                 fxp += brk_clampf((float)repeat_state.roll_count * p_ps.roll_pitch, -36.0f, 36.0f);
             if (DBL_HELD())
                 fxp += p_ps.dbl_pitch;
-            else if ((pads_now >> PAD_HALF) & 1u)
+            else if ((scheduler_state.pads_now >> PAD_HALF) & 1u)
                 fxp += (float)p_half_pitch;
             if (glitch_state.on && (glitch_state.kind == GK_BEND_DOWN || glitch_state.kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
                 fxp += (glitch_state.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(glitch_state.age / (glitch_state.length > 1.0f ? glitch_state.length : 1.0f), 0.0f, 1.0f);
@@ -2190,7 +2193,7 @@ void brk_render(float *out, uint32_t n)
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
         repeat_state.gate_pos += 1.0f;
-        if (((pads_now >> PAD_GATE) & 1u) && playing) {
+        if (((scheduler_state.pads_now >> PAD_GATE) & 1u) && playing) {
             float per = GATE_STEPS[p_ps.gate_div % BRK_GATE_DIVS] * sl, ph = repeat_state.gate_pos;
             while (ph >= per)
                 ph -= per;
@@ -2233,11 +2236,11 @@ void brk_render(float *out, uint32_t n)
         }
     }
     ly_status();
-    lifecycle_state.status.step = step;
+    lifecycle_state.status.step = scheduler_state.step;
     lifecycle_state.status.slice = voice_state.voices[voice_state.current].active ? voice_state.voices[voice_state.current].slice : -1;
-    lifecycle_state.status.bar = bar;
+    lifecycle_state.status.bar = scheduler_state.bar;
     lifecycle_state.status.pos = voice_state.voices[voice_state.current].pos;
-    lifecycle_state.status.pads = pads_now;
+    lifecycle_state.status.pads = scheduler_state.pads_now;
     lifecycle_state.status.playing = (uint8_t)playing;
     lifecycle_state.status.roll_div = (uint8_t)(repeat_state.roll_pad >= 0 ? p_ps.roll_div[repeat_state.roll_pad] % BRK_ROLL_DIVS : 0u);
     lifecycle_state.status.roll_n = (uint16_t)repeat_state.roll_count;
@@ -2327,8 +2330,8 @@ BRK_COLD void brk_init(void)
         for (l = 0; l < N_ROLES; l++)
             role_state.hit_seen[l] = role_state.hit_requests[l];
     }
-    step = -1;
-    last_slice = -1;
+    scheduler_state.step = -1;
+    scheduler_state.last_slice = -1;
     {
         uint32_t j;
         for (j = 0; j < 2u; j++) {
@@ -2340,7 +2343,7 @@ BRK_COLD void brk_init(void)
         }
     }
     p_half = split_state.active_half = -1;
-    bar = held_mask = pads_now = p_pads = 0u;
+    scheduler_state.bar = scheduler_state.held_mask = scheduler_state.pads_now = p_pads = 0u;
     p_playing = 0;
     timing_state.to_next = 0.0f;
     tape = timing_state.gate_amp = 1.0f;
@@ -2354,7 +2357,7 @@ BRK_COLD void brk_init(void)
     repeat_state.step_pitch = 0.0f;
     event_state.steps_total = 0u;
     random_state.last_roll = 0u;
-    random_state.last_slice = -1;
+    random_state.scheduler_state.last_slice = -1;
     timing_state.was_playing = 0;
     event_state.clock_count = 0u;
     event_state.clock_phase = 12u;
@@ -2506,7 +2509,7 @@ static const brk_break_t *swap_now(void)
 {
     lifecycle_state.current_break = lifecycle_state.pending_swap;
     lifecycle_state.pending_swap = 0;
-    lifecycle_state.change_lead = 0u;                     /* (the change is in: the next bar plays on) */
+    lifecycle_state.change_lead = 0u;                     /* (the change is in: the next scheduler_state.bar plays on) */
     voice_state.voices[0].active = voice_state.voices[1].active = voice_state.layer_voices[0].active = voice_state.layer_voices[1].active = 0u;
     if (voice_state.lanes[0].slice >= 0)
         voice_state.lanes[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
@@ -2520,7 +2523,7 @@ const brk_break_t *brk_get_break(void) { return lifecycle_state.current_break; }
 BRK_COLD void brk_play(int on)
 {
     if (on && !p_playing)
-        p_reset++;                       /* play starts at the pattern's first step */
+        p_reset++;                       /* play starts at the pattern's first scheduler_state.step */
     p_playing = on ? 1 : 0;
 }
 BRK_COLD void brk_reset(void) { p_reset++; }
@@ -2539,7 +2542,7 @@ BRK_COLD void brk_swing(float s) { p_swing = brk_clampf(s, 0.5f, 0.75f); }
 BRK_COLD void brk_gate(float g) { p_gate = brk_clampf(g, 0.05f, 1.0f); }
 BRK_COLD void brk_snap(float slices) { p_snap = brk_clampf(slices, 0.0f, 16.0f); }
 BRK_COLD void brk_gen(const brk_gen_t *g) { p_gen = *g; }
-BRK_COLD void brk_seed(uint32_t seed) { rng = seed ? seed : 1u; }
+BRK_COLD void brk_seed(uint32_t seed) { scheduler_state.rng = seed ? seed : 1u; }
 BRK_COLD void brk_step_set(uint32_t i, const brk_step_t *s)
 {
     if (i < BRK_MAX_STEPS)
@@ -2615,7 +2618,7 @@ BRK_COLD void brk_randomize(void)
         if (in_bar % 4u == 0u)           /* the beats keep the loop's own slices */
             pat[i].slice = (int8_t)(f >= 0 ? f : BRK_NO_SLICE);
         else
-            pat[i].slice = (int8_t)(brk_rand(&rng) % b->nslices);
+            pat[i].slice = (int8_t)(brk_rand(&scheduler_state.rng) % b->nslices);
         pat[i].on = 1u;
     }
 }
@@ -2686,9 +2689,9 @@ void brk_sync(uint32_t n24, float age)
     if (err > 1.5f || err < -1.5f) {
         uint32_t n = loop_steps(lifecycle_state.current_break);
         uint32_t want = n24 / 6u + (uint32_t)(age / sl) + 1u;
-        step = (int32_t)((want + n - 1u) % n);
+        scheduler_state.step = (int32_t)((want + n - 1u) % n);
         if (split_state.active_half >= 0)
-            step = (int32_t)((uint32_t)split_state.active_half * (n / 2u) + ((uint32_t)step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
+            scheduler_state.step = (int32_t)((uint32_t)split_state.active_half * (n / 2u) + ((uint32_t)scheduler_state.step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
         event_state.steps_total = want;
         timing_state.to_next = 1.0f;
         event_state.clock_phase = 12u;
