@@ -2314,106 +2314,115 @@ void brk_render(float *out, uint32_t n)
 }
 
 /* -------------------------------------------------------------- main loop --- */
-BRK_COLD static void pattern_defaults(void)
+BRK_COLD static void pattern_defaults(brk_engine_context_t *ctx)
 {
     uint32_t i;
     for (i = 0; i < BRK_MAX_STEPS; i++) {
-        default_context.control.pattern[i].slice = BRK_NO_SLICE;
-        default_context.control.pattern[i].on = 1u;
-        default_context.control.pattern[i].pitch = 0;
-        default_context.control.pattern[i].flags = 0u;
-        default_context.control.pattern[i].ratchet = 1u;
-        default_context.control.pattern[i].prob = 100u;
+        ctx->control.pattern[i].slice = BRK_NO_SLICE;
+        ctx->control.pattern[i].on = 1u;
+        ctx->control.pattern[i].pitch = 0;
+        ctx->control.pattern[i].flags = 0u;
+        ctx->control.pattern[i].ratchet = 1u;
+        ctx->control.pattern[i].prob = 100u;
     }
 }
 
 /* boot (and the tests): everything back to the start, the render's state too (call it with no render running) */
-BRK_COLD void brk_init(void)
+static void brk_init_ctx(brk_engine_context_t *ctx)
 {
     uint32_t j;
-    pattern_defaults();
+    pattern_defaults(ctx);
     for (j = 0; j < BRK_LY_LOOPS; j++) { /* the layer: nothing on, nothing sounding */
-        default_context.layer.loops[j].vox = -1;
-        default_context.layer.loops[j].on = default_context.layer.loops[j].pend = 0u;
-        default_context.layer.source[j].d = 0;
-        default_context.layer.loop_want_seen[j] = default_context.layer.loop_want[j] >> 8;
+        ctx->layer.loops[j].vox = -1;
+        ctx->layer.loops[j].on = ctx->layer.loops[j].pend = 0u;
+        ctx->layer.source[j].d = 0;
+        ctx->layer.loop_want_seen[j] = ctx->layer.loop_want[j] >> 8;
     }
     for (j = 0; j < BRK_LY_LV; j++)
-        default_context.layer.loop_voice_map[j] = -1;
+        ctx->layer.loop_voice_map[j] = -1;
     for (j = 0; j < BRK_LY_SV; j++) {
-        default_context.layer.shots[j].shot = -1;
-        default_context.layer.pending_shots[j].shot = -1;
+        ctx->layer.shots[j].shot = -1;
+        ctx->layer.pending_shots[j].shot = -1;
     }
     for (j = 0; j < BRK_LY_SHOTS; j++)
-        default_context.layer.shot_sources[j].d = 0;
-    default_context.layer.shot_queue_read = default_context.layer.shot_queue_write;
-    default_context.layer.cut = 1.0f;
-    default_context.voice.voices[0].active = default_context.voice.voices[1].active = default_context.voice.layer_voices[0].active = default_context.voice.layer_voices[1].active = 0u;
-    default_context.voice.voices[0].loop = default_context.voice.voices[1].loop = default_context.voice.layer_voices[0].loop = default_context.voice.layer_voices[1].loop = 0u;
+        ctx->layer.shot_sources[j].d = 0;
+    ctx->layer.shot_queue_read = ctx->layer.shot_queue_write;
+    ctx->layer.cut = 1.0f;
+    ctx->voice.voices[0].active = ctx->voice.voices[1].active = ctx->voice.layer_voices[0].active = ctx->voice.layer_voices[1].active = 0u;
+    ctx->voice.voices[0].loop = ctx->voice.voices[1].loop = ctx->voice.layer_voices[0].loop = ctx->voice.layer_voices[1].loop = 0u;
     {
         uint32_t l;
         for (l = 0; l < BRK_MAX_SLICES; l++)
-            default_context.role.roles[l] = 0u;
-        default_context.role.drum_lanes[0] = default_context.role.drum_lanes[1] = default_context.role.drum_lanes[2] = 0u;
-        default_context.role.miss = 0u;
+            ctx->role.roles[l] = 0u;
+        ctx->role.drum_lanes[0] = ctx->role.drum_lanes[1] = ctx->role.drum_lanes[2] = 0u;
+        ctx->role.miss = 0u;
         for (l = 0; l < N_ROLES; l++)
-            default_context.role.hit_seen[l] = default_context.role.hit_requests[l];
+            ctx->role.hit_seen[l] = ctx->role.hit_requests[l];
     }
-    default_context.scheduler.step = -1;
-    default_context.scheduler.last_slice = -1;
+    ctx->scheduler.step = -1;
+    ctx->scheduler.last_slice = -1;
     {
         uint32_t j;
         for (j = 0; j < 2u; j++) {
-            default_context.voice.lanes[j].slice = -1;
-            default_context.voice.lanes[j].pending = BRK_NO_SLICE;
-            default_context.voice.lanes[j].pending_wait = -1.0f;
-            default_context.voice.lanes[j].pitch = 0.0f;
-            default_context.voice.lanes[j].n = 0u;
+            ctx->voice.lanes[j].slice = -1;
+            ctx->voice.lanes[j].pending = BRK_NO_SLICE;
+            ctx->voice.lanes[j].pending_wait = -1.0f;
+            ctx->voice.lanes[j].pitch = 0.0f;
+            ctx->voice.lanes[j].n = 0u;
         }
     }
-    default_context.control.half_request = default_context.split.active_half = -1;
-    default_context.scheduler.bar = default_context.scheduler.held_mask = default_context.scheduler.pads_now = default_context.control.pads = 0u;
-    default_context.control.playing = 0;
-    default_context.timing.to_next = 0.0f;
-    default_context.modifier.tape_speed = default_context.timing.gate_amp = 1.0f;
-    default_context.repeat.roll_slice = -1;
-    default_context.repeat.roll_arm = 0u;
-    default_context.repeat.roll_pad = -1;
-    default_context.repeat.roll_count = 0u;
-    default_context.repeat.roll_gain = 1.0f;
-    default_context.repeat.gate_pos = 0.0f;
-    default_context.repeat.ratchet_count = 0u;
-    default_context.repeat.step_pitch = 0.0f;
-    default_context.event.steps_total = 0u;
-    default_context.random.last_roll = 0u;
-    default_context.random.last_slice = -1;
-    default_context.timing.was_playing = 0;
-    default_context.event.clock_count = 0u;
-    default_context.event.clock_phase = 12u;
-    default_context.event.step_count = 0u;
-    default_context.event.role_count = 0u;
+    ctx->control.half_request = ctx->split.active_half = -1;
+    ctx->scheduler.bar = ctx->scheduler.held_mask = ctx->scheduler.pads_now = ctx->control.pads = 0u;
+    ctx->control.playing = 0;
+    ctx->timing.to_next = 0.0f;
+    ctx->modifier.tape_speed = ctx->timing.gate_amp = 1.0f;
+    ctx->repeat.roll_slice = -1;
+    ctx->repeat.roll_arm = 0u;
+    ctx->repeat.roll_pad = -1;
+    ctx->repeat.roll_count = 0u;
+    ctx->repeat.roll_gain = 1.0f;
+    ctx->repeat.gate_pos = 0.0f;
+    ctx->repeat.ratchet_count = 0u;
+    ctx->repeat.step_pitch = 0.0f;
+    ctx->event.steps_total = 0u;
+    ctx->random.last_roll = 0u;
+    ctx->random.last_slice = -1;
+    ctx->timing.was_playing = 0;
+    ctx->event.clock_count = 0u;
+    ctx->event.clock_phase = 12u;
+    ctx->event.step_count = 0u;
+    ctx->event.role_count = 0u;
     {
         brk_keyset_t d;
         uint32_t k;
+        keyword_t ku;
         brk_keyset_defaults(&d);
+        ku.k = d;
         brk_slicefx_t f;
         for (k = 0; k < BRK_KEYS; k++)
-            brk_keyset(k, &d);
+            ctx->control.keys[k] = ku.w;
         brk_slicefx_defaults(&f);
+        slxword_t fu;
+        fu.f = f;
         for (k = 0; k < BRK_KEYS; k++)
-            brk_slicefx(k, &f);
+            ctx->control.slice_fx[k] = fu.w;
     }
-    default_context.event.key_read = default_context.event.key_write;
-    default_context.event.chromatic_read = default_context.event.chromatic_write;
-    default_context.event.chromatic_sample = -1;
-    default_context.glitch.chromatic_active = 0u;
-    default_context.glitch.chromatic_key = -1;
-    default_context.control.generator.complexity = 0.0f;
-    default_context.control.generator.anchor = 0.7f;
-    default_context.control.generator.roll = 0.3f;
-    default_context.control.generator.fill = 0.5f;
-    default_context.control.generator.phrase_bars = 4u;
-    brk_padset_defaults(&default_context.control.padset);
+    ctx->event.key_read = ctx->event.key_write;
+    ctx->event.chromatic_read = ctx->event.chromatic_write;
+    ctx->event.chromatic_sample = -1;
+    ctx->glitch.chromatic_active = 0u;
+    ctx->glitch.chromatic_key = -1;
+    ctx->control.generator.complexity = 0.0f;
+    ctx->control.generator.anchor = 0.7f;
+    ctx->control.generator.roll = 0.3f;
+    ctx->control.generator.fill = 0.5f;
+    ctx->control.generator.phrase_bars = 4u;
+    brk_padset_defaults(&ctx->control.padset);
+}
+
+void brk_init(void)
+{
+    brk_init_ctx(&default_context);
 }
 
 BRK_COLD void brk_padset_defaults(brk_padset_t *p)
