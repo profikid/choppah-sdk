@@ -106,14 +106,17 @@ typedef struct {
 static brk_double_state_t double_state;
 /* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (p_jog, a count) are where the hand
  * wants the record; it follows through two one-poles (no steps: the knob clicks, the record glides), plus what is
- * left of its own spin (scr_vd: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
+ * left of its own spin (scratch velocity: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
  * that speed, either way round the break, quiet as the record crawls (a stopped record is silent) and cut by the
  * fader (p_cut: the other black keys held) */
 static volatile int32_t p_jog;
 static volatile uint32_t p_cut;          /* bit PAD_*: the black keys held as the fader's cut */
-static int32_t scr_jog0;
-static float scr_t1, scr_x, scr_vd, scr_gain, scr_pos, scr_speed;
-static uint8_t scr_on, scr_init;         /* 0 none, 1 the hand on, 2 let go and spinning back */
+typedef struct {
+    int32_t jog_origin;
+    float target, position, velocity, gain, record_position, speed;
+    uint8_t on, initializing;
+} brk_scratch_state_t;
+static brk_scratch_state_t scratch_state; /* 0 none, 1 the hand on, 2 let go and spinning back */
 /* HALF SPEED's MODE (1.10): DOUBLE lives there. p_hmode as set; hlf_dbl as it was when the pad went down */
 static volatile int p_hmode;
 static volatile int8_t p_half_pitch;
@@ -1060,14 +1063,14 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
         c->loop = 0;
         c->wrap = 1u;
         c->gate_left = -1.0f;
-        scr_on = 1u;
-        scr_init = 1u;
-        scr_jog0 = p_jog;
-        scr_t1 = scr_x = scr_pos = 0.0f;
+        scratch_state.on = 1u;
+        scratch_state.initializing = 1u;
+        scratch_state.jog_origin = p_jog;
+        scratch_state.target = scratch_state.position = scratch_state.record_position = 0.0f;
         tape = 1.0f;
     }
-    if (off & 1u << PAD_TAPESTOP && scr_on) {   /* let go: it spins back up; stopped, it fades away */
-        scr_on = 2u;
+    if (off & 1u << PAD_TAPESTOP && scratch_state.on) {   /* let go: it spins back up; stopped, it fades away */
+        scratch_state.on = 2u;
         if (!p_playing && c->active) {
             c->amp_to = 0.0f;
             c->amp_step = c->amp / FADE_OUT + 1e-6f;
@@ -1700,24 +1703,24 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
 {
     const float A = 1.0f / (0.008f * (float)BRK_SR), STOP = 1.0f - 1.0f / (0.025f * (float)BRK_SR);
     int held = (int)((pads_now >> PAD_TAPESTOP) & 1u);
-    float T = (float)(p_jog - scr_jog0) * norm * sl * 0.5f;   /* a detent: half a 16th of the record */
+    float T = (float)(p_jog - scratch_state.jog_origin) * norm * sl * 0.5f;   /* a detent: half a 16th of the record */
     float dxf, dx, a = 0.0f, e = 0.0f, w = 0.0f, sp, gt, n = (float)b->len;
     uint32_t k;
-    if (scr_init) {                      /* the record's own spin when the hand came down */
-        scr_init = 0u;
-        scr_vd = norm * tape;
-        scr_gain = 1.0f;
+    if (scratch_state.initializing) {                      /* the record's own spin when the hand came down */
+        scratch_state.initializing = 0u;
+        scratch_state.velocity = norm * tape;
+        scratch_state.gain = 1.0f;
     }
-    scr_t1 += (T - scr_t1) * A;
-    dxf = (scr_t1 - scr_x) * A;
-    scr_x += dxf;
-    if (held && scr_on == 1u)
-        scr_vd *= STOP;                  /* the hand stops the record */
+    scratch_state.target += (T - scratch_state.target) * A;
+    dxf = (scratch_state.target - scratch_state.position) * A;
+    scratch_state.position += dxf;
+    if (held && scratch_state.on == 1u)
+        scratch_state.velocity *= STOP;                  /* the hand stops the record */
     else {                               /* let go: back to its speed in the SPIN UP setting's time */
         float k2 = 3.0f / (brk_clampf(p_ps.spin_steps, 0.25f, 8.0f) * sl);
-        scr_vd += (norm - scr_vd) * (k2 > 1.0f ? 1.0f : k2);
+        scratch_state.velocity += (norm - scratch_state.velocity) * (k2 > 1.0f ? 1.0f : k2);
     }
-    dx = dxf + scr_vd;
+    dx = dxf + scratch_state.velocity;
     for (k = 0; k < 2u; k++) {
         voice_t *o = &v[k];
         voice_tick(b, o, dx, 1.0f, &a, &e, &w);
@@ -1729,14 +1732,14 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
     sp = brk_absf(dx) / (norm > 1e-6f ? norm : 1e-6f);
     gt = (sp - 0.04f) * 4.5f;            /* quiet as it crawls, silent nearly stopped; the fader */
     gt = held && p_cut ? 0.0f : gt < 0.0f ? 0.0f : gt > 1.0f ? 1.0f : gt;
-    scr_gain += (gt - scr_gain) * 0.02f;
-    *acc += a * scr_gain;
-    *ea += e * scr_gain;
-    *va += w * scr_gain;
-    scr_pos += dx;
-    scr_speed = dx / (norm > 1e-6f ? norm : 1e-6f);
-    if (!held && brk_absf(T - scr_x) < 1.0f && brk_absf(scr_vd - norm) < 0.002f * norm)
-        scr_on = 0u;                     /* back at speed: the sequencer has it again (it counted on) */
+    scratch_state.gain += (gt - scratch_state.gain) * 0.02f;
+    *acc += a * scratch_state.gain;
+    *ea += e * scratch_state.gain;
+    *va += w * scratch_state.gain;
+    scratch_state.record_position += dx;
+    scratch_state.speed = dx / (norm > 1e-6f ? norm : 1e-6f);
+    if (!held && brk_absf(T - scratch_state.position) < 1.0f && brk_absf(scratch_state.velocity - norm) < 0.002f * norm)
+        scratch_state.on = 0u;                     /* back at speed: the sequencer has it again (it counted on) */
 }
 
 /* where in b the voices read now and until the next bar line or so: from the lowest sample a voice reads (its window's
@@ -2123,7 +2126,7 @@ void brk_render(float *out, uint32_t n)
                 pf = 1.0f;
             }
         }
-        if (scr_on)                      /* SCRATCH: the record under the hand */
+        if (scratch_state.on)                      /* SCRATCH: the record under the hand */
             scr_tick(b, ratio * half, sl, &acc, &ea, &va);
         else {
             float di = inc, dp = pf;
@@ -2212,10 +2215,10 @@ void brk_render(float *out, uint32_t n)
     status.roll_n = (uint16_t)repeat_state.roll_count;
     status.roll_slice = repeat_state.roll_slice;
     status.tape = tape;
-    status.scr = scr_on;
-    status.scr_pos = scr_pos;
-    status.scr_speed = scr_speed;
-    status.scr_cut = (uint8_t)(scr_on && p_cut);
+    status.scr = scratch_state.on;
+    status.scr_pos = scratch_state.record_position;
+    status.scr_speed = scratch_state.speed;
+    status.scr_cut = (uint8_t)(scratch_state.on && p_cut);
     status.dbl = (uint8_t)(DBL_HELD() ? 2u + p_ps.dbl_rate % BRK_DBL_RATES : 0u);
     status.glt = glt_on;
     status.glt_kind = glt_kind;
