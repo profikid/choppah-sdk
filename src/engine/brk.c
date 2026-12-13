@@ -985,7 +985,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     ctx->repeat.step_pitch = 0.0f;
     if (ctx->control.padset.gate_div != 0u || !(ctx->scheduler.step & 1))
         ctx->repeat.gate_pos = 0.0f;                 /* the gate starts with the ctx->scheduler.step (1/8: every other ctx->scheduler.step) */
-    if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && ctx->event.steps_total >= K1->pending_at)
+    if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
         key_snapped(ctx, K1, b);              /* the layer's snap point (the pads leave it alone) */
     if ((ctx->dbl.arm || ctx->dbl.on) && DBL_HELD(ctx) && dbl_free(ctx)) {   /* DOUBLE: R hits a ctx->scheduler.step */
         uint32_t r = 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
