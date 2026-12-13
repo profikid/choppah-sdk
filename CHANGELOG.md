@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Documented the SDK's logical module boundaries, package/linking model and device-adapter responsibilities.
+- Added architecture, module and device integration guides.
+- Expanded the preview API contract with real-time, memory ownership, portability and 1.0 readiness requirements.
+- Clarified that the five source modules are not independently linkable in the current preview; consumers use the complete `choppah::core` target.
+
 ## 0.2.0-preview.1
 
 Initial public SDK packaging candidate, extracted from the reviewed CHOPPAH Core C99 engine.
