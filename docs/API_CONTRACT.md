@@ -8,11 +8,20 @@ The SDK is a **0.2.x preview**. Source/API adjustments may occur before 1.0. No 
 
 ## Runtime model
 
-- The engine is a process-global, single-instance C API. Calls such as `brk_init()`, `brk_play()` and the `brk_*` setters operate on shared static state.
-- There is no opaque engine context, supported multi-instance mode, or general create/destroy lifecycle.
+- The break playback/transport API (`brk_init()`, `brk_play()` and other `brk_*` calls in `brk.h`) remains process-global and single-instance.
+- FX has an opaque caller-owned context API in `brk_fx.h`. Use `brk_fx_context_size()` / `brk_fx_context_init()` and the `brk_fx_*_ctx` functions for isolated FX graphs. Existing `brk_fx_*` functions remain compatibility wrappers over the default FX context.
+- An FX context does not make playback, transport, sequencing or the complete instrument multi-instance.
 - The base render rate is fixed at 44,100 Hz (`BRK_SR`).
 - The engine renders mono floating-point break audio. Stereo routing, device mixing and output conversion belong to the device adapter.
 - The SDK is a C99 library. Public headers provide C++ linkage guards; this does not constitute a stable C++ ABI.
+
+## FX context memory
+
+The caller owns the context storage. Query its size with brk_fx_context_size(), provide at least that many bytes with 8-byte alignment, then call brk_fx_context_init(). No allocation occurs in the render callback. The context API has no destroy function; release the storage only after it is no longer used.
+
+Each context needs separate external DUB delay memory (brk_fx_delay_buffer_ctx) and pad-slot state memory (brk_fx_pad_buffer_ctx). Do not share writable buffers between contexts. Source and layer PCM referenced by brk_fx_sources_ctx / brk_fx_layer_ctx remains caller-owned and must outlive every render that can reference it. Reinitializing a context invalidates external buffer bindings; bind them again afterward.
+
+The current isolation regression uses three contexts: one runs a DRIVE chain while two untouched contexts must render identically. This is focused isolation coverage, not yet a long-run DUB/pad-tail stress test. Playback/transport remains process-global.
 
 ## Modules and linking
 
@@ -56,7 +65,7 @@ The preview API is predominantly low-level C functions and caller-owned buffers;
 ## 1.0 readiness gates
 
 Before declaring a stable 1.0 contract, the project must decide and document:
-1. whether process-global state remains or an opaque multi-instance context is introduced;
+1. a caller-owned context for the complete playback/transport engine, not only FX;
 2. a formal control-thread/audio-thread publication model and queue semantics;
 3. explicit buffer sizing, alignment and ownership APIs for all externally supplied memory;
 4. supported render rates and channel model;

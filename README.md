@@ -2,7 +2,7 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. It currently exposes one process-global playback/FX engine; do not assume multi-instance support.
+> **Preview:** the SDK is in the 0.2.x preview series. The API is not a stable 1.0 ABI. The break playback engine remains process-global. FX also exposes caller-owned brk_fx_context_t instances; this isolates FX graphs, not complete instrument/playback engines.
 
 ## What it is
 
@@ -19,7 +19,7 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
 
-Playback and FX are not yet separate targets because they share process-global state. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
+Playback and FX are not yet separate targets. Playback remains process-global; the FX context API is independently instantiable but is not a full playback-engine context. See [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
 
 ## Build from source
 
@@ -54,10 +54,10 @@ See [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, audio callba
 
 ## Important constraints
 
-- **Single instance:** playback and FX use process-global state; no independent engine contexts.
+- **Context boundary:** playback/transport remains a single process-global instance. FX supports independent caller-owned contexts through brk_fx_context_size(), brk_fx_context_init() and brk_fx_*_ctx functions; legacy brk_fx_* functions still address the default FX context.
 - **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
 - **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
-- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. FX work buffers are supplied by the consumer.
+- **Memory:** sample PCM and slice metadata are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block plus separate external DUB delay and pad-slot buffers.
 - **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
 
 Read [API contract](docs/API_CONTRACT.md) before integrating. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
