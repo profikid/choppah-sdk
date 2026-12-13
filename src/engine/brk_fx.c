@@ -878,6 +878,7 @@ static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, fx_control_state_t *con
 BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x)
 {
     fx_slot_state_pool_t *pool = runtime->slots;
+    float bpm = runtime->control->bpm;
     brk_fxslot_t *f = slot_of(pool, runtime->control, k);
     fx_mod_state_t *state = &pool->mod[k];
     float depth = (brk_clampf(x[FXX_DEPTH], 0.0f, 1.0f) - 0.5f) * 2.0f, m, *t;
