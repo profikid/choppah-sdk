@@ -165,7 +165,7 @@ static void render_dub_impulse(brk_fx_context_t *ctx, float *left, float *right)
     for (block = 0; block < BLOCKS; block++) {
         for (i = 0; i < BLOCK; i++)
             in[i] = (block == 0u && i == 0u) ? 0.8f : 0.0f;
-        brk_fx_process_ctx(ctx, in, 0, 0, 0, 0,
+        brk_fx_process_ctx(ctx, 0, in, 0, 0, 0,
                            left + block * BLOCK, right + block * BLOCK, BLOCK, 0u);
     }
 }
@@ -225,8 +225,8 @@ static void test_fx_dub_audio_context_isolation(void)
         uint32_t j;
         for (j = 0; j < BLOCK; j++)
             in[j] = (i == 0u && j == 0u) ? 0.8f : 0.0f;
-        brk_fx_process_ctx(a, in, 0, 0, 0, 0, alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
-        brk_fx_process_ctx(b, in, 0, 0, 0, 0, alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(a, 0, in, 0, 0, 0, alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(b, 0, in, 0, 0, 0, alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
     }
     for (i = 0; i < FRAMES; i++) {
         float d = fabsf(ref_la[i] - alt_la[i]);
