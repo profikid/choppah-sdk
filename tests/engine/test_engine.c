@@ -591,15 +591,26 @@ static void test_fx_contexts(void)
 {
     size_t bytes = brk_fx_context_size();
     void *raw_a = malloc(bytes + 8u), *raw_b = malloc(bytes + 8u), *raw_c = malloc(bytes + 8u);
+    int16_t *dub_a = (int16_t *)calloc(65536u, sizeof(int16_t));
+    int16_t *dub_b = (int16_t *)calloc(65536u, sizeof(int16_t));
+    int16_t *dub_c = (int16_t *)calloc(65536u, sizeof(int16_t));
+    uint32_t pad_words = BRK_FX_POOL_ST * BRK_PAD_ST_BYTES / 4u;
+    uint32_t *pad_a = (uint32_t *)calloc(pad_words, sizeof(uint32_t));
+    uint32_t *pad_b = (uint32_t *)calloc(pad_words, sizeof(uint32_t));
+    uint32_t *pad_c = (uint32_t *)calloc(pad_words, sizeof(uint32_t));
     brk_fx_context_t *a, *b, *c;
     float in[BLOCK], al[BLOCK], ar[BLOCK], bl[BLOCK], br[BLOCK], cl[BLOCK], cr[BLOCK];
     brk_fx_t p;
+    brk_fxslot_t pad;
     uintptr_t pa, pb, pc;
     uint32_t i;
     float diff = 0.0f, same = 0.0f;
-    CHECK(raw_a && raw_b && raw_c, "allocate independent FX contexts");
-    if (!raw_a || !raw_b || !raw_c) {
+    CHECK(raw_a && raw_b && raw_c && dub_a && dub_b && dub_c && pad_a && pad_b && pad_c,
+          "allocate independent FX contexts and work buffers");
+    if (!raw_a || !raw_b || !raw_c || !dub_a || !dub_b || !dub_c || !pad_a || !pad_b || !pad_c) {
         free(raw_a); free(raw_b); free(raw_c);
+        free(dub_a); free(dub_b); free(dub_c);
+        free(pad_a); free(pad_b); free(pad_c);
         return;
     }
     pa = ((uintptr_t)raw_a + 7u) & ~(uintptr_t)7u;
@@ -611,8 +622,25 @@ static void test_fx_contexts(void)
     CHECK(a && b && c, "initialize three caller-owned FX contexts");
     if (!a || !b || !c) {
         free(raw_a); free(raw_b); free(raw_c);
+        free(dub_a); free(dub_b); free(dub_c);
+        free(pad_a); free(pad_b); free(pad_c);
         return;
     }
+    brk_fx_delay_buffer_ctx(a, dub_a, 65536u);
+    brk_fx_delay_buffer_ctx(b, dub_b, 65536u);
+    brk_fx_delay_buffer_ctx(c, dub_c, 65536u);
+    brk_fx_pad_buffer_ctx(a, pad_a);
+    brk_fx_pad_buffer_ctx(b, pad_b);
+    brk_fx_pad_buffer_ctx(c, pad_c);
+    CHECK(brk_fx_dub_available_ctx(a, BRK_DUB_CHAIN) && brk_fx_dub_available_ctx(b, BRK_DUB_CHAIN) &&
+          brk_fx_dub_available_ctx(c, BRK_DUB_CHAIN), "each FX context binds its own DUB delay workspace");
+    brk_fx_slot_defaults(&pad, FXT_DRIVE);
+    pad.on = 1u;
+    pad.p[0] = 1.0f;
+    pad.mix = 1.0f;
+    brk_fx_set_pad_ctx(a, 0u, &pad, 1u);
+    CHECK((brk_fx_pad_busy_ctx(a) & 1u) && !(brk_fx_pad_busy_ctx(b) & 1u) && !(brk_fx_pad_busy_ctx(c) & 1u),
+          "pad activation state is isolated per context");
     brk_fx_defaults(&p);
     brk_fx_slot_defaults(&p.slot[0], FXT_DRIVE);
     p.slot[0].on = 1u;
@@ -621,9 +649,9 @@ static void test_fx_contexts(void)
     brk_fx_set_ctx(a, &p);
     for (i = 0; i < BLOCK; i++)
         in[i] = (i & 1u) ? 0.5f : -0.5f;
-    brk_fx_process_ctx(a, in, 0, 0, 0, 0, al, ar, BLOCK, 0u);
-    brk_fx_process_ctx(b, in, 0, 0, 0, 0, bl, br, BLOCK, 0u);
-    brk_fx_process_ctx(c, in, 0, 0, 0, 0, cl, cr, BLOCK, 0u);
+    brk_fx_process_ctx(a, in, 0, 0, 0, 0, al, ar, BLOCK, 1u);
+    brk_fx_process_ctx(b, in, 0, 0, 0, 0, bl, br, BLOCK, 1u);
+    brk_fx_process_ctx(c, in, 0, 0, 0, 0, cl, cr, BLOCK, 1u);
     for (i = 0; i < BLOCK; i++) {
         float d = fabsf(al[i] - bl[i]);
         if (d > diff) diff = d;
@@ -633,6 +661,8 @@ static void test_fx_contexts(void)
     CHECK(diff > 0.05f, "separate context settings produce independent FX output (difference %.6f)", (double)diff);
     CHECK(same < 1e-7f, "untouched contexts render identically after another context runs (difference %.9f)", (double)same);
     free(raw_a); free(raw_b); free(raw_c);
+    free(dub_a); free(dub_b); free(dub_c);
+    free(pad_a); free(pad_b); free(pad_c);
 }
 
 static void fx_run(const brk_fx_t *p, uint32_t n)
