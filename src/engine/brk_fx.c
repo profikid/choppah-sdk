@@ -386,10 +386,10 @@ typedef struct {
     int16_t *mem;
     uint32_t total;
     float pad_gate, vsend;
+    volatile brk_dub_params_t settings[BRK_DUB_LIVE];
+    uint32_t chain_slot;
 } dub_pool_t;
-static dub_pool_t dub_pool;
-static volatile brk_dub_params_t p_dub[BRK_DUB_LIVE];
-static uint32_t dub_k = BRK_FX_SLOTS;    /* the chain's DUB this block (its first DELAY), BRK_FX_SLOTS: none */
+static dub_pool_t dub_pool = {.chain_slot = BRK_FX_SLOTS};
 
 BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
 {
@@ -562,7 +562,7 @@ void brk_fx_delay_buffer(int16_t *buf, uint32_t n)
 void brk_fx_set_dub(uint32_t instance, const brk_dub_params_t *params)
 {
     if (instance < BRK_DUB_LIVE && params)
-        *(brk_dub_params_t *)&p_dub[instance] = *params;
+        *(brk_dub_params_t *)&dub_pool.settings[instance] = *params;
 }
 int brk_fx_dub_available(uint32_t instance)
 {
@@ -893,7 +893,7 @@ BRK_COLD static void mod_block(fx_slot_state_pool_t *pool, uint32_t k, uint32_t 
     state->p[3] = f->mix;
 }
 
-BRK_COLD static void slot_block(fx_slot_state_pool_t *pool, reverb_state_t *r, fx_block_state_t *block, uint32_t k, const float *x)
+BRK_COLD static void slot_block(fx_slot_state_pool_t *pool, reverb_state_t *r, fx_block_state_t *block, dub_pool_t *dub, uint32_t k, const float *x)
 {
     const brk_fxslot_t *f = slot_of(pool, k);
     slot_st_t *s = slot_state(pool, k);
@@ -987,7 +987,7 @@ BRK_COLD static void slot_block(fx_slot_state_pool_t *pool, reverb_state_t *r, f
         r->g2 = 0.625f * (0.4f + 0.6f * x3);
         break;
     case FXT_DELAY:                      /* the chain's DUB (its settings: brk_fx_process); a black key's: mix its send */
-        if (k < BRK_FX_SLOTS && (k != dub_k || !brk_fx_dub_available(BRK_DUB_CHAIN)))
+        if (k < BRK_FX_SLOTS && (k != dub->chain_slot || !brk_fx_dub_available(BRK_DUB_CHAIN)))
             c->on = 0u;                  /* (one DUB in the chain: a second passes the sound on) */
         break;
     case FXT_EQ:                         /* three bands; mix is the mid's frequency */
@@ -1546,12 +1546,12 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     fx = *(const brk_fx_t *)&p_fx;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
-    for (dub_k = 0; dub_k < BRK_FX_SLOTS && slot_of(&slot_state_pool, dub_k)->type != FXT_DELAY; dub_k++)
+    for (dub_pool.chain_slot = 0; dub_pool.chain_slot < BRK_FX_SLOTS && slot_of(&slot_state_pool, dub_pool.chain_slot)->type != FXT_DELAY; dub_pool.chain_slot++)
         ;
     if (dub_pool.lines) {                           /* the two DUBs' settings (their lines fixed halves) */
-        brk_dub_params_t pc = *(const brk_dub_params_t *)&p_dub[BRK_DUB_CHAIN];
-        brk_dub_params_t pp = *(const brk_dub_params_t *)&p_dub[BRK_DUB_PAD];
-        if (dub_k >= BRK_FX_SLOTS && dub_pool.lines[BRK_DUB_CHAIN].s.fill)
+        brk_dub_params_t pc = *(const brk_dub_params_t *)&dub_pool.settings[BRK_DUB_CHAIN];
+        brk_dub_params_t pp = *(const brk_dub_params_t *)&dub_pool.settings[BRK_DUB_PAD];
+        if (dub_pool.chain_slot >= BRK_FX_SLOTS && dub_pool.lines[BRK_DUB_CHAIN].s.fill)
             dub_pool.lines[BRK_DUB_CHAIN].s = (dl_state_t){0};
         for (k = 0; k < BRK_DUB_LIVE; k++) {
             dub_t *d = &dub_pool.lines[k];
@@ -1595,7 +1595,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         f = slot_of(&slot_state_pool, k);
         fxx_get(&slot_state_pool, k, f->type < BRK_NFXT ? f->type : FXT_EMPTY, &xx);
         mod_block(&slot_state_pool, k, n, xx.x);
-        slot_block(&slot_state_pool, &rv_state, &block, k, xx.x);
+        slot_block(&slot_state_pool, &rv_state, &block, &dub_pool, k, xx.x);
     }
     if (shed_hit && (!shed_lv || shed_n < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
         if (shed_lv < BRK_FX_ALL)
@@ -1619,7 +1619,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         q.reverb = &rv_state;
         q.dub = &dub_pool;
         q.djc = djc;
-        q.dub_chain = dub_k < BRK_FX_SLOTS && slot_state_pool.config[dub_k].on;
+        q.dub_chain = dub_pool.chain_slot < BRK_FX_SLOTS && slot_state_pool.config[dub_pool.chain_slot].on;
         q.wet = wet;
         q.dj_hp = dj_hp;
         q.dub_on = dub_on;
