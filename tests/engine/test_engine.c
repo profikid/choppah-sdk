@@ -587,6 +587,54 @@ static void test_glitch(void)
     }
 }
 
+static void test_fx_contexts(void)
+{
+    size_t bytes = brk_fx_context_size();
+    void *raw_a = malloc(bytes + 8u), *raw_b = malloc(bytes + 8u), *raw_c = malloc(bytes + 8u);
+    brk_fx_context_t *a, *b, *c;
+    float in[BLOCK], al[BLOCK], ar[BLOCK], bl[BLOCK], br[BLOCK], cl[BLOCK], cr[BLOCK];
+    brk_fx_t p;
+    uintptr_t pa, pb, pc;
+    uint32_t i;
+    float diff = 0.0f, same = 0.0f;
+    CHECK(raw_a && raw_b && raw_c, "allocate independent FX contexts");
+    if (!raw_a || !raw_b || !raw_c) {
+        free(raw_a); free(raw_b); free(raw_c);
+        return;
+    }
+    pa = ((uintptr_t)raw_a + 7u) & ~(uintptr_t)7u;
+    pb = ((uintptr_t)raw_b + 7u) & ~(uintptr_t)7u;
+    pc = ((uintptr_t)raw_c + 7u) & ~(uintptr_t)7u;
+    a = brk_fx_context_init((void *)pa, bytes);
+    b = brk_fx_context_init((void *)pb, bytes);
+    c = brk_fx_context_init((void *)pc, bytes);
+    CHECK(a && b && c, "initialize three caller-owned FX contexts");
+    if (!a || !b || !c) {
+        free(raw_a); free(raw_b); free(raw_c);
+        return;
+    }
+    brk_fx_defaults(&p);
+    brk_fx_slot_defaults(&p.slot[0], FXT_DRIVE);
+    p.slot[0].on = 1u;
+    p.slot[0].p[0] = 1.0f;
+    p.slot[0].mix = 1.0f;
+    brk_fx_set_ctx(a, &p);
+    for (i = 0; i < BLOCK; i++)
+        in[i] = (i & 1u) ? 0.5f : -0.5f;
+    brk_fx_process_ctx(a, in, 0, 0, 0, 0, al, ar, BLOCK, 0u);
+    brk_fx_process_ctx(b, in, 0, 0, 0, 0, bl, br, BLOCK, 0u);
+    brk_fx_process_ctx(c, in, 0, 0, 0, 0, cl, cr, BLOCK, 0u);
+    for (i = 0; i < BLOCK; i++) {
+        float d = fabsf(al[i] - bl[i]);
+        if (d > diff) diff = d;
+        d = fabsf(bl[i] - cl[i]) + fabsf(br[i] - cr[i]);
+        if (d > same) same = d;
+    }
+    CHECK(diff > 0.05f, "separate context settings produce independent FX output (difference %.6f)", (double)diff);
+    CHECK(same < 1e-7f, "untouched contexts render identically after another context runs (difference %.9f)", (double)same);
+    free(raw_a); free(raw_b); free(raw_c);
+}
+
 static void fx_run(const brk_fx_t *p, uint32_t n)
 {
     uint32_t i;
@@ -3521,6 +3569,7 @@ int main(int argc, char **argv)
     test_band_gate();
     test_mb_detail();
     test_fx_extras();
+    test_fx_contexts();
     test_overload();
     test_dj_break();
     test_slice_map();
