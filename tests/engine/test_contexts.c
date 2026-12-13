@@ -166,6 +166,8 @@ static void test_paired_playback_fx_contexts(void)
     CHECK(pa && pb && fa && fb, "two playback contexts and two FX contexts initialized");
     if (!pa || !pb || !fa || !fb)
         goto done;
+    brk_fx_tempo_ctx(fa, 120.0f);
+    brk_fx_tempo_ctx(fb, 174.0f);
 
     pcm_a = (int16_t *)malloc((size_t)len_a * sizeof(int16_t));
     pcm_b = (int16_t *)malloc((size_t)len_b * sizeof(int16_t));
@@ -206,6 +208,8 @@ static void test_paired_playback_fx_contexts(void)
     pb = brk_engine_context_init(mem_pb, play_bytes);
     fa = brk_fx_context_init(mem_fa, fx_bytes);
     fb = brk_fx_context_init(mem_fb, fx_bytes);
+    brk_fx_tempo_ctx(fa, 120.0f);
+    brk_fx_tempo_ctx(fb, 174.0f);
     configure(pa, &break_a, 120.0f, 0.0f, 0x1234u);
     configure(pb, &break_b, 174.0f, 5.0f, 0x9876u);
     brk_sends_ctx(pa, echo_a, verb_a);
