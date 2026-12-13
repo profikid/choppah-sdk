@@ -49,6 +49,7 @@ typedef struct {
     svf_t dj_source[BRK_SRC - 1u];
 } fx_master_state_t;
 static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
+/* Main-loop mailbox and audio-callback snapshot; retain whole-struct publication. */
 typedef struct {
     volatile brk_fx_t settings;
     brk_fx_t render;                      /* snapshot owned by the active render call */
