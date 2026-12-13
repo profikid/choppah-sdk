@@ -277,11 +277,14 @@ static volatile uint32_t p_ov_on;
 static brk_ly_status_t ly_st;
 static volatile uint32_t n_renders;
 /* the Slice Map: the roles, the drum lanes, the role hits */
-static uint8_t p_roles[BRK_MAX_SLICES];      /* slice i's role bits (the Slice Map) */
-static volatile uint16_t p_dl[3];        /* the pattern's drum lanes (kick, snare, hat) */
-static volatile uint32_t p_rhit[N_ROLES];   /* role hits asked (counts) */
-static uint32_t rhit_seen[N_ROLES];
-static uint8_t role_miss;               /* bit r: role r found no slice (a drum lane or a role hit silent) */
+typedef struct {
+    uint8_t roles[BRK_MAX_SLICES];       /* slice i's role bits (the Slice Map) */
+    volatile uint16_t drum_lanes[3];     /* kick, snare, hat */
+    volatile uint32_t hit_requests[N_ROLES];
+    uint32_t hit_seen[N_ROLES];
+    uint8_t miss;                        /* bit r: role r found no slice (a drum lane or a role hit silent) */
+} brk_role_state_t;
+static brk_role_state_t role_state;
 
 static inline float pcm_at(const brk_break_t *b, int32_t i)
 {
@@ -456,9 +459,9 @@ static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, floa
 
 static void role_ev(int32_t s)            /* slice s begins now: its roles, for the effects (brk_role_events) */
 {
-    if (event_state.role_count < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && p_roles[s]) {
+    if (event_state.role_count < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && role_state.roles[s]) {
         event_state.role_offsets[event_state.role_count] = (uint16_t)event_state.block_sample;
-        event_state.role_bits[event_state.role_count++] = p_roles[s];
+        event_state.role_bits[event_state.role_count++] = role_state.roles[s];
     }
 }
 static void trigger(const brk_break_t *b, int32_t s, int rev)
@@ -741,12 +744,12 @@ static void chop_hit(const brk_break_t *b, int32_t s, float gain, int rev, uint3
 static int32_t role_first(const brk_break_t *b, uint32_t role)
 {
     uint8_t list[BRK_MAX_SLICES];
-    uint32_t n = role_slices(p_roles, b->nslices, role, list);
+    uint32_t n = role_slices(role_state.roles, b->nslices, role, list);
     if (!n) {
-        role_miss |= (uint8_t)(1u << role);
+        role_state.miss |= (uint8_t)(1u << role);
         return -1;
     }
-    role_miss &= (uint8_t)~(1u << role);
+    role_state.miss &= (uint8_t)~(1u << role);
     return list[0];
 }
 static void role_hit(const brk_break_t *b, uint32_t role)
@@ -760,7 +763,7 @@ static int32_t drum_slice(const brk_break_t *b, uint32_t at)
     static const uint8_t ORDER[3] = {1u, 0u, 2u};
     uint32_t k;
     for (k = 0; k < 3u; k++)
-        if (p_dl[ORDER[k]] >> at & 1u) {
+        if (role_state.drum_lanes[ORDER[k]] >> at & 1u) {
             int32_t s = role_first(b, ORDER[k]);
             if (s >= 0)
                 return s;
@@ -1839,8 +1842,8 @@ void brk_render(float *out, uint32_t n)
     {                                    /* role hits asked (MIDI's drum notes): now */
         uint32_t r;
         for (r = 0; r < N_ROLES; r++)
-            if (p_rhit[r] != rhit_seen[r]) {
-                rhit_seen[r] = p_rhit[r];
+            if (role_state.hit_requests[r] != role_state.hit_seen[r]) {
+                role_state.hit_seen[r] = role_state.hit_requests[r];
                 role_hit(b, r);
             }
     }
@@ -2261,7 +2264,7 @@ void brk_render(float *out, uint32_t n)
     status.rnd_slice = random_state.selected_slice;
     status.rnd_pitch = random_state.pitch;
     status.rnd_twist = random_state.twist;
-    status.role_missing = role_miss;
+    status.role_missing = role_state.miss;
 }
 
 /* -------------------------------------------------------------- main loop --- */
@@ -2304,11 +2307,11 @@ BRK_COLD void brk_init(void)
     {
         uint32_t l;
         for (l = 0; l < BRK_MAX_SLICES; l++)
-            p_roles[l] = 0u;
-        p_dl[0] = p_dl[1] = p_dl[2] = 0u;
-        role_miss = 0u;
+            role_state.roles[l] = 0u;
+        role_state.drum_lanes[0] = role_state.drum_lanes[1] = role_state.drum_lanes[2] = 0u;
+        role_state.miss = 0u;
         for (l = 0; l < N_ROLES; l++)
-            rhit_seen[l] = p_rhit[l];
+            role_state.hit_seen[l] = role_state.hit_requests[l];
     }
     step = -1;
     last_slice = -1;
@@ -2615,18 +2618,18 @@ BRK_COLD void brk_roles(const uint8_t *roles, uint32_t n)
 {
     uint32_t i;
     for (i = 0; i < BRK_MAX_SLICES; i++)
-        p_roles[i] = i < n ? roles[i] : 0u;
+        role_state.roles[i] = i < n ? roles[i] : 0u;
 }
 BRK_COLD void brk_drum_lanes(uint16_t kick, uint16_t snare, uint16_t hat)
 {
-    p_dl[0] = kick;
-    p_dl[1] = snare;
-    p_dl[2] = hat;
+    role_state.drum_lanes[0] = kick;
+    role_state.drum_lanes[1] = snare;
+    role_state.drum_lanes[2] = hat;
 }
 BRK_COLD void brk_role_hit(uint32_t role)
 {
     if (role < N_ROLES)
-        p_rhit[role]++;
+        role_state.hit_requests[role]++;
 }
 uint32_t brk_renders(void) { return n_renders; }
 
