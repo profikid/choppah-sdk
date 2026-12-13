@@ -339,17 +339,17 @@ static inline float pcm_at(const brk_break_t *b, int32_t i)
 /* Guard and rebase fields are part of default_context.handoff above. */
 
 /* 4-point Hermite (PRD E-1) */
-static inline float hermite(const brk_break_t *b, float pos)
+static inline float hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos)
 {
     int32_t i = (int32_t)pos;
     float t = pos - (float)i;
-    if ((b == default_context.handoff.guard_snapshot_break[0] && i + 2 >= default_context.handoff.guard_snapshot_lo[0] && i - 1 < default_context.handoff.guard_snapshot_hi[0]) ||
-        (b == default_context.handoff.guard_snapshot_break[1] && i + 2 >= default_context.handoff.guard_snapshot_lo[1] && i - 1 < default_context.handoff.guard_snapshot_hi[1]))
+    if ((b == ctx->handoff.guard_snapshot_break[0] && i + 2 >= ctx->handoff.guard_snapshot_lo[0] && i - 1 < ctx->handoff.guard_snapshot_hi[0]) ||
+        (b == ctx->handoff.guard_snapshot_break[1] && i + 2 >= ctx->handoff.guard_snapshot_lo[1] && i - 1 < ctx->handoff.guard_snapshot_hi[1]))
         return 0.0f;
-    if (b == default_context.handoff.window_snapshot_break && (i - 1 < default_context.handoff.window_snapshot_lo || i + 2 >= default_context.handoff.window_snapshot_hi)) {
-        if (!default_context.handoff.window_snapshot_head || i + 2 >= (int32_t)default_context.handoff.window_snapshot_head->len)
+    if (b == ctx->handoff.window_snapshot_break && (i - 1 < ctx->handoff.window_snapshot_lo || i + 2 >= ctx->handoff.window_snapshot_hi)) {
+        if (!ctx->handoff.window_snapshot_head || i + 2 >= (int32_t)ctx->handoff.window_snapshot_head->len)
             return 0.0f;
-        b = default_context.handoff.window_snapshot_head;                       /* (round the loop's end: its head, from beside the window) */
+        b = ctx->handoff.window_snapshot_head;                       /* (round the loop's end: its head, from beside the window) */
     }
     float xm1 = pcm_at(b, i - 1), x0 = pcm_at(b, i), x1 = pcm_at(b, i + 1), x2 = pcm_at(b, i + 2);
     float c1 = 0.5f * (x1 - xm1);
@@ -358,10 +358,10 @@ static inline float hermite(const brk_break_t *b, float pos)
     return ((c3 * t + c2) * t + c1) * t + x0;
 }
 
-static float step_len(void)              /* a 16th at the tempo, in samples */
+static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
 {
-    float t = brk_clampf(default_context.control.tempo, 40.0f, 300.0f);
-    return (float)BRK_SR * 60.0f / (t * 4.0f) * default_context.timing.sync_rate;
+    float t = brk_clampf(ctx->control.tempo, 40.0f, 300.0f);
+    return (float)BRK_SR * 60.0f / (t * 4.0f) * ctx->timing.sync_rate;
 }
 
 static uint32_t loop_steps(const brk_break_t *b)
@@ -706,15 +706,15 @@ static void roll_begin(const brk_break_t *b)   /* the roll repeats the slice sou
 }
 
 /* a key pressed while playing, at its snap point: its loop starts here (released already: one hit) */
-static void key_snapped(lane_t *k, const brk_break_t *b)
+static void key_snapped(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b)
 {
     int32_t s = k->pending;
     k->pending = BRK_NO_SLICE;
     k->pending_wait = -1.0f;
     k->n = 0u;
     key_begin(k, b, s);
-    k->left = k->steps * step_len();
-    if ((default_context.scheduler.held_mask >> s) & 1u)
+    k->left = k->steps * step_len(ctx);
+    if ((ctx->scheduler.held_mask >> s) & 1u)
         k->slice = s;
     else
         key_let_go(k, b);                /* a tap: one hit */
@@ -722,16 +722,16 @@ static void key_snapped(lane_t *k, const brk_break_t *b)
 
 /* a key pressed while playing: where it begins (brk_snap). Whole steps wait for that default_context.scheduler.step (the swing's); less than a
  * default_context.scheduler.step counts samples, straight. now_len: the default_context.scheduler.step playing's length */
-static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
+static void key_snap(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b, int32_t s)
 {
-    float sps = (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices, snap = default_context.control.snap * sps, pos, target;
+    float sps = (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices, snap = ctx->control.snap * sps, pos, target;
     k->pending = s;
     k->pending_wait = -1.0f;
-    if (!default_context.event.steps_total || !default_context.repeat.step_length) {  /* not begun yet: the first default_context.scheduler.step */
-        k->pending_at = default_context.event.steps_total;
+    if (!ctx->event.steps_total || !ctx->repeat.step_length) {  /* not begun yet: the first default_context.scheduler.step */
+        k->pending_at = ctx->event.steps_total;
         return;
     }
-    pos = (float)(default_context.event.steps_total - 1u) + ((float)default_context.repeat.step_length - default_context.timing.to_next) / (float)default_context.repeat.step_length;   /* in 16ths */
+    pos = (float)(ctx->event.steps_total - 1u) + ((float)ctx->repeat.step_length - ctx->timing.to_next) / (float)ctx->repeat.step_length;   /* in 16ths */
     if (snap <= 0.0f) {                  /* OFF: now */
         k->pending_wait = 0.0f;
         return;
@@ -740,14 +740,14 @@ static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
     if (snap >= 0.999f && target - (float)(uint32_t)(target + 0.001f) < 0.002f)
         k->pending_at = (uint32_t)(target + 0.5f);   /* a whole default_context.scheduler.step: on_step begins it */
     else
-        k->pending_wait = (target - pos) * step_len();
+        k->pending_wait = (target - pos) * step_len(ctx);
 }
 
 /* a key down on lane k: playing, at its snap point; stopped (free play), now, looping while held */
-static void key_press(lane_t *k, const brk_break_t *b, int32_t s, int playing, float sl)
+static void key_press(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b, int32_t s, int playing, float sl)
 {
     if (playing)
-        key_snap(k, b, s);
+        key_snap(ctx, k, b, s);
     else {
         k->n = 0u;
         key_begin(k, b, s);
@@ -960,7 +960,7 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
     }
 }
 
-static void on_step(const brk_break_t *b)
+static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
 {
     uint32_t n = loop_steps(b), hl = n / 2u;
     const brk_step_t *p;
@@ -986,7 +986,7 @@ static void on_step(const brk_break_t *b)
     if (default_context.control.padset.gate_div != 0u || !(default_context.scheduler.step & 1))
         default_context.repeat.gate_pos = 0.0f;                 /* the gate starts with the default_context.scheduler.step (1/8: every other default_context.scheduler.step) */
     if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && default_context.event.steps_total >= K1->pending_at)
-        key_snapped(K1, b);              /* the layer's snap point (the pads leave it alone) */
+        key_snapped(ctx, K1, b);              /* the layer's snap point (the pads leave it alone) */
     if ((default_context.dbl.arm || default_context.dbl.on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a default_context.scheduler.step */
         uint32_t r = 2u + default_context.control.padset.dbl_rate % BRK_DBL_RATES;
         default_context.dbl.arm = 0u;
@@ -1012,7 +1012,7 @@ static void on_step(const brk_break_t *b)
         return;
     p = &default_context.control.pattern[default_context.scheduler.step];
     if (K0->pending != BRK_NO_SLICE && K0->pending_wait < 0.0f && default_context.event.steps_total >= K0->pending_at) {   /* the snap */
-        key_snapped(K0, b);
+        key_snapped(ctx, K0, b);
         if (default_context.repeat.roll_arm)
             roll_begin(b);
         return;
@@ -1133,34 +1133,34 @@ static void pads_changed(const brk_break_t *b, uint32_t now, float sl)
     }
 }
 
-static inline float grain_at(const brk_break_t *b, float p)   /* (round the break: a loop's grains run on) */
+static inline float grain_at(brk_engine_context_t *ctx, const brk_break_t *b, float p)   /* (round the break: a loop's grains run on) */
 {
     float n = (float)b->len;
     if (p >= n)
         p -= n;
     else if (p < 0.0f)
         p += n;
-    return hermite(b, p);
+    return hermite(ctx, b, p);
 }
 
 /* one sample of a voice: inc its speed, pf the pitch to read it at (1: as it runs). KEEP LENGTH with a pitch: two
  * grains half a cycle apart, each a triangle (the two sum to one), each reading pf times as fast from where the voice
  * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */
-static void voice_tick(const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va)
+static void voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va)
 {
     float x;
     if (!o->active)
         return;
     if (pf > 0.9999f && pf < 1.0001f)
-        x = hermite(b, o->pos);
+        x = hermite(ctx, b, o->pos);
     else {
-        float g = default_context.control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
+        float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
         float w0, w1, age;
         if (ph1 >= 1.0f)
             ph1 -= 1.0f;
         w0 = 1.0f - (ph0 > 0.5f ? 2.0f * ph0 - 1.0f : 1.0f - 2.0f * ph0);
         w1 = 1.0f - (ph1 > 0.5f ? 2.0f * ph1 - 1.0f : 1.0f - 2.0f * ph1);
-        x = grain_at(b, o->g_pos[0]) * w0 + grain_at(b, o->g_pos[1]) * w1;
+        x = grain_at(ctx, b, o->g_pos[0]) * w0 + grain_at(ctx, b, o->g_pos[1]) * w1;
         o->g_pos[0] += grain_step;
         o->g_pos[1] += grain_step;
         age = o->g_age + 1.0f;
@@ -1754,31 +1754,31 @@ static void ly_status(void)
 }
 
 /* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
-static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va)
+static void scr_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va)
 {
     const float A = 1.0f / (0.008f * (float)BRK_SR), STOP = 1.0f - 1.0f / (0.025f * (float)BRK_SR);
-    int held = (int)((default_context.scheduler.pads_now >> PAD_TAPESTOP) & 1u);
-    float T = (float)(default_context.control.jog - default_context.scratch.jog_origin) * norm * sl * 0.5f;   /* a detent: half a 16th of the record */
+    int held = (int)((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u);
+    float T = (float)(ctx->control.jog - ctx->scratch.jog_origin) * norm * sl * 0.5f;   /* a detent: half a 16th of the record */
     float dxf, dx, a = 0.0f, e = 0.0f, w = 0.0f, sp, gt, n = (float)b->len;
     uint32_t k;
-    if (default_context.scratch.initializing) {                      /* the record's own spin when the hand came down */
-        default_context.scratch.initializing = 0u;
-        default_context.scratch.velocity = norm * default_context.modifier.tape_speed;
-        default_context.scratch.gain = 1.0f;
+    if (ctx->scratch.initializing) {                      /* the record's own spin when the hand came down */
+        ctx->scratch.initializing = 0u;
+        ctx->scratch.velocity = norm * ctx->modifier.tape_speed;
+        ctx->scratch.gain = 1.0f;
     }
-    default_context.scratch.target += (T - default_context.scratch.target) * A;
-    dxf = (default_context.scratch.target - default_context.scratch.position) * A;
-    default_context.scratch.position += dxf;
-    if (held && default_context.scratch.on == 1u)
-        default_context.scratch.velocity *= STOP;                  /* the hand stops the record */
+    ctx->scratch.target += (T - ctx->scratch.target) * A;
+    dxf = (ctx->scratch.target - ctx->scratch.position) * A;
+    ctx->scratch.position += dxf;
+    if (held && ctx->scratch.on == 1u)
+        ctx->scratch.velocity *= STOP;                  /* the hand stops the record */
     else {                               /* let go: back to its speed in the SPIN UP setting's time */
-        float k2 = 3.0f / (brk_clampf(default_context.control.padset.spin_steps, 0.25f, 8.0f) * sl);
-        default_context.scratch.velocity += (norm - default_context.scratch.velocity) * (k2 > 1.0f ? 1.0f : k2);
+        float k2 = 3.0f / (brk_clampf(ctx->control.padset.spin_steps, 0.25f, 8.0f) * sl);
+        ctx->scratch.velocity += (norm - ctx->scratch.velocity) * (k2 > 1.0f ? 1.0f : k2);
     }
-    dx = dxf + default_context.scratch.velocity;
+    dx = dxf + ctx->scratch.velocity;
     for (k = 0; k < 2u; k++) {
-        voice_t *o = &default_context.voice.voices[k];
-        voice_tick(b, o, dx, 1.0f, &a, &e, &w);
+        voice_t *o = &ctx->voice.voices[k];
+        voice_tick(ctx, b, o, dx, 1.0f, &a, &e, &w);
         while (o->pos < 0.0f)            /* round the break, either way */
             o->pos += n;
         while (o->pos >= n)
@@ -1786,41 +1786,41 @@ static void scr_tick(const brk_break_t *b, float norm, float sl, float *acc, flo
     }
     sp = brk_absf(dx) / (norm > 1e-6f ? norm : 1e-6f);
     gt = (sp - 0.04f) * 4.5f;            /* quiet as it crawls, silent nearly stopped; the fader */
-    gt = held && default_context.control.cut ? 0.0f : gt < 0.0f ? 0.0f : gt > 1.0f ? 1.0f : gt;
-    default_context.scratch.gain += (gt - default_context.scratch.gain) * 0.02f;
-    *acc += a * default_context.scratch.gain;
-    *ea += e * default_context.scratch.gain;
-    *va += w * default_context.scratch.gain;
-    default_context.scratch.record_position += dx;
-    default_context.scratch.speed = dx / (norm > 1e-6f ? norm : 1e-6f);
-    if (!held && brk_absf(T - default_context.scratch.position) < 1.0f && brk_absf(default_context.scratch.velocity - norm) < 0.002f * norm)
-        default_context.scratch.on = 0u;                     /* back at speed: the sequencer has it again (it counted on) */
+    gt = held && ctx->control.cut ? 0.0f : gt < 0.0f ? 0.0f : gt > 1.0f ? 1.0f : gt;
+    ctx->scratch.gain += (gt - ctx->scratch.gain) * 0.02f;
+    *acc += a * ctx->scratch.gain;
+    *ea += e * ctx->scratch.gain;
+    *va += w * ctx->scratch.gain;
+    ctx->scratch.record_position += dx;
+    ctx->scratch.speed = dx / (norm > 1e-6f ? norm : 1e-6f);
+    if (!held && brk_absf(T - ctx->scratch.position) < 1.0f && brk_absf(ctx->scratch.velocity - norm) < 0.002f * norm)
+        ctx->scratch.on = 0u;                     /* back at speed: the sequencer has it again (it counted on) */
 }
 
 /* where in b the voices read now and until the next default_context.scheduler.bar line or so: from the lowest sample a voice reads (its window's
  * start, if it loops or plays backwards) to the highest (its window's end then; a voice running forwards, a 16th of
  * the break's two bars ahead of it); [len, len) when none is. What a break change mustn't write over while b plays */
-static void read_span_of(const voice_t *o, float ahead, float *lo, float *hi)
+static void read_span_of(brk_engine_context_t *ctx, const voice_t *o, float ahead, float *lo, float *hi)
 {
     float x = o->pos, y;
     if (!o->active)
         return;
     if ((o->loop || o->dir < 0.0f) && o->lo < x)
         x = o->lo;                       /* (it turns back to its window's start) */
-    if (default_context.control.keep) {                        /* KEEP LENGTH's grains (pitched) lag the voice by a grain at most; left
+    if (ctx->control.keep) {                        /* KEEP LENGTH's grains (pitched) lag the voice by a grain at most; left
                                           * further behind they're idle (no pitch: the voice reads at pos) */
-        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * default_context.control.grain)
+        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * ctx->control.grain)
             x = o->g_pos[0];
-        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * default_context.control.grain)
+        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * ctx->control.grain)
             x = o->g_pos[1];
     }
-    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + 2.0f * default_context.control.grain;
+    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + 2.0f * ctx->control.grain;
     if (x < *lo)
         *lo = x;
     if (y > *hi)
         *hi = y;
 }
-static void read_span(const brk_break_t *b, uint32_t *lo, uint32_t *hi)
+static void read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi)
 {
     float l, h, ahead;
     *lo = *hi = b ? b->len : 0u;
@@ -1829,10 +1829,10 @@ static void read_span(const brk_break_t *b, uint32_t *lo, uint32_t *hi)
     l = (float)b->len;
     h = 0.0f;
     ahead = (float)b->len / 16.0f;       /* (two of its 16ths: the rest of this one at any tempo, and some) */
-    read_span_of(&default_context.voice.voices[0], ahead, &l, &h);
-    read_span_of(&default_context.voice.voices[1], ahead, &l, &h);
-    read_span_of(&default_context.voice.layer_voices[0], ahead, &l, &h);
-    read_span_of(&default_context.voice.layer_voices[1], ahead, &l, &h);
+    read_span_of(ctx, &ctx->voice.voices[0], ahead, &l, &h);
+    read_span_of(ctx, &ctx->voice.voices[1], ahead, &l, &h);
+    read_span_of(ctx, &ctx->voice.layer_voices[0], ahead, &l, &h);
+    read_span_of(ctx, &ctx->voice.layer_voices[1], ahead, &l, &h);
     if (h <= 0.0f)
         return;                          /* (none) */
     l -= 4.0f;                           /* (Hermite's reach) */
@@ -1843,9 +1843,10 @@ static void read_span(const brk_break_t *b, uint32_t *lo, uint32_t *hi)
 
 void brk_render(float *out, uint32_t n)
 {
+    brk_engine_context_t *ctx = &default_context;
     const brk_break_t *b;
     uint32_t i, pads = default_context.control.pads, chg_at = n;
-    float sl = step_len(), inc, pf, half, ratio, sw = brk_clampf(default_context.control.swing, 0.5f, 0.75f);
+    float sl = step_len(ctx), inc, pf, half, ratio, sw = brk_clampf(default_context.control.swing, 0.5f, 0.75f);
     int playing = default_context.control.playing, keep = default_context.control.keep;
     default_context.lifecycle.render_count++;
     for (i = 0; i < 2u; i++) {
@@ -1942,7 +1943,7 @@ void brk_render(float *out, uint32_t n)
             lane_t *k = lane_for(b, e.slice);
             default_context.scheduler.held_mask |= 1u << e.slice;
             k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);   /* (its velocity, squared: 8 of 16 is -12 dB) */
-            key_press(k, b, e.slice, playing, sl);
+            key_press(ctx, k, b, e.slice, playing, sl);
         } else {
             uint32_t j;
             default_context.scheduler.held_mask &= ~(1u << e.slice);
@@ -1966,7 +1967,7 @@ void brk_render(float *out, uint32_t n)
                     int32_t t = 0;
                     while (!((m >> t) & 1u))
                         t++;
-                    key_press(k, b, t, playing, sl);
+                    key_press(ctx, k, b, t, playing, sl);
                 }
             }
         }
@@ -2060,7 +2061,7 @@ void brk_render(float *out, uint32_t n)
                     } else
                         default_context.handoff.cut_active_dest = 0;
                 }
-                on_step(b);
+                on_step(ctx, b);
                 if (default_context.event.step_count < EV_MAX) {
                     default_context.event.step_offsets[default_context.event.step_count] = (uint16_t)i;
                     default_context.event.step_indices[default_context.event.step_count++] = (uint8_t)(default_context.event.steps_total & 15u);
@@ -2122,7 +2123,7 @@ void brk_render(float *out, uint32_t n)
                 if (k->pending != BRK_NO_SLICE && k->pending_wait >= 0.0f && playing && go) {
                     k->pending_wait -= 1.0f;   /* a snap less than a default_context.scheduler.step (or OFF): its moment */
                     if (k->pending_wait <= 0.0f)
-                        key_snapped(k, b);
+                        key_snapped(ctx, k, b);
                 }
                 if (k->slice >= 0 && go) {   /* the key loop: its window again, every steps 16ths */
                     k->left -= 1.0f;
@@ -2182,7 +2183,7 @@ void brk_render(float *out, uint32_t n)
             }
         }
         if (default_context.scratch.on)                      /* SCRATCH: the record under the hand */
-            scr_tick(b, ratio * half, sl, &acc, &ea, &va);
+            scr_tick(&default_context, b, ratio * half, sl, &acc, &ea, &va);
         else {
             float di = inc, dp = pf;
             if (DBL_HELD() && default_context.control.padset.dbl_mode % BRK_DBL_MODES == DBL_SPEED) {   /* DOUBLE's SPEED */
@@ -2193,16 +2194,16 @@ void brk_render(float *out, uint32_t n)
             }
             if (default_context.glitch.on && default_context.glitch.kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
                 float a = 0.0f;
-                voice_tick(b, &default_context.voice.voices[0], di, dp, &a, &ea, &va);
-                voice_tick(b, &default_context.voice.voices[1], di, dp, &a, &ea, &va);
+                voice_tick(&default_context, b, &default_context.voice.voices[0], di, dp, &a, &ea, &va);
+                voice_tick(&default_context, b, &default_context.voice.voices[1], di, dp, &a, &ea, &va);
                 if (++default_context.glitch.crush_counter >= 6u) {
                     default_context.glitch.crush_counter = 0u;
                     default_context.glitch.held_sample = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
                 }
                 acc += default_context.glitch.held_sample;
             } else {
-                voice_tick(b, &default_context.voice.voices[0], di, dp, &acc, &ea, &va);
-                voice_tick(b, &default_context.voice.voices[1], di, dp, &acc, &ea, &va);
+                voice_tick(&default_context, b, &default_context.voice.voices[0], di, dp, &acc, &ea, &va);
+                voice_tick(&default_context, b, &default_context.voice.voices[1], di, dp, &acc, &ea, &va);
             }
         }
         if (default_context.voice.layer_voices[0].active | default_context.voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
@@ -2211,8 +2212,8 @@ void brk_render(float *out, uint32_t n)
                 linc *= lpf;
                 lpf = 1.0f;
             }
-            voice_tick(b, &default_context.voice.layer_voices[0], linc, lpf, &acc, &ea, &va);
-            voice_tick(b, &default_context.voice.layer_voices[1], linc, lpf, &acc, &ea, &va);
+            voice_tick(&default_context, b, &default_context.voice.layer_voices[0], linc, lpf, &acc, &ea, &va);
+            voice_tick(&default_context, b, &default_context.voice.layer_voices[1], linc, lpf, &acc, &ea, &va);
         }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
@@ -2299,7 +2300,7 @@ void brk_render(float *out, uint32_t n)
     default_context.lifecycle.status.steps = default_context.event.steps_total;
     default_context.lifecycle.status.silent_at = default_context.lifecycle.change_silent_render;
     default_context.lifecycle.status.to_next = default_context.timing.to_next > 0.0f ? (uint32_t)default_context.timing.to_next : 0u;
-    read_span(b, &default_context.lifecycle.status.read_lo, &default_context.lifecycle.status.read_hi);
+    read_span(&default_context, b, &default_context.lifecycle.status.read_lo, &default_context.lifecycle.status.read_hi);
     default_context.lifecycle.status.rnd_at = default_context.random.last_roll;
     default_context.lifecycle.status.rnd_grid = default_context.random.grid_slice;
     default_context.lifecycle.status.rnd_slice = default_context.random.selected_slice;
@@ -2704,7 +2705,7 @@ uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max)
 
 void brk_sync(uint32_t n24, float age)
 {
-    float sl = step_len(), len, pos, err;
+    float sl = step_len(&default_context), len, pos, err;
     if (!default_context.control.playing || !default_context.event.steps_total || !default_context.repeat.step_length)
         return;
     len = (float)default_context.repeat.step_length;
@@ -2734,4 +2735,4 @@ void brk_sync(uint32_t n24, float age)
         default_context.timing.to_next = 1.0f;
 }
 
-uint32_t brk_step_len_samples(void) { return (uint32_t)step_len(); }
+uint32_t brk_step_len_samples(void) { return (uint32_t)step_len(&default_context); }
