@@ -1,7 +1,7 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after FX context API PR #37  
+**Audited revision:** SDK main after playback event-state PR #41 (2026-12-13)  
 **Scope:** playback/transport in src/engine/brk.c and FX in src/engine/brk_fx.c.
 
 ## Executive finding
@@ -16,8 +16,8 @@ The remaining migration is not a mechanical global-to-struct rewrite. It must pr
 |---|---|---|
 | Control mailboxes | p_tempo, p_pitch, p_swing, p_playing, p_reset, p_gen, p_ps, p_keys, p_slx, p_cut, p_half, p_rnd, p_glt, p_phrase, p_gate, p_snap, p_grain | Per-engine control state with explicit publication and block-boundary snapshot semantics. |
 | Musical scheduler | pat, step, last_slice, to_next, sync_rate, tape, gate_amp, roll_*, rat_*, gate_pos, step_in_len, phrase counters | Per-engine render-owned timeline state. |
-| Key and chromatic events | q, chrom_q and associated indices/counters | Per-engine bounded queues; preserve producer assumptions and ordering. |
-| Clock/event output | clk_off/clk_cnt/clk_left/clk_k, ev_off/ev_idx/ev_cnt, rev_off/rev_bits, steps_total | Per-engine event buffers and counters; define when consumers may read snapshots. |
+| Key and chromatic events | `event_state.keys`, `event_state.chromatic` and producer/consumer indices | **Grouped in private `brk_event_state_t` (PR #41).** Still one file-static instance; the queue remains single-producer and publication semantics are unchanged. |
+| Clock/event output | `event_state.clock_*`, `step_*`, `role_*`, `block_sample`, `steps_total` | **Grouped in private `brk_event_state_t` (PR #41).** Still one file-static instance; output snapshots and consumers remain on the legacy singleton API. |
 | Voices and lanes | v, lv, kl, cur and voice/decoder state | Per-engine playback voices and lane state; no cross-context pointers into another engine. |
 | Performance state | scratch/jog, half-pitch, random, glitch, chromatic, split and roll state | Per-engine performance controls and DSP state. |
 | Layer playback | ly_src, ly_ck, ly_l, ly_ld, ly_lv_loop, ly_s, p_sinst, sq, cut_shot_active | Per-engine source descriptors, decoder state, voice pools and pending events. Source PCM remains caller-owned. |
@@ -41,9 +41,13 @@ The FX subsystem in src/engine/brk_fx.c now stores its mutable graph and DSP sta
 
 The per-call render view is non-owning. Reverb memory is embedded in the context. DUB delay memory and external pad-slot state are caller-provided and must be unique per context. Source/layer PCM remains caller-owned and must remain valid while referenced.
 
-The public entry points are brk_fx_context_size(), brk_fx_context_init() and the brk_fx_*_ctx family. Existing brk_fx_* calls remain compatibility wrappers over the default static FX context. The implementation does not switch a global active-context pointer.
+The public entry points are `brk_fx_context_size()`, `brk_fx_context_init()` and the `brk_fx_*_ctx` family. Existing `brk_fx_*` calls remain compatibility wrappers over the default static FX context. The implementation does not switch a global active-context pointer.
 
-A three-context regression applies a DRIVE chain to one context and verifies two untouched contexts remain sample-identical when rendered with the same input. Host, ASan/UBSan and AArch64 CI are required. This is a focused isolation test, not yet a complete long-run stress test for DUB tails, pad state, all route combinations or concurrent publication.
+## Playback event state: first ownership extraction implemented
+
+PR #41 groups the key/chromatic event queues and indices, MIDI clock offsets/phase, step and role event snapshots, block sample index, and total step counter into a private `brk_event_state_t` in `brk.c`. Render and control functions now address these fields through that owner. The static owner is initialized with the same initial chromatic sample and MIDI clock phase as the former globals; reset and queue publication behaviour are preserved. This is a state-ownership boundary only: it does not yet make playback state caller-owned or multi-instance.
+
+A three-context regression now gives each context its own FX object, DUB delay buffer and pad-state workspace. It activates a pad and DRIVE chain in one context, verifies the other contexts' pad state remains untouched, and checks untouched contexts remain sample-identical when rendered with the same input. Host, ASan/UBSan and AArch64 CI pass. This is focused isolation coverage, not yet a complete long-run stress test for DUB tails, all route combinations or concurrent publication.
 
 ## Design constraints
 
