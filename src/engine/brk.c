@@ -223,13 +223,25 @@ static struct { int8_t shot; uint8_t q, note; } sh_pend[BRK_LY_SV];
 static volatile uint16_t sq[SQ_LEN];    /* shot[0..3] | down[4] | MIDI note[5..11] */
 static volatile uint32_t sq_w, sq_r;
 static float ly_cut = 1.0f, ly_lgain = 1.0f, ly_sgain = 1.0f, *ov_out, *sh_out, ly_ys;
-/* Fill-assisted break handoff. The main loop publishes the destination before the request word; the render owns
- * the active shot and destination from the next bar boundary until the sample-accurate landing. */
-static const brk_break_t *volatile p_cut_dest;
-static volatile uint32_t p_cut_req;
-static const brk_break_t *volatile cut_dest;
-static int32_t cut_shot_active = -1;
-static uint8_t cut_done;
+/* Break handoff and sample-guard publication. These fields share one ownership domain:
+ * control publishes pending ranges/requests; the render snapshots guards and completes handoffs. */
+typedef struct {
+    const brk_break_t * volatile cut_request_dest;
+    volatile uint32_t cut_request;
+    const brk_break_t * volatile cut_active_dest;
+    int32_t cut_active_shot;
+    uint8_t cut_complete;
+    const brk_break_t * volatile guard_break[2];
+    volatile uint32_t guard_lo[2], guard_hi[2];
+    const brk_break_t *guard_snapshot_break[2];
+    int32_t guard_snapshot_lo[2], guard_snapshot_hi[2];
+    const brk_break_t * volatile window_break, * volatile window_head;
+    volatile uint32_t window_lo, window_hi;
+    const brk_break_t *window_snapshot_break, *window_snapshot_head;
+    int32_t window_snapshot_lo, window_snapshot_hi;
+    const brk_break_t * volatile rebase_from, * volatile rebase_to;
+} brk_handoff_state_t;
+static brk_handoff_state_t handoff_state = {.cut_active_shot = -1};
 static volatile uint32_t p_ov_on;
 static brk_ly_status_t ly_st;
 static int was_playing;                  /* the transport at the last render: a stop fades the break out */
@@ -250,19 +262,7 @@ static inline float pcm_at(const brk_break_t *b, int32_t i)
     return (float)b->pcm[i];
 }
 
-/* a break change in progress (brk_guard): samples [lo, hi) of a break that the main loop is writing, or hasn't
- * written yet, read as silence (a block's copy: the main loop sets it before it writes) */
-static const brk_break_t *volatile p_gd_b[2];
-static volatile uint32_t p_gd_lo[2], p_gd_hi[2];
-static const brk_break_t *gd_b[2];
-static int32_t gd_lo[2], gd_hi[2];
-/* and a break that is only a window of itself (brk_rebase: its samples [lo, hi) kept elsewhere while the pool is
- * rewritten, brk_window): the rest of it reads as silence */
-static const brk_break_t *volatile p_gw_b, *volatile p_gw_hb;
-static volatile uint32_t p_gw_lo, p_gw_hi;
-static const brk_break_t *gw_b, *gw_hb;  /* gw_hb: its head [0, gw_hb->len) too, kept beside (a loop running round) */
-static int32_t gw_lo, gw_hi;
-static const brk_break_t *volatile p_rb_from, *volatile p_rb_to;   /* brk_rebase: one for the other, voices kept */
+/* Guard and rebase fields are part of handoff_state above. */
 
 /* 4-point Hermite (PRD E-1) */
 static inline float hermite(const brk_break_t *b, float pos)
