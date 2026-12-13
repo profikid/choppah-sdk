@@ -384,6 +384,7 @@ static void setup_layer_context(brk_engine_context_t *ctx, const brk_break_t *b,
     configure(ctx, b, tempo, pitch, seed);
     brk_overlay_on_ctx(ctx, 1);
     brk_ly_voices_ctx(ctx, 1u, 0u);
+    brk_ly_gain_ctx(ctx, 1.0f, 1.0f);
     brk_ly_loop_ctx(ctx, 0u, adpcm, 2048u, 1u);
     brk_ly_loop_cfg_ctx(ctx, 0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 0u));
     brk_ly_want_ctx(ctx, 0u, 1, LYQ_NOW);
