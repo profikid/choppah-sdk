@@ -12,6 +12,8 @@
 #define BLOCK 256u
 #define BLOCKS 32u
 #define FRAMES (BLOCK * BLOCKS)
+#define DUB_BLOCKS 96u
+#define DUB_FRAMES (BLOCK * DUB_BLOCKS)
 
 static int failures;
 
@@ -149,7 +151,7 @@ static void configure_dub_context(brk_fx_context_t *ctx, int16_t *delay, uint32_
     settings.slot[0] = slot;
     brk_fx_set_ctx(ctx, &settings);
     brk_fx_dub_preset(0u, &dub);
-    dub.division = BRK_DLY_DIVS; /* shortest explicit millisecond delay for a bounded tail fixture */
+    dub.division = 0u; /* 1/8 note: exercise a real musical repeat, not the 1 ms edge case */
     dub.feedback = feedback;
     dub.mix = 1.0f;
     dub.input = 1.0f;
@@ -162,10 +164,10 @@ static void render_dub_impulse(brk_fx_context_t *ctx, float *left, float *right)
 {
     float in[BLOCK];
     uint32_t block, i;
-    for (block = 0; block < BLOCKS; block++) {
+    for (block = 0; block < DUB_BLOCKS; block++) {
         for (i = 0; i < BLOCK; i++)
             in[i] = (block == 0u && i == 0u) ? 0.8f : 0.0f;
-        brk_fx_process_ctx(ctx, 0, in, 0, 0, 0,
+        brk_fx_process_ctx(ctx, in, 0, 0, 0, 0,
                            left + block * BLOCK, right + block * BLOCK, BLOCK, 0u);
     }
 }
@@ -179,8 +181,8 @@ static void test_fx_dub_audio_context_isolation(void)
     void *mem_b = aligned_storage(bytes, 8u, &raw_b);
     brk_fx_context_t *a, *b;
     int16_t *delay_a = 0, *delay_b = 0;
-    float ref_la[FRAMES], ref_ra[FRAMES], ref_lb[FRAMES], ref_rb[FRAMES];
-    float alt_la[FRAMES], alt_ra[FRAMES], alt_lb[FRAMES], alt_rb[FRAMES];
+    float ref_la[DUB_FRAMES], ref_ra[DUB_FRAMES], ref_lb[DUB_FRAMES], ref_rb[DUB_FRAMES];
+    float alt_la[DUB_FRAMES], alt_ra[DUB_FRAMES], alt_lb[DUB_FRAMES], alt_rb[DUB_FRAMES];
     uint32_t i;
     float tail_a = 0.0f, tail_b = 0.0f, worst = 0.0f;
 
@@ -207,13 +209,12 @@ static void test_fx_dub_audio_context_isolation(void)
     render_dub_impulse(b, ref_lb, ref_rb);
 
     /* The dry impulse is over; later energy proves that each context ran its own DUB tail. */
-    for (i = BLOCK * 2u; i < FRAMES; i++) {
+    for (i = BLOCK * 2u; i < DUB_FRAMES; i++) {
         float v = fabsf(ref_la[i]) + fabsf(ref_ra[i]);
         if (v > tail_a) tail_a = v;
         v = fabsf(ref_lb[i]) + fabsf(ref_rb[i]);
         if (v > tail_b) tail_b = v;
     }
-    fprintf(stderr, "DUB tail diagnostic: A=%g B=%g levels=%g/%g\\n", (double)tail_a, (double)tail_b, (double)brk_fx_dub_level_ctx(a, BRK_DUB_CHAIN), (double)brk_fx_dub_level_ctx(b, BRK_DUB_CHAIN));
     CHECK(tail_a > 1e-5f && tail_b > 1e-5f,
           "each caller-owned DUB context produces an audible delayed tail");
 
@@ -221,15 +222,15 @@ static void test_fx_dub_audio_context_isolation(void)
     b = brk_fx_context_init(mem_b, bytes);
     configure_dub_context(a, delay_a, delay_samples, 120.0f, 0.72f);
     configure_dub_context(b, delay_b, delay_samples, 174.0f, 0.58f);
-    for (i = 0; i < BLOCKS; i++) {
+    for (i = 0; i < DUB_BLOCKS; i++) {
         float in[BLOCK];
         uint32_t j;
         for (j = 0; j < BLOCK; j++)
             in[j] = (i == 0u && j == 0u) ? 0.8f : 0.0f;
-        brk_fx_process_ctx(a, 0, in, 0, 0, 0, alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
-        brk_fx_process_ctx(b, 0, in, 0, 0, 0, alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(a, in, 0, 0, 0, 0, alt_la + i * BLOCK, alt_ra + i * BLOCK, BLOCK, 0u);
+        brk_fx_process_ctx(b, in, 0, 0, 0, 0, alt_lb + i * BLOCK, alt_rb + i * BLOCK, BLOCK, 0u);
     }
-    for (i = 0; i < FRAMES; i++) {
+    for (i = 0; i < DUB_FRAMES; i++) {
         float d = fabsf(ref_la[i] - alt_la[i]);
         if (d > worst) worst = d;
         d = fabsf(ref_ra[i] - alt_ra[i]);
