@@ -148,10 +148,13 @@ typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
 /* each slot's extras (brk_fxx_t) as set, its modulator and its meters (kept across effect changes) */
 #define SHED_BLOCKS 344u                 /* 2 s of blocks: a shed slot comes back after that, clear */
-static volatile uint32_t shed_hit;       /* the platform: a render ran over 90 % */
-static uint32_t shed_lv, shed_n;         /* slots shed now (from the chain's end), blocks till one comes back */
-void brk_fx_overload(void) { shed_hit = 1u; }
-uint32_t brk_fx_shed(void) { return shed_lv; }
+typedef struct {
+    volatile uint32_t overload;          /* platform signal: a render ran over 90 % */
+    uint32_t level, blocks_remaining;    /* slots shed from the chain's end; blocks till one comes back */
+} fx_load_state_t;
+static fx_load_state_t fx_load;
+void brk_fx_overload(void) { fx_load.overload = 1u; }
+uint32_t brk_fx_shed(void) { return fx_load.level; }
 void brk_fx_watch(uint32_t slot) { slot_state_pool.watch = slot; }
 /* Per-slot modulator state is part of fx_slot_state_pool_t. */
 static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
@@ -399,6 +402,7 @@ typedef struct {
     fx_master_state_t *master;
     reverb_state_t *reverb;
     dub_pool_t *dub;
+    fx_load_state_t *load;
 } fx_runtime_context_t;
 
 BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
@@ -1557,7 +1561,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
 {
     uint32_t k, i;
     fx_block_state_t block = {0};
-    fx_runtime_context_t runtime = {&slot_state_pool, &fx_master, &rv_state, &dub_pool};
+    fx_runtime_context_t runtime = {&slot_state_pool, &fx_master, &rv_state, &dub_pool, &fx_load};
     svf_c djc;
     float dj, dj_hz, wet;
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
@@ -1617,16 +1621,16 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
         mod_block(&runtime, k, n, xx.x);
         slot_block(&runtime, &block, k, xx.x);
     }
-    if (shed_hit && (!shed_lv || shed_n < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
-        if (shed_lv < BRK_FX_ALL)
-            shed_lv++;
-        shed_n = SHED_BLOCKS;
-    } else if (shed_lv && !--shed_n) {   /* 2 s clear: one back */
-        shed_lv--;
-        shed_n = SHED_BLOCKS;
+    if (runtime.load->overload && (!runtime.load->level || runtime.load->blocks_remaining < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
+        if (runtime.load->level < BRK_FX_ALL)
+            runtime.load->level++;
+        runtime.load->blocks_remaining = SHED_BLOCKS;
+    } else if (runtime.load->level && !--runtime.load->blocks_remaining) {   /* 2 s clear: one back */
+        runtime.load->level--;
+        runtime.load->blocks_remaining = SHED_BLOCKS;
     }
-    shed_hit = 0u;
-    for (k = BRK_FX_ALL, i = shed_lv; k-- > 0u && i;)   /* the last ones on, bypassed (the pads first) */
+    runtime.load->overload = 0u;
+    for (k = BRK_FX_ALL, i = runtime.load->level; k-- > 0u && i;)   /* the last ones on, bypassed (the pads first) */
         if (slot_state_pool.config[k].on) {
             slot_state_pool.config[k].on = 0u;
             i--;
