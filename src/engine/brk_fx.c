@@ -135,9 +135,13 @@ static slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->chain[k] : pool->external[k - BRK_FX_SAVED];
 }
-/* this block's hits (brk_fx_hits): the steps (offset, the bar's 16th) and the slices (offset, role bits) */
-static uint16_t hit_soff[BG_HITS], hit_roff[BG_HITS];
-static uint8_t hit_sidx[BG_HITS], hit_rbits[BG_HITS], hit_ns, hit_nr;
+/* Pending trigger input copied into the render block before slot setup. */
+typedef struct {
+    uint16_t step_offset[BG_HITS], role_offset[BG_HITS];
+    uint8_t step_index[BG_HITS], role_bits[BG_HITS];
+    uint8_t step_count, role_count;
+} fx_hit_state_t;
+static fx_hit_state_t pending_hits;
 typedef char pad_st_fits[sizeof(slot_st_t) <= BRK_PAD_ST_BYTES ? 1 : -1];
 /* the pads' voices (PRD B-55): their slots as set, which are on; the render's copies, each one's gate (eased), its
  * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
@@ -719,15 +723,15 @@ void brk_fx_hits(const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const u
                  uint32_t nr)
 {
     uint32_t i;
-    hit_ns = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
-    hit_nr = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
-    for (i = 0; i < hit_ns; i++) {
-        hit_soff[i] = soff[i];
-        hit_sidx[i] = sidx[i];
+    pending_hits.step_count = (uint8_t)(ns < BG_HITS ? ns : BG_HITS);
+    pending_hits.role_count = (uint8_t)(nr < BG_HITS ? nr : BG_HITS);
+    for (i = 0; i < pending_hits.step_count; i++) {
+        pending_hits.step_offset[i] = soff[i];
+        pending_hits.step_index[i] = sidx[i];
     }
-    for (i = 0; i < hit_nr; i++) {
-        hit_roff[i] = roff[i];
-        hit_rbits[i] = rbits[i];
+    for (i = 0; i < pending_hits.role_count; i++) {
+        pending_hits.role_offset[i] = roff[i];
+        pending_hits.role_bits[i] = rbits[i];
     }
 }
 
@@ -848,6 +852,7 @@ void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m)
         *(brk_mbc_t *)&slot_state_pool.mbc[slot] = *m;   /* (whole, as brk_fx_set: the render copies it per block) */
 }
 typedef struct {
+    fx_hit_state_t hits;
     uint32_t sample_index;
     uint8_t reverb_taken;
     float cur_throw, cur_verb;
@@ -1063,14 +1068,14 @@ BRK_COLD static void slot_block(fx_slot_state_pool_t *pool, reverb_state_t *r, f
         c->ntg = 0u;
         if (trig == BG_STEP) {           /* the pattern's 16ths of the bar */
             uint32_t pat = BRK_BG_PAT[brk_idx(p0, BRK_BG_PATS)];
-            for (j = 0; j < hit_ns; j++)
-                if (pat >> (hit_sidx[j] & 15u) & 1u)
-                    c->tg[c->ntg++] = hit_soff[j];
+            for (j = 0; j < block->hits.step_count; j++)
+                if (pat >> (block->hits.step_index[j] & 15u) & 1u)
+                    c->tg[c->ntg++] = block->hits.step_offset[j];
         } else if (trig == BG_SLICE) {   /* the slices of its role (the Slice Map's) */
             uint32_t m = BRK_BG_ROLE[brk_idx(p0, BRK_BG_ROLES)];
-            for (j = 0; j < hit_nr; j++)
-                if (hit_rbits[j] & m)
-                    c->tg[c->ntg++] = hit_roff[j];
+            for (j = 0; j < block->hits.role_count; j++)
+                if (block->hits.role_bits[j] & m)
+                    c->tg[c->ntg++] = block->hits.role_offset[j];
         }
         s->mb_n = 0u;
         break;
@@ -1543,6 +1548,7 @@ void brk_fx_process(const float *in, const float *thru, const float *echo, const
     float dj, dj_hz, wet;
     int dj_hp, throw = (pads >> PAD_FILTER) & 1u, dub_on = (pads >> PAD_DUB) & 1u;
     uint32_t pads_on;
+    block.hits = pending_hits;
     fx = *(const brk_fx_t *)&p_fx;
     for (k = 0; k < BRK_FX_SLOTS - BRK_FX_SAVED; k++)
         slot_state_pool.ext_render[k] = *(const brk_fxslot_t *)&slot_state_pool.ext_settings[k];
