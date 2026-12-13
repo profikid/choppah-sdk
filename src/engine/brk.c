@@ -47,12 +47,7 @@ const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u,
 const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};
 
 typedef struct { int8_t slice; uint8_t down; uint8_t vel; } kev_t;   /* vel: 1..16 (16 full) */
-static kev_t q[QLEN];
-static volatile uint32_t q_w, q_r;       /* the main loop writes q_w, the render q_r */
 typedef struct { uint8_t key; int8_t pitch; uint8_t down; } chrom_ev_t;
-static chrom_ev_t chrom_q[QLEN];
-static volatile uint32_t chrom_w, chrom_r;
-static volatile int p_chrom_sample = -1;
 
 /* ----------------------------------------------------------------- render --- */
 typedef struct {
@@ -160,18 +155,26 @@ static volatile uint32_t p_phrase;       /* the split's PHRASE (brk_phrase): bit
 static uint32_t phr_bar;                 /* bar lines since PLAY (the phrase's place) */
 /* MIDI clock */
 #define CLK_MAX 32u
-static uint16_t clk_off[CLK_MAX];        /* the last render's ticks: their sample offsets */
-static uint32_t clk_cnt;
-static float clk_left;                   /* samples to the next tick */
-static uint32_t clk_k = 12u;             /* ticks given in this pair of 16ths (12: done until the next pair) */
 #define EV_MAX 8u
-static uint16_t ev_off[EV_MAX];          /* the last render's steps: offsets and places in the bar */
-static uint8_t ev_idx[EV_MAX];
-static uint32_t ev_cnt;
-static uint16_t rev_off[EV_MAX];         /* the last render's slices begun: offsets and their role bits (BAND GATE) */
-static uint8_t rev_bits[EV_MAX];
-static uint32_t rev_cnt, blk_i;          /* (blk_i: the sample of the block the render is on) */
-static uint32_t steps_total;             /* steps begun since the reset (the outside clock counts from its start) */
+typedef struct {
+    kev_t keys[QLEN];
+    volatile uint32_t key_write, key_read;
+    chrom_ev_t chromatic[QLEN];
+    volatile uint32_t chromatic_write, chromatic_read;
+    volatile int chromatic_sample;
+    uint16_t clock_offsets[CLK_MAX];
+    uint32_t clock_count;
+    float clock_left;
+    uint32_t clock_phase;
+    uint16_t step_offsets[EV_MAX];
+    uint8_t step_indices[EV_MAX];
+    uint32_t step_count;
+    uint16_t role_offsets[EV_MAX];
+    uint8_t role_bits[EV_MAX];
+    uint32_t role_count, block_sample;
+    uint32_t steps_total;
+} brk_event_state_t;
+static brk_event_state_t event_state = {.chromatic_sample = -1, .clock_phase = 12u};
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
  * jump starts from the mark before it (every OV_CK, all the loops' marks in ly_ck) */
@@ -423,9 +426,9 @@ static void voice_start(const brk_break_t *b, int32_t s, int rev, float at, floa
 
 static void role_ev(int32_t s)            /* slice s begins now: its roles, for the effects (brk_role_events) */
 {
-    if (rev_cnt < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && p_roles[s]) {
-        rev_off[rev_cnt] = (uint16_t)blk_i;
-        rev_bits[rev_cnt++] = p_roles[s];
+    if (event_state.role_count < EV_MAX && s >= 0 && s < (int32_t)BRK_MAX_SLICES && p_roles[s]) {
+        event_state.role_offsets[event_state.role_count] = (uint16_t)event_state.block_sample;
+        event_state.role_bits[event_state.role_count++] = p_roles[s];
     }
 }
 static void trigger(const brk_break_t *b, int32_t s, int rev)
@@ -650,11 +653,11 @@ static void key_snap(lane_t *k, const brk_break_t *b, int32_t s)
     float sps = (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices, snap = p_snap * sps, pos, target;
     k->pending = s;
     k->pending_wait = -1.0f;
-    if (!steps_total || !step_in_len) {  /* not begun yet: the first step */
-        k->pending_at = steps_total;
+    if (!event_state.steps_total || !step_in_len) {  /* not begun yet: the first step */
+        k->pending_at = event_state.steps_total;
         return;
     }
-    pos = (float)(steps_total - 1u) + ((float)step_in_len - to_next) / (float)step_in_len;   /* in 16ths */
+    pos = (float)(event_state.steps_total - 1u) + ((float)step_in_len - to_next) / (float)step_in_len;   /* in 16ths */
     if (snap <= 0.0f) {                  /* OFF: now */
         k->pending_wait = 0.0f;
         return;
@@ -838,7 +841,7 @@ BRK_COLD static int32_t rnd_roll(const brk_break_t *b, int *rev)
         rat_rev = *rev;
         rat_pitch = step_pitch;
     }
-    rnd_at = steps_total + 1u;           /* (counted up after the step: status.steps then) */
+    rnd_at = event_state.steps_total + 1u;           /* (counted up after the step: status.steps then) */
     rnd_grid = (int8_t)fold(b, g);
     rnd_sl = (int8_t)s;
     rnd_last = (int8_t)s;
@@ -853,7 +856,7 @@ static void glt_start(const brk_break_t *b, uint32_t w, uint32_t gs)
     float gp = (float)b->len * (float)at / (float)n;
     int32_t sl0 = fold(b, (int32_t)(at * b->nslices / n));
     glt_on = 1u;
-    glt_part = (uint8_t)((steps_total % ps) / gs);
+    glt_part = (uint8_t)((event_state.steps_total % ps) / gs);
     glt_kind = (uint8_t)brk_glitch_kind(w, glt_part);
     glt_age = 0.0f;
     glt_len = (float)step_in_len * (float)gs;
@@ -908,7 +911,7 @@ static void on_step(const brk_break_t *b)
     step_pitch = 0.0f;
     if (p_ps.gate_div != 0u || !(step & 1))
         gate_pos = 0.0f;                 /* the gate starts with the step (1/8: every other step) */
-    if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && steps_total >= K1->pending_at)
+    if (K1->pending != BRK_NO_SLICE && K1->pending_wait < 0.0f && event_state.steps_total >= K1->pending_at)
         key_snapped(K1, b);              /* the layer's snap point (the pads leave it alone) */
     if ((dbl_arm || dbl_on) && DBL_HELD() && dbl_free()) {   /* DOUBLE: R hits a step */
         uint32_t r = 2u + p_ps.dbl_rate % BRK_DBL_RATES;
@@ -925,7 +928,7 @@ static void on_step(const brk_break_t *b)
     dbl_n = 0u;
     if (((pads_now >> PAD_GLITCH) & 1u) && !(p_glt & BRK_GLT_MODE_CHROMATIC) && glt_free()) { /* GLITCH: a part on the grid */
         uint32_t w = p_glt, gs = 1u << ((w & 255u) % BRK_GLT_GRIDS);
-        if (!(steps_total % gs))
+        if (!(event_state.steps_total % gs))
             glt_start(b, w, gs);
         if (glt_on && glt_kind != GK_CLEAN && glt_kind != GK_CRUSH)
             return;                      /* the part owns the voice */
@@ -934,7 +937,7 @@ static void on_step(const brk_break_t *b)
     if (suppressed())
         return;
     p = &pat[step];
-    if (K0->pending != BRK_NO_SLICE && K0->pending_wait < 0.0f && steps_total >= K0->pending_at) {   /* the snap */
+    if (K0->pending != BRK_NO_SLICE && K0->pending_wait < 0.0f && event_state.steps_total >= K0->pending_at) {   /* the snap */
         key_snapped(K0, b);
         if (roll_arm)
             roll_begin(b);
@@ -945,7 +948,7 @@ static void on_step(const brk_break_t *b)
             roll_begin(b);
         return;
     }
-    if ((s = drum_slice(b, steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
+    if ((s = drum_slice(b, event_state.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
         step_pitch = 0.0f;
     } else if (((pads_now >> PAD_RANDOM) & 1u) && brk_randf(&rng) < p_ps.rnd_amount) {
         s = rnd_roll(b, &rev);           /* a random slice (by the MODE), a random pitch for it */
@@ -1376,7 +1379,7 @@ static void ly_block(int playing)
         for (v = 0; v < BRK_LY_LV; v++)
             ly_ld[v].b0 = LY_NONE;
         for (i = 0; i < BRK_LY_LOOPS; i++)
-            ly_bar(i, steps_total ? (steps_total - 1u) >> 4 : 0u);
+            ly_bar(i, event_state.steps_total ? (event_state.steps_total - 1u) >> 4 : 0u);
         for (v = 0; v < BRK_LY_SV; v++)
             if (ly_s[v].shot >= 0 && (!sh_src[ly_s[v].shot].d || ly_s[v].shot == cut_shot_active)) {
                 if (ly_s[v].shot == cut_shot_active)
@@ -1786,7 +1789,7 @@ void brk_render(float *out, uint32_t n)
         p_rb_from = 0;
     }
     b = brk_now;
-    rev_cnt = blk_i = 0u;
+    event_state.role_count = event_state.block_sample = 0u;
     if (p_swap && (!playing || !b))      /* stopped: a break waiting takes over at once */
         b = swap_now();
     if (!b || !b->len || !b->nslices) {
@@ -1821,12 +1824,12 @@ void brk_render(float *out, uint32_t n)
         bar = 0u;
         to_next = 0.0f;
         sync_rate = 1.0f;
-        steps_total = 0u;
+        event_state.steps_total = 0u;
         rnd_at = 0u;
         rnd_last = -1;
     }
-    clk_cnt = 0u;
-    ev_cnt = 0u;
+    event_state.clock_count = 0u;
+    event_state.step_count = 0u;
     if (was_playing && !playing) {       /* stopped: the break fades out (2 ms), but a key held loops on */
         uint32_t k, j;
         roll_slice = -1;
@@ -1856,9 +1859,9 @@ void brk_render(float *out, uint32_t n)
             }
     }
     was_playing = playing;
-    while (q_r != q_w) {                 /* the keys */
-        kev_t e = q[q_r % QLEN];
-        q_r++;
+    while (event_state.key_read != event_state.key_write) {                 /* the keys */
+        kev_t e = event_state.keys[event_state.key_read % QLEN];
+        event_state.key_read++;
         if (e.slice < 0 || (uint32_t)e.slice >= b->nslices || e.slice >= 32)
             continue;
         if (e.down) {                    /* playing: quantised, the next snap point; stopped: now */
@@ -1913,13 +1916,13 @@ void brk_render(float *out, uint32_t n)
             K1->pending_wait = -1.0f;
             chrom_active = 0u;
             chrom_key = -1;
-            chrom_r = chrom_w;          /* discard any stale key-ups after an immediate mode change */
+            event_state.chromatic_read = event_state.chromatic_write;          /* discard any stale key-ups after an immediate mode change */
         }
         if (chrom_active) {
-            while (chrom_r != chrom_w) {
-                chrom_ev_t e = chrom_q[chrom_r % QLEN];
-                int32_t s = p_chrom_sample;
-                chrom_r++;
+            while (event_state.chromatic_read != event_state.chromatic_write) {
+                chrom_ev_t e = event_state.chromatic[event_state.chromatic_read % QLEN];
+                int32_t s = event_state.chromatic_sample;
+                event_state.chromatic_read++;
                 if (e.down) {
                     if (e.key >= 27u || s < 0 || (uint32_t)s >= b->nslices)
                         continue;
@@ -1931,7 +1934,7 @@ void brk_render(float *out, uint32_t n)
                 }
             }
         } else
-            chrom_r = chrom_w;
+            event_state.chromatic_read = event_state.chromatic_write;
     }
     if (roll_pad >= 0 && roll_slice >= 0)    /* the settings, followed while the pads are held */
         roll_len = ROLL_STEPS[p_ps.roll_div[roll_pad] % BRK_ROLL_DIVS] * sl;
@@ -1942,8 +1945,8 @@ void brk_render(float *out, uint32_t n)
         half *= brk_clampf(p_ps.rev_speed, 0.5f, 2.0f);
     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
     chg_at = n;                          /* a break change on its way: go silent just in time for the bar line */
-    if (p_chg_lead && playing && !p_mute && steps_total && step_in_len) {
-        uint32_t r = 15u - ((steps_total - 1u) & 15u);   /* whole 16ths left in the bar after this one */
+    if (p_chg_lead && playing && !p_mute && event_state.steps_total && step_in_len) {
+        uint32_t r = 15u - ((event_state.steps_total - 1u) & 15u);   /* whole 16ths left in the bar after this one */
         float left = to_next + (float)r * sl - ((r & 1u) ? (2.0f * sw - 1.0f) * sl : 0.0f);   /* (never over) */
         float lead = (float)p_chg_lead;
         if (left >= lead && left - lead < (float)n)
@@ -1951,7 +1954,7 @@ void brk_render(float *out, uint32_t n)
     }
     for (i = 0; i < n; i++) {
         float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
-        blk_i = i;
+        event_state.block_sample = i;
         if (i == chg_at)
             p_mute = 1;
         if (playing) {
@@ -1964,7 +1967,7 @@ void brk_render(float *out, uint32_t n)
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                 }
-                if (p_cut_req && !(steps_total & 15u)) { /* fill-assisted break: begin on a bar boundary */
+                if (p_cut_req && !(event_state.steps_total & 15u)) { /* fill-assisted break: begin on a bar boundary */
                     uint32_t fs = p_cut_req - 1u;
                     const brk_break_t *dest = p_cut_dest;
                     cut_dest = dest;     /* publish busy before clearing the pending request */
@@ -1984,26 +1987,26 @@ void brk_render(float *out, uint32_t n)
                         cut_dest = 0;
                 }
                 on_step(b);
-                if (ev_cnt < EV_MAX) {
-                    ev_off[ev_cnt] = (uint16_t)i;
-                    ev_idx[ev_cnt++] = (uint8_t)(steps_total & 15u);
+                if (event_state.step_count < EV_MAX) {
+                    event_state.step_offsets[event_state.step_count] = (uint16_t)i;
+                    event_state.step_indices[event_state.step_count++] = (uint8_t)(event_state.steps_total & 15u);
                 }
-                ly_step(steps_total);   /* the layer's points; the loops on their bars (no drift, ever) */
-                steps_total++;
+                ly_step(event_state.steps_total);   /* the layer's points; the loops on their bars (no drift, ever) */
+                event_state.steps_total++;
                 to_next += len;
                 if (!(step & 1)) {       /* MIDI clock: twelve straight ticks over each pair of 16ths */
-                    clk_left = 0.0f;
-                    clk_k = 0u;
+                    event_state.clock_left = 0.0f;
+                    event_state.clock_phase = 0u;
                 }
             }
-            if (clk_k < 12u) {
-                if (clk_left <= 0.0f) {
-                    if (clk_cnt < CLK_MAX)
-                        clk_off[clk_cnt++] = (uint16_t)i;
-                    clk_left += sl / 6.0f;
-                    clk_k++;
+            if (event_state.clock_phase < 12u) {
+                if (event_state.clock_left <= 0.0f) {
+                    if (event_state.clock_count < CLK_MAX)
+                        event_state.clock_offsets[event_state.clock_count++] = (uint16_t)i;
+                    event_state.clock_left += sl / 6.0f;
+                    event_state.clock_phase++;
                 }
-                clk_left -= 1.0f;
+                event_state.clock_left -= 1.0f;
             }
             step_age += 1.0f;
             if (glt_on) {                /* GLITCH: the part's age; a stutter's repeats */
@@ -2218,8 +2221,8 @@ void brk_render(float *out, uint32_t n)
     status.layer_pos = lv[lcur].active ? lv[lcur].pos : -1.0f;
     status.half = (int8_t)half_on;
     status.key_rev = (uint8_t)(v[cur].dir < 0.0f);
-    status.bar16 = steps_total ? (int8_t)((steps_total - 1u) & 15u) : (int8_t)-1;
-    status.steps = steps_total;
+    status.bar16 = event_state.steps_total ? (int8_t)((event_state.steps_total - 1u) & 15u) : (int8_t)-1;
+    status.steps = event_state.steps_total;
     status.silent_at = chg_silent;
     status.to_next = to_next > 0.0f ? (uint32_t)to_next : 0u;
     read_span(b, &status.read_lo, &status.read_hi);
@@ -2302,14 +2305,14 @@ BRK_COLD void brk_init(void)
     gate_pos = 0.0f;
     rat_count = 0u;
     step_pitch = 0.0f;
-    steps_total = 0u;
+    event_state.steps_total = 0u;
     rnd_at = 0u;
     rnd_last = -1;
     was_playing = 0;
-    clk_cnt = 0u;
-    clk_k = 12u;
-    ev_cnt = 0u;
-    rev_cnt = 0u;
+    event_state.clock_count = 0u;
+    event_state.clock_phase = 12u;
+    event_state.step_count = 0u;
+    event_state.role_count = 0u;
     {
         brk_keyset_t d;
         uint32_t k;
@@ -2321,9 +2324,9 @@ BRK_COLD void brk_init(void)
         for (k = 0; k < BRK_KEYS; k++)
             brk_slicefx(k, &f);
     }
-    q_r = q_w;
-    chrom_r = chrom_w;
-    p_chrom_sample = -1;
+    event_state.key_read = event_state.key_write;
+    event_state.chromatic_read = event_state.chromatic_write;
+    event_state.chromatic_sample = -1;
     chrom_active = 0u;
     chrom_key = -1;
     p_gen.complexity = 0.0f;
@@ -2504,13 +2507,13 @@ BRK_COLD void brk_step_get(uint32_t i, brk_step_t *s)
 BRK_COLD void brk_key(int slice, int down) { brk_key_vel(slice, down, 16u); }
 BRK_COLD void brk_key_vel(int slice, int down, uint32_t vel)
 {
-    if (q_w - q_r >= QLEN)
+    if (event_state.key_write - event_state.key_read >= QLEN)
         return;                          /* full: the press is dropped rather than a queue overrun */
-    q[q_w % QLEN].slice = (int8_t)slice;
-    q[q_w % QLEN].down = (uint8_t)(down != 0);
-    q[q_w % QLEN].vel = (uint8_t)(vel < 1u ? 1u : vel > 16u ? 16u : vel);
+    event_state.keys[event_state.key_write % QLEN].slice = (int8_t)slice;
+    event_state.keys[event_state.key_write % QLEN].down = (uint8_t)(down != 0);
+    event_state.keys[event_state.key_write % QLEN].vel = (uint8_t)(vel < 1u ? 1u : vel > 16u ? 16u : vel);
     __asm__ volatile("" ::: "memory");   /* the event before its index */
-    q_w++;
+    event_state.key_write++;
 }
 
 BRK_COLD void brk_pad(int pad, int down)
@@ -2537,18 +2540,18 @@ BRK_COLD void brk_jog(int32_t detents) { p_jog += detents; }
 BRK_COLD void brk_half_mode(int dbl) { p_hmode = dbl != 0; }
 BRK_COLD void brk_half_pitch(int pitch) { p_half_pitch = (int8_t)(pitch < -12 ? -12 : pitch > 12 ? 12 : pitch); }
 BRK_COLD void brk_glitch(uint32_t word) { p_glt = word; }
-BRK_COLD void brk_chromatic_sample(int slice) { p_chrom_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }
+BRK_COLD void brk_chromatic_sample(int slice) { event_state.chromatic_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }
 BRK_COLD void brk_chromatic_key(int key, int pitch, int down)
 {
     chrom_ev_t *e;
-    if (key < 0 || key >= 27 || chrom_w - chrom_r >= QLEN)
+    if (key < 0 || key >= 27 || event_state.chromatic_write - event_state.chromatic_read >= QLEN)
         return;
-    e = &chrom_q[chrom_w % QLEN];
+    e = &event_state.chromatic[event_state.chromatic_write % QLEN];
     e->key = (uint8_t)key;
     e->pitch = (int8_t)(pitch < -48 ? -48 : pitch > 48 ? 48 : pitch);
     e->down = (uint8_t)(down != 0);
     __asm__ volatile("" ::: "memory");
-    chrom_w++;
+    event_state.chromatic_write++;
 }
 BRK_COLD void brk_random(uint32_t word) { p_rnd = word; }
 
@@ -2599,28 +2602,28 @@ uint32_t brk_renders(void) { return n_renders; }
 
 uint32_t brk_clock_ticks(uint16_t *off, uint32_t max)
 {
-    uint32_t i, n = clk_cnt < max ? clk_cnt : max;
+    uint32_t i, n = event_state.clock_count < max ? event_state.clock_count : max;
     for (i = 0; i < n; i++)
-        off[i] = clk_off[i];
+        off[i] = event_state.clock_offsets[i];
     return n;
 }
 
 uint32_t brk_step_events(uint16_t *off, uint8_t *idx, uint32_t max)
 {
-    uint32_t i, n = ev_cnt < max ? ev_cnt : max;
+    uint32_t i, n = event_state.step_count < max ? event_state.step_count : max;
     for (i = 0; i < n; i++) {
-        off[i] = ev_off[i];
-        idx[i] = ev_idx[i];
+        off[i] = event_state.step_offsets[i];
+        idx[i] = event_state.step_indices[i];
     }
     return n;
 }
 
 uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max)
 {
-    uint32_t i, n = rev_cnt < max ? rev_cnt : max;
+    uint32_t i, n = event_state.role_count < max ? event_state.role_count : max;
     for (i = 0; i < n; i++) {
-        off[i] = rev_off[i];
-        bits[i] = rev_bits[i];
+        off[i] = event_state.role_offsets[i];
+        bits[i] = event_state.role_bits[i];
     }
     return n;
 }
@@ -2628,10 +2631,10 @@ uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max)
 void brk_sync(uint32_t n24, float age)
 {
     float sl = step_len(), len, pos, err;
-    if (!p_playing || !steps_total || !step_in_len)
+    if (!p_playing || !event_state.steps_total || !step_in_len)
         return;
     len = (float)step_in_len;
-    pos = (float)(steps_total - 1u) + (len - to_next) / len;   /* local position in 16ths */
+    pos = (float)(event_state.steps_total - 1u) + (len - to_next) / len;   /* local position in 16ths */
     err = pos - ((float)n24 * (1.0f / 6.0f) + age / sl);       /* > 0: follower is ahead */
     if (err > 1.5f || err < -1.5f) {
         uint32_t n = loop_steps(brk_now);
@@ -2639,9 +2642,9 @@ void brk_sync(uint32_t n24, float age)
         step = (int32_t)((want + n - 1u) % n);
         if (half_on >= 0)
             step = (int32_t)((uint32_t)half_on * (n / 2u) + ((uint32_t)step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
-        steps_total = want;
+        event_state.steps_total = want;
         to_next = 1.0f;
-        clk_k = 12u;
+        event_state.clock_phase = 12u;
         sync_rate = 1.0f;
         return;
     }
