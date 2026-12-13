@@ -269,13 +269,13 @@ static inline float hermite(const brk_break_t *b, float pos)
 {
     int32_t i = (int32_t)pos;
     float t = pos - (float)i;
-    if ((b == gd_b[0] && i + 2 >= gd_lo[0] && i - 1 < gd_hi[0]) ||
-        (b == gd_b[1] && i + 2 >= gd_lo[1] && i - 1 < gd_hi[1]))
+    if ((b == handoff_state.guard_snapshot_break[0] && i + 2 >= handoff_state.guard_snapshot_lo[0] && i - 1 < handoff_state.guard_snapshot_hi[0]) ||
+        (b == handoff_state.guard_snapshot_break[1] && i + 2 >= handoff_state.guard_snapshot_lo[1] && i - 1 < handoff_state.guard_snapshot_hi[1]))
         return 0.0f;
-    if (b == gw_b && (i - 1 < gw_lo || i + 2 >= gw_hi)) {
-        if (!gw_hb || i + 2 >= (int32_t)gw_hb->len)
+    if (b == handoff_state.window_snapshot_break && (i - 1 < handoff_state.window_snapshot_lo || i + 2 >= handoff_state.window_snapshot_hi)) {
+        if (!handoff_state.window_snapshot_head || i + 2 >= (int32_t)handoff_state.window_snapshot_head->len)
             return 0.0f;
-        b = gw_hb;                       /* (round the loop's end: its head, from beside the window) */
+        b = handoff_state.window_snapshot_head;                       /* (round the loop's end: its head, from beside the window) */
     }
     float xm1 = pcm_at(b, i - 1), x0 = pcm_at(b, i), x1 = pcm_at(b, i + 1), x2 = pcm_at(b, i + 2);
     float c1 = 0.5f * (x1 - xm1);
@@ -1312,14 +1312,14 @@ static ly_shot_t *ly_start_shot(uint32_t s, uint32_t note)
     best = nv < BRK_LY_SV ? nv : BRK_LY_SV;
     for (v = 0; v < nv && v < BRK_LY_SV; v++) {   /* a transition fill owns its voice until its last sample */
         ly_shot_t *x = &ly_s[v];
-        if (cut_shot_active >= 0 && x->shot == cut_shot_active)
+        if (handoff_state.cut_active_shot >= 0 && x->shot == handoff_state.cut_active_shot)
             continue;
         if (x->shot >= 0 && ((x->shot == (int8_t)s && (!p_sinst[s].chromatic || x->note == (uint8_t)note)) ||
             (ch && (p_scfg[x->shot] >> 20 & 7u) == ch)))
             x->rel = 1u;
     }
     for (v = 0; v < nv && v < BRK_LY_SV; v++) {   /* a free voice, else the oldest non-transition voice */
-        if (cut_shot_active >= 0 && ly_s[v].shot == cut_shot_active)
+        if (handoff_state.cut_active_shot >= 0 && ly_s[v].shot == handoff_state.cut_active_shot)
             continue;
         if (ly_s[v].shot < 0) {
             best = v;
@@ -1381,9 +1381,9 @@ static void ly_block(int playing)
         for (i = 0; i < BRK_LY_LOOPS; i++)
             ly_bar(i, event_state.steps_total ? (event_state.steps_total - 1u) >> 4 : 0u);
         for (v = 0; v < BRK_LY_SV; v++)
-            if (ly_s[v].shot >= 0 && (!sh_src[ly_s[v].shot].d || ly_s[v].shot == cut_shot_active)) {
-                if (ly_s[v].shot == cut_shot_active)
-                    cut_done = 1u;        /* a pack/source refresh completes the handoff instead of stranding it */
+            if (ly_s[v].shot >= 0 && (!sh_src[ly_s[v].shot].d || ly_s[v].shot == handoff_state.cut_active_shot)) {
+                if (ly_s[v].shot == handoff_state.cut_active_shot)
+                    handoff_state.cut_complete = 1u;        /* a pack/source refresh completes the handoff instead of stranding it */
                 ly_s[v].shot = -1;
             }
     }
@@ -1586,7 +1586,7 @@ static float ly_sample(int playing, float sl, float half, float tape)
     }
     for (v = 0; v < BRK_LY_SV; v++) {
         ly_shot_t *o = &ly_s[v];
-        if (v >= nsv && o->shot != cut_shot_active)
+        if (v >= nsv && o->shot != handoff_state.cut_active_shot)
             continue;                /* keep a transition fill alive if the user lowers the shot voice count */
         uint32_t c, len, ip, md;
         const uint8_t *d;
@@ -1598,12 +1598,12 @@ static float ly_sample(int playing, float sl, float half, float tape)
         len = sh_src[o->shot].len;
         md = c >> 18 & 3u;
         if (!d) {
-            if (cut_shot_active == o->shot)
-                cut_done = 1u;            /* pack removal cannot strand a muted break transition */
+            if (handoff_state.cut_active_shot == o->shot)
+                handoff_state.cut_complete = 1u;            /* pack removal cannot strand a muted break transition */
             o->shot = -1;
             continue;
         }
-        if (o->shot == cut_shot_active)
+        if (o->shot == handoff_state.cut_active_shot)
             o->rel = 0u;                  /* a queued break handoff must not be stranded by STOP / choke */
         if (o->chromatic) {
             if ((o->rel || !o->held) && o->env_stage != 3u) {
@@ -1612,13 +1612,13 @@ static float ly_sample(int playing, float sl, float half, float tape)
             }
             if (o->env_stage == 1u) { o->env += o->env_a; if (o->env >= 1.0f) { o->env = 1.0f; o->env_stage = 2u; } }
             else if (o->env_stage == 2u) { o->env -= o->env_d; if (o->env <= (float)o->sustain / 127.0f) { o->env = (float)o->sustain / 127.0f; o->env_stage = 0u; } }
-            else if (o->env_stage == 3u) { o->env -= o->env_r; if (o->env <= 0.0f) { o->env = 0.0f; if (cut_shot_active == o->shot) cut_done = 1u; o->shot = -1; continue; } }
+            else if (o->env_stage == 3u) { o->env -= o->env_r; if (o->env <= 0.0f) { o->env = 0.0f; if (handoff_state.cut_active_shot == o->shot) handoff_state.cut_complete = 1u; o->shot = -1; continue; } }
             if (o->amp < 1.0f) o->amp = o->amp + 0.05f > 1.0f ? 1.0f : o->amp + 0.05f;
         } else if (o->rel || (!o->held && md != SHM_ONE)) {
             o->amp -= LY_FADE;
             if (o->amp <= 0.0f) {
-                if (cut_shot_active == o->shot)
-                    cut_done = 1u;
+                if (handoff_state.cut_active_shot == o->shot)
+                    handoff_state.cut_complete = 1u;
                 o->shot = -1;
                 continue;
             }
@@ -1641,8 +1641,8 @@ static float ly_sample(int playing, float sl, float half, float tape)
                 if (!o->chromatic) o->env = 1.0f;
                 else if (o->env_stage == 0u) o->env = (float)o->sustain / 127.0f;
             } else {
-                if (cut_shot_active == o->shot)
-                    cut_done = 1u;
+                if (handoff_state.cut_active_shot == o->shot)
+                    handoff_state.cut_complete = 1u;
                 o->shot = -1;
             }
         }
@@ -1775,18 +1775,18 @@ void brk_render(float *out, uint32_t n)
     int playing = p_playing, keep = p_keep;
     n_renders++;
     for (i = 0; i < 2u; i++) {
-        gd_b[i] = p_gd_b[i];
-        gd_lo[i] = (int32_t)p_gd_lo[i];
-        gd_hi[i] = (int32_t)p_gd_hi[i];
+        handoff_state.guard_snapshot_break[i] = handoff_state.guard_break[i];
+        handoff_state.guard_snapshot_lo[i] = (int32_t)handoff_state.guard_lo[i];
+        handoff_state.guard_snapshot_hi[i] = (int32_t)handoff_state.guard_hi[i];
     }
-    gw_b = p_gw_b;
-    gw_hb = p_gw_hb;
-    gw_lo = (int32_t)p_gw_lo;
-    gw_hi = (int32_t)p_gw_hi;
-    if (p_rb_from) {                     /* brk_rebase: the same break read from elsewhere, nothing restarted */
-        if (brk_now == p_rb_from)
-            brk_now = p_rb_to;
-        p_rb_from = 0;
+    handoff_state.window_snapshot_break = handoff_state.window_break;
+    handoff_state.window_snapshot_head = handoff_state.window_head;
+    handoff_state.window_snapshot_lo = (int32_t)handoff_state.window_lo;
+    handoff_state.window_snapshot_hi = (int32_t)handoff_state.window_hi;
+    if (handoff_state.rebase_from) {                     /* brk_rebase: the same break read from elsewhere, nothing restarted */
+        if (brk_now == handoff_state.rebase_from)
+            brk_now = handoff_state.rebase_to;
+        handoff_state.rebase_from = 0;
     }
     b = brk_now;
     event_state.role_count = event_state.block_sample = 0u;
@@ -1967,24 +1967,24 @@ void brk_render(float *out, uint32_t n)
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                 }
-                if (p_cut_req && !(event_state.steps_total & 15u)) { /* fill-assisted break: begin on a bar boundary */
-                    uint32_t fs = p_cut_req - 1u;
-                    const brk_break_t *dest = p_cut_dest;
-                    cut_dest = dest;     /* publish busy before clearing the pending request */
-                    p_cut_req = 0u;
-                    p_cut_dest = 0;
+                if (handoff_state.cut_request && !(event_state.steps_total & 15u)) { /* fill-assisted break: begin on a bar boundary */
+                    uint32_t fs = handoff_state.cut_request - 1u;
+                    const brk_break_t *dest = handoff_state.cut_request_dest;
+                    handoff_state.cut_active_dest = dest;     /* publish busy before clearing the pending request */
+                    handoff_state.cut_request = 0u;
+                    handoff_state.cut_request_dest = 0;
                     if (dest && fs < BRK_LY_SHOTS && ly_start_shot(fs, p_sinst[fs].root)) {
-                        cut_shot_active = (int32_t)fs;
-                        cut_done = 0u;
+                        handoff_state.cut_active_shot = (int32_t)fs;
+                        handoff_state.cut_complete = 0u;
                         ly_cut = 0.0f;     /* the old PCM buffer is already the destination: never leak it */
                         p_mute = 0;
                     } else if (dest) {
-                        cut_dest = 0;
+                        handoff_state.cut_active_dest = 0;
                         p_swap = dest;
                         b = swap_now();   /* a late/missing fill fails safely to a clean break change */
                         ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                     } else
-                        cut_dest = 0;
+                        handoff_state.cut_active_dest = 0;
                 }
                 on_step(b);
                 if (event_state.step_count < EV_MAX) {
@@ -2156,14 +2156,14 @@ void brk_render(float *out, uint32_t n)
             out[i] = acc * k;
             {
                 float layer = ly_sample(playing, sl, half, tape);
-                if (cut_done) {         /* the fill's final sample has rendered: land on this exact sample */
-                    p_swap = cut_dest;
-                    cut_dest = 0;
+                if (handoff_state.cut_complete) {         /* the fill's final sample has rendered: land on this exact sample */
+                    p_swap = handoff_state.cut_active_dest;
+                    handoff_state.cut_active_dest = 0;
                     b = swap_now();
                     ratio = (float)b->rate / (float)BRK_SR * (p_tempo * 100.0f / (float)b->bpm_x100);
                     ly_cut = 0.0f;       /* fade the destination in, not a stale sample from the overwritten buffer */
-                    cut_done = 0u;
-                    cut_shot_active = -1;
+                    handoff_state.cut_complete = 0u;
+                    handoff_state.cut_active_shot = -1;
                 }
                 if (ov_out) {            /* the layer: the loops on their bars, the shots; STOP fades it */
                     float kl = (1.0f / 32768.0f) * mute_amp * (tape < 0.02f ? tape * 50.0f : 1.0f);
@@ -2404,55 +2404,55 @@ BRK_COLD void brk_keyset(uint32_t key, const brk_keyset_t *k)
 BRK_COLD void brk_set_break(const brk_break_t *b)
 {
     brk_now = b;
-    p_cut_req = 0u;
-    p_cut_dest = 0;
-    cut_dest = 0;
-    cut_shot_active = -1;
-    cut_done = 0u;
+    handoff_state.cut_request = 0u;
+    handoff_state.cut_request_dest = 0;
+    handoff_state.cut_active_dest = 0;
+    handoff_state.cut_active_shot = -1;
+    handoff_state.cut_complete = 0u;
 }
 BRK_COLD void brk_mute(int on) { p_mute = on; }
 BRK_COLD void brk_change_lead(uint32_t samples) { p_chg_lead = samples; }
 BRK_COLD void brk_window(const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
 {
-    p_gw_b = 0;
-    p_gw_lo = lo;
-    p_gw_hi = hi;
-    p_gw_hb = head;
-    p_gw_b = b;
+    handoff_state.window_break = 0;
+    handoff_state.window_lo = lo;
+    handoff_state.window_hi = hi;
+    handoff_state.window_head = head;
+    handoff_state.window_break = b;
 }
 BRK_COLD void brk_rebase(const brk_break_t *from, const brk_break_t *to)
 {
-    p_rb_to = to;
-    p_rb_from = from;                    /* (last: the render takes both) */
+    handoff_state.rebase_to = to;
+    handoff_state.rebase_from = from;                    /* (last: the render takes both) */
 }
 BRK_COLD void brk_guard(uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi)
 {
     if (k >= 2u)
         return;
-    p_gd_b[k] = 0;                       /* (the range first, the break last: never half of it) */
-    p_gd_lo[k] = lo;
-    p_gd_hi[k] = hi;
-    p_gd_b[k] = b;
+    handoff_state.guard_break[k] = 0;                       /* (the range first, the break last: never half of it) */
+    handoff_state.guard_lo[k] = lo;
+    handoff_state.guard_hi[k] = hi;
+    handoff_state.guard_break[k] = b;
 }
 BRK_COLD void brk_swap_break(const brk_break_t *b)
 {
-    p_cut_req = 0u;
-    p_cut_dest = 0;
-    cut_dest = 0;
-    cut_shot_active = -1;
-    cut_done = 0u;
+    handoff_state.cut_request = 0u;
+    handoff_state.cut_request_dest = 0;
+    handoff_state.cut_active_dest = 0;
+    handoff_state.cut_active_shot = -1;
+    handoff_state.cut_complete = 0u;
     p_swap = b;
 }
 BRK_COLD int brk_cut_swap(uint32_t shot, const brk_break_t *b)
 {
     if (!b || shot >= BRK_LY_SHOTS || !sh_src[shot].d || sh_src[shot].len < 2u ||
-        !(p_scfg[shot] >> 25 & 1u) || ((p_scfg[shot] >> 18 & 3u) != SHM_ONE) || p_cut_req || cut_dest)
+        !(p_scfg[shot] >> 25 & 1u) || ((p_scfg[shot] >> 18 & 3u) != SHM_ONE) || handoff_state.cut_request || handoff_state.cut_active_dest)
         return 0;
-    p_cut_dest = b;
-    p_cut_req = shot + 1u;               /* publish last: the render sees the pointer and request together */
+    handoff_state.cut_request_dest = b;
+    handoff_state.cut_request = shot + 1u;               /* publish last: the render sees the pointer and request together */
     return 1;
 }
-int brk_cut_busy(void) { return p_cut_req != 0u || cut_dest != 0; }
+int brk_cut_busy(void) { return handoff_state.cut_request != 0u || handoff_state.cut_active_dest != 0; }
 
 /* the render: the break waiting takes over, its voices start clean and it sounds again */
 static const brk_break_t *swap_now(void)
