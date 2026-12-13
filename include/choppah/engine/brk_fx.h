@@ -6,6 +6,12 @@
  * the main loop, read once a block. */
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
+
+typedef struct brk_fx_context brk_fx_context_t;
+size_t brk_fx_context_size(void);
+/* memory must be 8-byte aligned and at least brk_fx_context_size() bytes; returned state remains caller-owned */
+brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
 
 #ifdef __cplusplus
 extern "C" {
@@ -315,6 +321,38 @@ float brk_fx_dj_now(void);               /* where the DJ filter is right now, -1
  * the chain; 0 for none). pads: brk_status_t.pads */
 void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
                     float *l, float *r, uint32_t n, uint32_t pads);
+
+
+/* Independent engine context API. Existing brk_fx_* entry points above remain compatibility wrappers for the default
+ * engine. Each context is caller-allocated using brk_fx_context_size() and initialized with brk_fx_context_init(). */
+void brk_fx_overload_ctx(brk_fx_context_t *ctx);
+uint32_t brk_fx_shed_ctx(brk_fx_context_t *ctx);
+void brk_fx_watch_ctx(brk_fx_context_t *ctx, uint32_t slot);
+void brk_fx_set_fxx_ctx(brk_fx_context_t *ctx, uint32_t slot, const brk_fxx_t *x);
+void brk_fx_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, brk_fx_meter_t *m);
+void brk_fx_delay_buffer_ctx(brk_fx_context_t *ctx, int16_t *buf, uint32_t n);
+void brk_fx_set_dub_ctx(brk_fx_context_t *ctx, uint32_t instance, const brk_dub_params_t *params);
+int brk_fx_dub_available_ctx(brk_fx_context_t *ctx, uint32_t instance);
+float brk_fx_dub_level_ctx(brk_fx_context_t *ctx, uint32_t instance);
+float brk_fx_dub_capped_ms_ctx(brk_fx_context_t *ctx, uint32_t instance);
+void brk_fx_tempo_ctx(brk_fx_context_t *ctx, float bpm);
+float brk_fx_dj_now_ctx(brk_fx_context_t *ctx);
+void brk_fx_init_ctx(brk_fx_context_t *ctx);
+void brk_fx_set_ctx(brk_fx_context_t *ctx, const brk_fx_t *p);
+void brk_fx_set_wet_override_ctx(brk_fx_context_t *ctx, float wet);
+void brk_fx_set_ext_ctx(brk_fx_context_t *ctx, uint32_t k, const brk_fxslot_t *s);
+void brk_fx_hits_ctx(brk_fx_context_t *ctx, const uint16_t *soff, const uint8_t *sidx, uint32_t ns,
+                     const uint16_t *roff, const uint8_t *rbits, uint32_t nr);
+void brk_fx_pad_buffer_ctx(brk_fx_context_t *ctx, void *mem);
+void brk_fx_set_pad_ctx(brk_fx_context_t *ctx, uint32_t v, const brk_fxslot_t *s, uint32_t on);
+uint32_t brk_fx_pad_busy_ctx(brk_fx_context_t *ctx);
+void brk_fx_layer_ctx(brk_fx_context_t *ctx, const float *lay);
+void brk_fx_sources_ctx(brk_fx_context_t *ctx, const float *fills, const float *loops, const float *shots);
+void brk_fx_route_ctx(brk_fx_context_t *ctx, const uint8_t *at, const float *wet, uint32_t dj, float pads, float out);
+void brk_fx_set_mbc_ctx(brk_fx_context_t *ctx, uint32_t slot, const brk_mbc_t *m);
+void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *gr, float *lvl);
+void brk_fx_process_ctx(brk_fx_context_t *ctx, const float *in, const float *thru, const float *echo,
+                        const float *verb, const float *post, float *l, float *r, uint32_t n, uint32_t pads);
 
 #ifdef __cplusplus
 }
