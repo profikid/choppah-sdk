@@ -46,7 +46,7 @@ add_library(choppah_core STATIC
 add_library(choppah::core ALIAS choppah_core)
 set_target_properties(choppah_core PROPERTIES EXPORT_NAME core)
 choppah_configure_library(choppah_core)
-target_link_libraries(choppah_core PUBLIC choppah::adpcm choppah::math)
+target_link_libraries(choppah_core PUBLIC choppah::adpcm choppah::sample_tools)
 if(NOT MSVC)
     target_link_libraries(choppah_core PUBLIC m)
 endif()

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Split stateless math, ADPCM and sample-preparation utilities into independently linkable CMake components.
+- Split stateless math, ADPCM, sample-preparation and Slice Map analysis utilities into independently linkable CMake components.
 - Keep playback and FX together as `choppah::core` until engine state ownership is context-based.
 - Add standalone and installed-package component link tests.
 

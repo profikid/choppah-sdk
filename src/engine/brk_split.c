@@ -223,3 +223,151 @@ BRK_COLD void brk_sp_roles(int16_t *pcm, const brk_break_t *d, uint32_t na, uint
             done |= 1u << ib[k];
     }
 }
+
+
+/* Stateless Slice Map analysis and role-list helpers. These operate only on caller-owned descriptors, samples and accumulator state. */
+uint32_t role_slices(const uint8_t *roles, uint32_t n, uint32_t role, uint8_t *list)
+{
+    uint32_t i, c = 0u;
+    if (n > BRK_MAX_SLICES)
+        n = BRK_MAX_SLICES;
+    for (i = 0; i < n; i++)
+        if (roles[i] >> role & 1u)
+            list[c++] = (uint8_t)i;
+    return c;
+}
+
+
+static float onepole(float hz, uint32_t rate) { return 1.0f - brk_exp2f(-9.0647f * hz / (float)rate); }
+/* in a stream (roles_*): the audio in order, in pieces of any length, never all of it in RAM at once (a break
+ * change decodes the next break piece by piece, its map heard before it plays); roles_hear is the whole at once */
+static uint32_t mr_end(const roles_acc_t *a, uint32_t s)   /* slice s's window: its first 60 ms, at most to the next */
+{
+    const brk_break_t *b = a->b;
+    uint32_t z = b->slice[s + 1], w = b->rate * 3u / 50u;
+    if (z > b->slice[s] + w)
+        z = b->slice[s] + w;
+    if (z > b->len)
+        z = b->len;
+    return z;
+}
+static void mr_close(roles_acc_t *a)  /* the slice a->s done: its bands, and on to the next */
+{
+    uint32_t s = a->s;
+    a->lo[s] = a->el;
+    a->mid[s] = a->em;
+    a->en[s] = a->et;
+    a->hr[s] = a->et > 1e-9f ? a->eh / a->et : 0.0f;
+    if (a->et > a->mxe)
+        a->mxe = a->et;
+    a->l1 = a->m1 = a->m2 = a->h1 = a->el = a->em = a->eh = a->et = 0.0f;
+    a->s++;
+}
+BRK_COLD void roles_begin(roles_acc_t *a, const brk_break_t *b)
+{
+    uint8_t *z = (uint8_t *)a;
+    uint32_t k;
+    for (k = 0; k < sizeof *a; k++)
+        z[k] = 0u;
+    if (!b || !b->nslices || !b->rate)
+        return;                          /* (n 0: no roles) */
+    a->b = b;
+    a->n = b->nslices < BRK_MAX_SLICES ? b->nslices : BRK_MAX_SLICES;
+    a->a_l = onepole(120.0f, b->rate);
+    a->a_m1 = onepole(250.0f, b->rate);
+    a->a_m2 = onepole(4000.0f, b->rate);
+    a->a_h = onepole(7000.0f, b->rate);
+}
+BRK_COLD void roles_feed(roles_acc_t *a, const int16_t *x, uint32_t at, uint32_t cnt)   /* x: the samples
+                                          * at..at+cnt-1 of the break, in order after the last piece */
+{
+    uint32_t i, end = at + cnt;
+    for (i = at; i < end && a->s < a->n; i++) {
+        float v, m, h;
+        while (a->s < a->n && i >= mr_end(a, a->s))
+            mr_close(a);
+        if (a->s >= a->n || i < a->b->slice[a->s])
+            continue;
+        v = (float)x[i - at] * (1.0f / 32768.0f);
+        a->l1 += (v - a->l1) * a->a_l;
+        a->m1 += (v - a->m1) * a->a_m1;
+        a->m2 += (v - a->m2) * a->a_m2;
+        a->h1 += (v - a->h1) * a->a_h;
+        m = a->m2 - a->m1;
+        h = v - a->h1;
+        a->el += a->l1 * a->l1;
+        a->em += m * m;
+        a->eh += h * h;
+        a->et += v * v;
+    }
+}
+BRK_COLD void roles_hear(const brk_break_t *b, uint8_t *roles)
+{
+    roles_acc_t a;
+    uint32_t s;
+    for (s = 0; s < BRK_MAX_SLICES; s++)
+        roles[s] = 0u;
+    if (!b || !b->pcm || !b->nslices || !b->rate)
+        return;
+    roles_begin(&a, b);
+    roles_feed(&a, b->pcm, 0u, b->len);
+    roles_end(&a, roles);
+}
+BRK_COLD void roles_end(roles_acc_t *a, uint8_t *roles)
+{
+    float *lo = a->lo, *mid = a->mid, *hr = a->hr, *en = a->en;
+    float mxl = 0.0f, mxm = 0.0f, mxh = 0.0f, mxe;
+    uint32_t n = a->n, s, best[3] = {0u, 0u, 0u};
+    float bs[3] = {-1.0f, -1.0f, -1.0f};
+    for (s = 0; s < BRK_MAX_SLICES; s++)
+        roles[s] = 0u;
+    if (!n)
+        return;
+    while (a->s < n)
+        mr_close(a);                     /* (the slices the audio didn't reach: nothing in them) */
+    mxe = a->mxe;
+    for (s = 0; s < n; s++) {            /* (the band maxima over the slices with a hit in them) */
+        if (en[s] < 0.015f * mxe)
+            continue;
+        if (lo[s] > mxl)
+            mxl = lo[s];
+        if (mid[s] > mxm)
+            mxm = mid[s];
+        if (hr[s] > mxh)
+            mxh = hr[s];
+    }
+    if (mxe <= 1e-9f || mxl <= 0.0f || mxm <= 0.0f || mxh <= 0.0f)
+        return;                          /* (silence: no roles) */
+    for (s = 0; s < n; s++) {
+        float nk = lo[s] / mxl, ns = mid[s] / mxm, nh = hr[s] / mxh, sc[3];
+        uint32_t r;
+        if (en[s] < 0.015f * mxe)
+            continue;
+        sc[0] = nk - 0.5f * ns;          /* the likeliness of each, for the best of each */
+        sc[1] = ns - 0.7f * nk;
+        sc[2] = nh - 0.6f * (nk > ns ? nk : ns);
+        for (r = 0; r < 3u; r++)
+            if (sc[r] > bs[r]) {
+                bs[r] = sc[r];
+                best[r] = s;
+            }
+        if (nk >= 0.45f && nk >= 0.8f * ns)
+            roles[s] |= 1u << ROLE_KICK;
+        if (ns >= 0.5f && ns > nk)
+            roles[s] |= 1u << ROLE_SNARE;
+        if (!roles[s] && nh >= 0.6f && nk < 0.3f && ns < 0.5f)
+            roles[s] |= 1u << ROLE_HAT;
+        if (!roles[s] && en[s] >= 0.08f * mxe)
+            roles[s] |= 1u << ROLE_PERC;   /* (a ghost note, a tom, a rim: something to play) */
+    }
+    for (s = 0; s < 3u; s++)             /* each of the three at least once */
+        if (bs[s] > -1.0f)
+            roles[best[s]] |= (uint8_t)(1u << s);
+    for (s = 0; s < n; s++)              /* PERC empty: the snares' quieter hits do */
+        if (roles[s] & 1u << ROLE_PERC)
+            return;
+    for (s = 0; s < n; s++)
+        if (roles[s] & 1u << ROLE_SNARE && s != best[1])
+            roles[s] |= 1u << ROLE_PERC;
+}
+
