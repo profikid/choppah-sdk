@@ -1,7 +1,7 @@
 # Engine State Ownership Audit
 
 **Status:** implementation audit updated 2026-12-13  
-**Audited revision:** SDK main after playback context API PRs #85–#96  
+**Audited revision:** SDK main after playback/FX pairing regression PR #98  
 **Scope:** playback/transport in `src/engine/brk.c` and FX in `src/engine/brk_fx.c`.
 
 ## Executive finding
@@ -116,8 +116,9 @@ The context contains self-referential lane pointers. Initialization copies a val
 
 - `tests/engine/test_contexts.c` initializes two independently aligned caller-owned contexts, rejects undersized/misaligned storage, renders each in isolation, then interleaves their render blocks and compares output against isolated references.
 - The same test checks context-specific timing, reset/rebinding, and (PR #96) role-hit event isolation between two contexts.
-- PR #96 passed host regression, ASan/UBSan and AArch64 static-library build checks.
-- The test is not yet a full two-instrument integration test: combined playback + FX contexts, per-instance FX pad/reverb/DUB work buffers, output/send routing and layer-heavy interleaving need explicit coverage.
+- PR #98 extends this to two playback contexts paired with two independent FX contexts. Each playback instance routes its own echo/reverb sends into its matching FX context; isolated and alternating interleaved stereo outputs match sample-for-sample.
+- PRs #96 and #98 passed host regression, ASan/UBSan and AArch64 static-library build checks.
+- Remaining combined-path coverage: layer-heavy playback, external pad-slot and DUB buffers, active pad/reverb/delay tails, route/source buses, long-duration interleaving and physical device integration.
 - Break PCM and layer ADPCM remain caller-owned. They must outlive the final render/handoff that can read them; reset does not free or retain ownership of them.
 - The control API retains a single-producer/main-loop contract. Do not call control producers concurrently from UI and MIDI threads without adapter serialization. `volatile` is not a C memory-model synchronization primitive.
 - Physical FM-1 acceptance and integration into the product adapter remain separate from this portable SDK proof.
@@ -150,6 +151,7 @@ The FX source still has a static default compatibility context plus context-para
 
 - Legacy single-instance playback output and public status remain unchanged within a documented comparison tolerance.
 - Two independent playback contexts can be initialized, controlled and rendered in alternating order without state bleed.
+- Two playback contexts paired with separate FX contexts preserve isolated stereo output when blocks are interleaved.
 - Reset and partial-init semantics are deterministic; repeated start/stop and reinitialization are covered.
 - No render-time allocation, blocking I/O or mutex acquisition.
 - Control/render concurrency and queue producer constraints are documented and race-tested.
