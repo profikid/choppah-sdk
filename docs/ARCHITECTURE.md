@@ -35,10 +35,10 @@ Caller-owned PCM, slice metadata, and caller-provided FX work buffers
 
 | CMake target | Responsibility | Dependencies |
 | --- | --- | --- |
-| `choppah::core` | Playback, transport, slices, pads, patterns, layers, FX chain, routing, meters and render | `choppah::adpcm`, `choppah::math` |
+| `choppah::core` | Playback, transport, slices, pads, patterns, layers, FX chain, routing, meters and render | `choppah::adpcm`, `choppah::sample_tools` |
 | `choppah::adpcm` | IMA ADPCM decoding into caller-provided PCM | None |
 | `choppah::math` | Shared deterministic math/DSP primitives | None |
-| `choppah::sample_tools` | PCM resampling, fades, chopping and slice-role preparation helpers | `choppah::math` |
+| `choppah::sample_tools` | PCM resampling, fades, chopping, Slice Map analysis and role-list helpers | `choppah::math` |
 
 These targets are exported by the installed `ChoppahCore` CMake package. A consumer can link a utility target without linking the playback engine. The `core` target remains the only supported way to consume the runtime.
 

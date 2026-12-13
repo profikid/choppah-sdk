@@ -9,7 +9,7 @@ This guide explains where to look and how to consume the public modules. Public 
 | `brk.h` | `choppah::core` | Main playback engine, break descriptors, keys, pads, patterns, layers, events and render | Process-global single engine. |
 | `brk_fx.h` | `choppah::core` | FX types, chain/pad configuration, external work buffers, routing and meters | FX memory must be supplied by the application. |
 | `brk_math.h` | `choppah::math` | Shared math and DSP primitives | Standalone utility target. |
-| `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and role analysis | Depends on `choppah::math`; not an audio backend. |
+| `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and Slice Map analysis | Depends on `choppah::math`; not an audio backend. |
 | `adpcm.h` | `choppah::adpcm` | ADPCM decoder state and decode function | Standalone; caller supplies compressed input and decoded output storage. |
 
 All public headers are C99 and provide C++ linkage guards. Include the namespaced path, for example:
@@ -28,7 +28,7 @@ find_package(ChoppahCore CONFIG REQUIRED)
 target_link_libraries(my_player PRIVATE choppah::core)
 ```
 
-A pack/sample loader can link preparation utilities without pulling in the playback engine:
+A pack/sample loader can link preparation and role-analysis utilities without pulling in the playback engine:
 
 ```cmake
 find_package(ChoppahCore CONFIG REQUIRED)
