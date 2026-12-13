@@ -49,8 +49,8 @@ static volatile float p_wet_override = -1.0f; /* session performance macro; nega
 static brk_fx_t fx;                      /* the render's copy */
 typedef struct {
     float limiter_gain, dj_position;
-    svf_t fx_master.dj_breakreak, fx_master.dj_echocho, dj_reverb;
-    svf_t fx_master.dj_positionource[BRK_SRC - 1u];
+    svf_t dj_break, dj_echo, dj_reverb;
+    svf_t dj_source[BRK_SRC - 1u];
 } fx_master_state_t;
 static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
