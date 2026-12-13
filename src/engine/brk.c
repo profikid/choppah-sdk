@@ -534,10 +534,10 @@ static void trigger(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, 
         ctx->voice.voices[ctx->voice.current].gate_left = ctx->control.gate * (float)(b->slice[s + 1] - b->slice[s]);
 }
 
-static brk_keyset_t keyset_of(int32_t s)
+static brk_keyset_t keyset_of(brk_engine_context_t *ctx, int32_t s)
 {
     keyword_t u;
-    u.w = (s >= 0 && (uint32_t)s < BRK_KEYS) ? default_context.control.keys[s] : 0x00000003u;   /* (the defaults: one slice, LOOP) */
+    u.w = (s >= 0 && (uint32_t)s < BRK_KEYS) ? ctx->control.keys[s] : 0x00000003u;   /* (the defaults: one slice, LOOP) */
     if (u.k.len >= BRK_KEY_LENS)
         u.k.len = 3u;
     if (u.k.mode >= BRK_KEY_MODES)
@@ -546,14 +546,14 @@ static brk_keyset_t keyset_of(int32_t s)
 }
 
 /* key s's settings as they are now: its length in 16ths */
-static void key_refresh(lane_t *k, const brk_break_t *b, int32_t s)
+static void key_refresh(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b, int32_t s)
 {
-    k->set = keyset_of(s);
+    k->set = keyset_of(ctx, s);
     k->steps = BRK_KEY_SLICES[k->set.len] * (float)(b->bars * BRK_STEPS_PER_BAR) / (float)b->nslices;
 }
 
 /* a repeat of key s's loop: its window from the start, forwards or backwards (the mode, the REVERSE pad) */
-static void key_begin(lane_t *k, const brk_break_t *b, int32_t s)
+static void key_begin(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b, int32_t s)
 {
     float ns = (float)b->len / (float)(b->bars * BRK_STEPS_PER_BAR);         /* a 16th in the break's samples */
     float hi;
@@ -561,15 +561,15 @@ static void key_begin(lane_t *k, const brk_break_t *b, int32_t s)
     voice_t *n;
     if (s < 0 || (uint32_t)s >= b->nslices)
         return;
-    key_refresh(k, b, s);
+    key_refresh(ctx, k, b, s);
     k->lo = (float)b->slice[s] + (float)(k->set.start & 15u) * (1.0f / 16.0f) * (float)(b->slice[s + 1] - b->slice[s]);
     k->w = k->steps * ns;
     if (k->w < 32.0f)
         k->w = 32.0f;
     rev = k->set.mode == KEY_REVERSE || (k->set.mode == KEY_PINGPONG && (k->n & 1u));
-    rev ^= (int)((default_context.scheduler.pads_now >> PAD_REVERSE) & 1u);
+    rev ^= (int)((ctx->scheduler.pads_now >> PAD_REVERSE) & 1u);
     hi = k->lo + k->w > (float)b->len ? (float)b->len : k->lo + k->w;
-    voice_start_in(&default_context, k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
+    voice_start_in(ctx, k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
     n = &k->pv[*k->pc];
     n->lo = k->lo;
     if (rev) {                           /* backwards: round the window until the next repeat */
@@ -588,10 +588,10 @@ static void key_begin(lane_t *k, const brk_break_t *b, int32_t s)
 
 /* the key let go (or tapped): playing, lane 0's sound runs on into the loop; stopped (and the layer always), it ends
  * with its window */
-static void key_let_go(lane_t *k, const brk_break_t *b)
+static void key_let_go(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b)
 {
     voice_t *c = &k->pv[*k->pc];
-    int run = default_context.control.playing && k == K0;
+    int run = ctx->control.playing && k == &ctx->voice.lanes[0];
     k->slice = -1;
     if (!c->active)
         return;
@@ -604,26 +604,26 @@ static void key_let_go(lane_t *k, const brk_break_t *b)
 
 /* The GLITCH pad's CHROMATIC mode borrows the split layer's existing crossfade pair. One pitched note is live at a
  * time; each new key retriggers it, and a held note loops the selected slice until key-up. */
-static void chrom_start(const brk_break_t *b, int32_t s, int32_t pitch)
+static void chrom_start(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, int32_t pitch)
 {
     voice_t *o;
     if (!b || s < 0 || (uint32_t)s >= b->nslices)
         return;
-    if (K1->slice >= 0)
-        key_let_go(K1, b);              /* the old note finishes its current slice under the new one */
-    K1->pending = BRK_NO_SLICE;
-    K1->pending_wait = -1.0f;
-    K1->slice = s;
-    K1->set = keyset_of(s);
-    K1->lo = (float)b->slice[s];
-    K1->w = (float)(b->slice[s + 1u] - b->slice[s]);
-    K1->pitch = (float)pitch;
-    K1->vel = 1.0f;
-    K1->n = 0u;
-    voice_start_in(&default_context, K1->pv, K1->pc, b, s, 0, K1->lo, 1.0f);
-    o = &K1->pv[*K1->pc];
-    o->lo = K1->lo;
-    o->hi = K1->lo + K1->w;
+    if (ctx->voice.lanes[1].slice >= 0)
+        key_let_go(ctx, &ctx->voice.lanes[1], b);              /* the old note finishes its current slice under the new one */
+    ctx->voice.lanes[1].pending = BRK_NO_SLICE;
+    ctx->voice.lanes[1].pending_wait = -1.0f;
+    ctx->voice.lanes[1].slice = s;
+    ctx->voice.lanes[1].set = keyset_of(ctx, s);
+    ctx->voice.lanes[1].lo = (float)b->slice[s];
+    ctx->voice.lanes[1].w = (float)(b->slice[s + 1u] - b->slice[s]);
+    ctx->voice.lanes[1].pitch = (float)pitch;
+    ctx->voice.lanes[1].vel = 1.0f;
+    ctx->voice.lanes[1].n = 0u;
+    voice_start_in(ctx, ctx->voice.lanes[1].pv, ctx->voice.lanes[1].pc, b, s, 0, ctx->voice.lanes[1].lo, 1.0f);
+    o = &ctx->voice.lanes[1].pv[*ctx->voice.lanes[1].pc];
+    o->lo = ctx->voice.lanes[1].lo;
+    o->hi = ctx->voice.lanes[1].lo + ctx->voice.lanes[1].w;
     o->loop = 1u;
     o->wrap = 0u;
 }
@@ -632,13 +632,13 @@ static int half_of(const brk_break_t *b, int32_t s) { return b->split && (uint32
 
 /* the lane a key pressed goes to: the layer when lane 0 has a key of the other half (or the layer one of this
  * half), else lane 0 */
-static lane_t *lane_for(const brk_break_t *b, int32_t s)
+static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s)
 {
-    int32_t a = K0->slice >= 0 ? K0->slice : K0->pending, l = K1->slice >= 0 ? K1->slice : K1->pending;
+    int32_t a = ctx->voice.lanes[0].slice >= 0 ? ctx->voice.lanes[0].slice : ctx->voice.lanes[0].pending, l = ctx->voice.lanes[1].slice >= 0 ? ctx->voice.lanes[1].slice : ctx->voice.lanes[1].pending;
     if (!b->split)
-        return K0;
+        return &ctx->voice.lanes[0];
     if (l >= 0 && half_of(b, l) == half_of(b, s))
-        return K1;
+        return &ctx->voice.lanes[1];
     return a >= 0 && half_of(b, a) != half_of(b, s) ? K1 : K0;
 }
 
@@ -712,12 +712,12 @@ static void key_snapped(brk_engine_context_t *ctx, lane_t *k, const brk_break_t 
     k->pending = BRK_NO_SLICE;
     k->pending_wait = -1.0f;
     k->n = 0u;
-    key_begin(k, b, s);
+    key_begin(ctx, k, b, s);
     k->left = k->steps * step_len(ctx);
     if ((ctx->scheduler.held_mask >> s) & 1u)
         k->slice = s;
     else
-        key_let_go(k, b);                /* a tap: one hit */
+        key_let_go(ctx, k, b);                /* a tap: one hit */
 }
 
 /* a key pressed while playing: where it begins (brk_snap). Whole steps wait for that default_context.scheduler.step (the swing's); less than a
@@ -750,7 +750,7 @@ static void key_press(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b
         key_snap(ctx, k, b, s);
     else {
         k->n = 0u;
-        key_begin(k, b, s);
+        key_begin(ctx, k, b, s);
         k->left = k->steps * sl;
         k->slice = s;
     }
@@ -1940,7 +1940,7 @@ void brk_render(float *out, uint32_t n)
         if (e.slice < 0 || (uint32_t)e.slice >= b->nslices || e.slice >= 32)
             continue;
         if (e.down) {                    /* playing: quantised, the next snap point; stopped: now */
-            lane_t *k = lane_for(b, e.slice);
+            lane_t *k = lane_for(&default_context, b, e.slice);
             default_context.scheduler.held_mask |= 1u << e.slice;
             k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);   /* (its velocity, squared: 8 of 16 is -12 dB) */
             key_press(ctx, k, b, e.slice, playing, sl);
@@ -1952,7 +1952,7 @@ void brk_render(float *out, uint32_t n)
                 uint32_t m = default_context.scheduler.held_mask;
                 if (e.slice != k->slice)
                     continue;
-                key_let_go(k, b);
+                key_let_go(&default_context, k, b);
                 if (o->slice >= 0)       /* (not the other lane's key) */
                     m &= ~(1u << o->slice);
                 if (o->pending >= 0)
@@ -1979,14 +1979,14 @@ void brk_render(float *out, uint32_t n)
         if (want_chromatic && !default_context.glitch.chromatic_active) {
             default_context.glitch.on = 0u;                 /* a mode change during GLITCH drops the old part's treatment */
             if (K1->slice >= 0)
-                key_let_go(K1, b);      /* CHROMATIC temporarily owns the layer lane */
+                key_let_go(&default_context, &default_context.voice.lanes[1], b);      /* CHROMATIC temporarily owns the layer lane */
             K1->pending = BRK_NO_SLICE;
             K1->pending_wait = -1.0f;
             default_context.glitch.chromatic_active = 1u;
             default_context.glitch.chromatic_key = -1;
         } else if (!want_chromatic && default_context.glitch.chromatic_active) {
             if (K1->slice >= 0)
-                key_let_go(K1, b);      /* releasing the pad leaves the sample's short tail */
+                key_let_go(&default_context, &default_context.voice.lanes[1], b);      /* releasing the pad leaves the sample's short tail */
             K1->pending = BRK_NO_SLICE;
             K1->pending_wait = -1.0f;
             default_context.glitch.chromatic_active = 0u;
@@ -2001,10 +2001,10 @@ void brk_render(float *out, uint32_t n)
                 if (e.down) {
                     if (e.key >= 27u || s < 0 || (uint32_t)s >= b->nslices)
                         continue;
-                    chrom_start(b, s, e.pitch);
+                    chrom_start(&default_context, b, s, e.pitch);
                     default_context.glitch.chromatic_key = (int8_t)e.key;
                 } else if (default_context.glitch.chromatic_key == (int8_t)e.key) {
-                    key_let_go(K1, b);
+                    key_let_go(&default_context, &default_context.voice.lanes[1], b);
                     default_context.glitch.chromatic_key = -1;
                 }
             }
@@ -2129,10 +2129,10 @@ void brk_render(float *out, uint32_t n)
                     k->left -= 1.0f;
                     if (k->left <= 0.0f) {   /* (the settings as they are now: a one shot turned back to a loop
                                               * loops again) */
-                        key_refresh(k, b, k->slice);
+                        key_refresh(&default_context, k, b, k->slice);
                         if (k->set.mode != KEY_ONESHOT) {
                             k->n++;
-                            key_begin(k, b, k->slice);
+                            key_begin(&default_context, k, b, k->slice);
                         }
                         k->left += k->steps * sl;
                     }
