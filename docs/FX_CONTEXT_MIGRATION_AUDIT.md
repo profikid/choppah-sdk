@@ -35,12 +35,13 @@ The per-call fx_block_state_t snapshots hit inputs and holds sample index, first
 - The same playback suite covers two-context layer-loop source registration/configuration/activation and one-shot source registration/output routing with interleaved sample-for-sample isolation, plus reset/rebinding and Slice Map role-event isolation.
 - Two FX contexts bind independent DUB delay pools; clearing one pool leaves the other available. Two more independent pad-state pools are exercised by rendering DRIVE pad voices, verifying writes and pad-busy state remain isolated in both directions.
 - The chain-DUB render path now checks availability through its owning `fx_runtime_context_t`, not the legacy default FX singleton. Two contexts with distinct tempo/feedback render audible DUB tails and remain sample-identical when interleaved; the test also checks the isolated tails are non-silent.
+- Two FX contexts bind separate fill/loop/shot source arrays and route them at distinct chain positions. Each produces non-silent output, and isolated renders match interleaved renders sample-for-sample.
 - Host regression, ASan/UBSan and AArch64 cross-build pass for the playback/layer/FX external-buffer isolation suite.
-- Remaining gaps are all layer/FX route combinations, long-duration operation, concurrent control publication and physical-target performance/soak validation.
+- Remaining gaps are exhaustive layer/FX route combinations (including every pad target/send combination), long-duration operation, concurrent control publication and physical-target performance/soak validation.
 
 ## Remaining scope
 
-Playback/transport now has a separate opaque caller-owned `brk_engine_context_t` (see `docs/PLAYBACK_CONTEXTS.md`). Pair one playback context with one FX context and unique send/output/work buffers. The public legacy APIs remain wrappers over default instances. The paired regression demonstrates independent caller-owned instrument instances for the covered playback and FX paths, including pad-state ownership and audible chain-DUB tail isolation. Broader routing remains an explicit validation gate.
+Playback/transport now has a separate opaque caller-owned `brk_engine_context_t` (see `docs/PLAYBACK_CONTEXTS.md`). Pair one playback context with one FX context and unique send/output/work buffers. The public legacy APIs remain wrappers over default instances. The paired regression demonstrates independent caller-owned instrument instances for the covered playback and FX paths, including pad-state ownership, audible chain-DUB tail isolation and routed fill/loop/shot source isolation. Exhaustive routing remains an explicit validation gate.
 
 ## Threading and memory contract
 
