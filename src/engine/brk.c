@@ -2764,7 +2764,7 @@ static uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, ui
 uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max) { return brk_role_events_ctx(&default_context, off, bits, max); }
 
 static void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age) {
-    float sl = step_len(&default_context), len, pos, err;
+    float sl = step_len(ctx), len, pos, err;
     if (!ctx->control.playing || !ctx->event.steps_total || !ctx->repeat.step_length)
         return;
     len = (float)ctx->repeat.step_length;
