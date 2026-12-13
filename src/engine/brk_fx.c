@@ -797,6 +797,7 @@ void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on)
 }
 uint32_t brk_fx_pad_busy(void) { return fx_engine.slots.pad_busy | fx_engine.slots.pad_on; }
 /* ROUTE and layer inputs published by the main loop, consumed at the next render block. */
+void brk_fx_layer(const float *lay) { fx_engine.route.layer = lay; }
 BRK_COLD void brk_fx_sources(const float *fills, const float *loops, const float *shots)
 {
     fx_engine.route.sources[0] = fills;
