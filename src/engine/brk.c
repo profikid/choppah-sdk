@@ -106,7 +106,7 @@ typedef struct {
 static brk_double_state_t double_state;
 /* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (p_jog, a count) are where the hand
  * wants the record; it follows through two one-poles (no steps: the knob clicks, the record glides), plus what is
- * left of its own spin (scratch_state.velocity: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
+ * left of its own spin (scratch velocity: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
  * that speed, either way round the break, quiet as the record crawls (a stopped record is silent) and cut by the
  * fader (p_cut: the other black keys held) */
 static volatile int32_t p_jog;
@@ -116,7 +116,7 @@ typedef struct {
     float target, position, velocity, gain, record_position, speed;
     uint8_t on, initializing;
 } brk_scratch_state_t;
-static brk_scratch_state_t scratch_state;         /* 0 none, 1 the hand on, 2 let go and spinning back */
+static brk_scratch_state_t scratch_state; /* 0 none, 1 the hand on, 2 let go and spinning back */
 /* HALF SPEED's MODE (1.10): DOUBLE lives there. p_hmode as set; hlf_dbl as it was when the pad went down */
 static volatile int p_hmode;
 static volatile int8_t p_half_pitch;
@@ -2216,8 +2216,8 @@ void brk_render(float *out, uint32_t n)
     status.roll_slice = repeat_state.roll_slice;
     status.tape = tape;
     status.scr = scratch_state.on;
-    status.scratch_state.record_position = scratch_state.record_position;
-    status.scratch_state.speed = scratch_state.speed;
+    status.scr_pos = scratch_state.record_position;
+    status.scr_speed = scratch_state.speed;
     status.scr_cut = (uint8_t)(scratch_state.on && p_cut);
     status.dbl = (uint8_t)(DBL_HELD() ? 2u + p_ps.dbl_rate % BRK_DBL_RATES : 0u);
     status.glt = glt_on;
