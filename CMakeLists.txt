@@ -87,6 +87,19 @@ if(BUILD_TESTING)
     target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::core)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
 
+    # Full deterministic engine regression suite, carried over from the core's
+    # host acceptance harness. WAVs are written only into the build tree.
+    add_executable(choppah_sdk_engine_regression
+        tests/engine/test_engine.c
+        tests/engine/brk_synth.c
+    )
+    target_include_directories(choppah_sdk_engine_regression PRIVATE tests/engine)
+    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::core choppah::sample_tools)
+    add_test(NAME choppah_sdk_engine_regression
+        COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
+    )
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/engine-regression)
+
     add_executable(choppah_sdk_cpp_smoke tests/cpp_smoke.cpp)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
     target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::core)
