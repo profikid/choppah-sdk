@@ -51,7 +51,7 @@ typedef struct {
 static fx_master_state_t fx_master = {.limiter_gain = 1.0f};
 typedef struct {
     volatile brk_fx_t settings;
-    brk_fx_t render;
+    brk_fx_t render;                      /* snapshot owned by the active render call */
     volatile float bpm, wet_override;
 } fx_control_state_t;
 static fx_control_state_t fx_control = {.bpm = 170.0f, .wet_override = -1.0f};
