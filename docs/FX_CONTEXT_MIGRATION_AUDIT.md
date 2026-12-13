@@ -1,6 +1,6 @@
 # FX Runtime Context Migration Audit
 
-**Status:** public FX and playback context APIs are available in SDK preview 0.2.x. Paired playback+FX isolation has sample-for-sample host regression coverage. Broader layer/pad/DUB/routing stress and physical-target validation remain.
+**Status:** public FX and playback context APIs are available in SDK preview 0.2.x. Paired playback+FX isolation has sample-for-sample host regression coverage. Broader routing combinations, long-duration operation and physical-target validation remain.
 
 ## Current ownership
 
@@ -34,18 +34,19 @@ The per-call fx_block_state_t snapshots hit inputs and holds sample index, first
 - `tests/engine/test_contexts.c` pairs two caller-owned playback contexts with two FX contexts. Isolated playback→FX output is compared sample-for-sample with alternating interleaved blocks, using distinct tempo, DSP chains and echo/reverb send buffers.
 - The same playback suite covers two-context layer-loop source registration/configuration/activation and one-shot source registration/output routing with interleaved sample-for-sample isolation, plus reset/rebinding and Slice Map role-event isolation.
 - Two FX contexts bind independent DUB delay pools; clearing one pool leaves the other available. Two more independent pad-state pools are exercised by rendering DRIVE pad voices, verifying writes and pad-busy state remain isolated in both directions.
+- The chain-DUB render path now checks availability through its owning `fx_runtime_context_t`, not the legacy default FX singleton. Two contexts with distinct tempo/feedback render audible DUB tails and remain sample-identical when interleaved; the test also checks the isolated tails are non-silent.
 - Host regression, ASan/UBSan and AArch64 cross-build pass for the playback/layer/FX external-buffer isolation suite.
-- Remaining gaps are long DUB-tail audio equivalence, all layer/FX route combinations, long-duration operation, concurrent control publication and physical-target performance/soak validation.
+- Remaining gaps are all layer/FX route combinations, long-duration operation, concurrent control publication and physical-target performance/soak validation.
 
 ## Remaining scope
 
-Playback/transport now has a separate opaque caller-owned `brk_engine_context_t` (see `docs/PLAYBACK_CONTEXTS.md`). Pair one playback context with one FX context and unique send/output/work buffers. The public legacy APIs remain wrappers over default instances. The paired regression demonstrates independent caller-owned instrument instances for the covered playback and FX paths, including pad-state and DUB-buffer ownership. Full DUB-tail audio equivalence and broader routing remain explicit validation gates.
+Playback/transport now has a separate opaque caller-owned `brk_engine_context_t` (see `docs/PLAYBACK_CONTEXTS.md`). Pair one playback context with one FX context and unique send/output/work buffers. The public legacy APIs remain wrappers over default instances. The paired regression demonstrates independent caller-owned instrument instances for the covered playback and FX paths, including pad-state ownership and audible chain-DUB tail isolation. Broader routing remains an explicit validation gate.
 
 ## Threading and memory contract
 
 - Use one serialized control producer and one render consumer per FX context. Do not issue simultaneous render calls on one context or multiple unsynchronized control writers.
 - volatile fields preserve the existing target-side publication pattern but are not, by themselves, portable synchronization primitives.
 - No heap allocation occurs in the FX process call.
-- Bind separate DUB delay buffers and pad-slot state buffers to each context. Do not share writable external buffers between contexts. The isolation suite exercises both external buffer families for ownership/binding isolation; it does not yet prove long-running DUB-tail equivalence or every pad routing combination.
+- Bind separate DUB delay buffers and pad-slot state buffers to each context. Do not share writable external buffers between contexts. The isolation suite exercises both external buffer families for ownership/binding isolation and sample-for-sample chain-DUB tail equivalence; it does not yet prove every pad routing combination.
 - Keep layer/source PCM alive until the context can no longer reference it.
 - brk_fx_context_init fully initializes caller storage. Reinitializing an existing context invalidates prior external buffer bindings; bind those buffers again.
