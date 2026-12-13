@@ -1259,104 +1259,112 @@ static int16_t ly_at(ly_dec_t *v, const uint8_t *d, uint32_t len, uint32_t j, co
 }
 
 /* main loop: loop i's source (its marks made by walking it once) */
-BRK_COLD void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars)
-{
+static void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
     adpcm_state_t st = {0, 0, 0};
     int16_t tmp[OVB];
     uint32_t at, ck0 = 0u, k;
     if (i >= BRK_LY_LOOPS)
         return;
-    default_context.layer.source[i].d = 0;                     /* (the render lets go first) */
-    default_context.layer.generation++;
+    ctx->layer.source[i].d = 0;                     /* (the render lets go first) */
+    ctx->layer.generation++;
     for (k = 0; k < BRK_LY_LOOPS; k++)   /* its marks after the other loops' */
-        if (k != i && default_context.layer.source[k].d)
-            ck0 = ck0 > default_context.layer.source[k].ck0 + (default_context.layer.source[k].len + OV_CK - 1u) / OV_CK ? ck0
-                  : default_context.layer.source[k].ck0 + (default_context.layer.source[k].len + OV_CK - 1u) / OV_CK;
+        if (k != i && ctx->layer.source[k].d)
+            ck0 = ck0 > ctx->layer.source[k].ck0 + (ctx->layer.source[k].len + OV_CK - 1u) / OV_CK ? ck0
+                  : ctx->layer.source[k].ck0 + (ctx->layer.source[k].len + OV_CK - 1u) / OV_CK;
     if (!adpcm || len < OVB || !bars || ck0 + (len + OV_CK - 1u) / OV_CK > LY_NCK)
         return;
     for (at = 0; at < len; at += OVB) {
         if (!(at % OV_CK))
-            default_context.layer.checkpoints[ck0 + at / OV_CK] = st;
+            ctx->layer.checkpoints[ck0 + at / OV_CK] = st;
         adpcm_decode(&st, adpcm + at / 2u, tmp, len - at < OVB ? len - at : OVB);
     }
-    default_context.layer.source[i].len = len;
-    default_context.layer.source[i].bars = bars;
-    default_context.layer.source[i].ck0 = ck0;
-    default_context.layer.source[i].d = adpcm;
-    default_context.layer.generation++;
+    ctx->layer.source[i].len = len;
+    ctx->layer.source[i].bars = bars;
+    ctx->layer.source[i].ck0 = ck0;
+    ctx->layer.source[i].d = adpcm;
+    ctx->layer.generation++;
 }
-BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) default_context.layer.loop_config[i] = cfg; }
-void brk_ly_want(uint32_t i, int on, uint32_t q)
-{
+BRK_COLD void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) { brk_ly_loop_ctx(&default_context, i, adpcm, len, bars); }
+static void brk_ly_loop_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_LOOPS) ctx->layer.loop_config[i] = cfg; }
+BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { brk_ly_loop_cfg_ctx(&default_context, i, cfg); }
+static void brk_ly_want_ctx(brk_engine_context_t *ctx, uint32_t i, int on, uint32_t q) {
     if (i < BRK_LY_LOOPS)
-        default_context.layer.loop_want[i] = ((default_context.layer.loop_want[i] >> 8) + 1u) << 8 | (q & 3u) << 1 | (on != 0);
+        ctx->layer.loop_want[i] = ((ctx->layer.loop_want[i] >> 8) + 1u) << 8 | (q & 3u) << 1 | (on != 0);
 }
-void brk_ly_restart(uint32_t i)
-{
+void brk_ly_want(uint32_t i, int on, uint32_t q) { brk_ly_want_ctx(&default_context, i, on, q); }
+static void brk_ly_restart_ctx(brk_engine_context_t *ctx, uint32_t i) {
     if (i < BRK_LY_LOOPS)
-        default_context.layer.loop_restart[i]++;
+        ctx->layer.loop_restart[i]++;
 }
-BRK_COLD void brk_ly_shot(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100)
-{
+void brk_ly_restart(uint32_t i) { brk_ly_restart_ctx(&default_context, i); }
+static void brk_ly_shot_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100) {
     if (i >= BRK_LY_SHOTS)
         return;
-    default_context.layer.shot_sources[i].d = 0;
-    default_context.layer.shot_sources[i].len = len;
-    default_context.layer.shot_sources[i].rate = rate >= 4000u && rate <= 48000u ? rate : 22050u;
-    default_context.layer.shot_sources[i].bpm_x100 = bpm_x100;
+    ctx->layer.shot_sources[i].d = 0;
+    ctx->layer.shot_sources[i].len = len;
+    ctx->layer.shot_sources[i].rate = rate >= 4000u && rate <= 48000u ? rate : 22050u;
+    ctx->layer.shot_sources[i].bpm_x100 = bpm_x100;
     if (adpcm && len >= 2u)
-        default_context.layer.shot_sources[i].d = adpcm;
+        ctx->layer.shot_sources[i].d = adpcm;
 }
-BRK_COLD void brk_ly_shot_cfg(uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) default_context.layer.shot_config[i] = cfg; }
-BRK_COLD void brk_ly_shot_instrument(uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release)
-{
+BRK_COLD void brk_ly_shot(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100) { brk_ly_shot_ctx(&default_context, i, adpcm, len, rate, bpm_x100); }
+static void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg) { if (i < BRK_LY_SHOTS) ctx->layer.shot_config[i] = cfg; }
+BRK_COLD void brk_ly_shot_cfg(uint32_t i, uint32_t cfg) { brk_ly_shot_cfg_ctx(&default_context, i, cfg); }
+static void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release) {
     if (i >= BRK_LY_SHOTS) return;
-    default_context.layer.instruments[i].chromatic = chromatic ? 1u : 0u; default_context.layer.instruments[i].root = root & 127u;
-    default_context.layer.instruments[i].attack = attack & 127u; default_context.layer.instruments[i].decay = decay & 127u;
-    default_context.layer.instruments[i].sustain = sustain & 127u; default_context.layer.instruments[i].release = release & 127u;
+    ctx->layer.instruments[i].chromatic = chromatic ? 1u : 0u; ctx->layer.instruments[i].root = root & 127u;
+    ctx->layer.instruments[i].attack = attack & 127u; ctx->layer.instruments[i].decay = decay & 127u;
+    ctx->layer.instruments[i].sustain = sustain & 127u; ctx->layer.instruments[i].release = release & 127u;
 }
-void brk_ly_note(uint32_t i, uint8_t note, int down)
-{
-    if (i >= BRK_LY_SHOTS || default_context.layer.shot_queue_write - default_context.layer.shot_queue_read >= SQ_LEN) return;
-    default_context.layer.shot_queue[default_context.layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
-    default_context.layer.shot_queue_write++;
+BRK_COLD void brk_ly_shot_instrument(uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release) { brk_ly_shot_instrument_ctx(&default_context, i, chromatic, root, attack, decay, sustain, release); }
+static void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down) {
+    if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN) return;
+    ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
+    ctx->layer.shot_queue_write++;
 }
-void brk_ly_hit(uint32_t i, int down)
-{
-    if (i >= BRK_LY_SHOTS || default_context.layer.shot_queue_write - default_context.layer.shot_queue_read >= SQ_LEN)
+void brk_ly_note(uint32_t i, uint8_t note, int down) { brk_ly_note_ctx(&default_context, i, note, down); }
+static void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) {
+    if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN)
         return;
-    default_context.layer.shot_queue[default_context.layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(default_context.layer.instruments[i].root & 127u) << 5));
-    default_context.layer.shot_queue_write++;
+    ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(ctx->layer.instruments[i].root & 127u) << 5));
+    ctx->layer.shot_queue_write++;
 }
-BRK_COLD void brk_ly_voices(uint32_t loops, uint32_t shots)
-{
+void brk_ly_hit(uint32_t i, int down) { brk_ly_hit_ctx(&default_context, i, down); }
+static void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots) {
     loops = loops < 1u ? 1u : loops > BRK_LY_LV ? BRK_LY_LV : loops;
     shots = shots < 1u ? 1u : shots > BRK_LY_SV ? BRK_LY_SV : shots;
-    default_context.layer.voice_config = loops | shots << 4;
+    ctx->layer.voice_config = loops | shots << 4;
 }
-BRK_COLD void brk_ly_gain(float loops, float shots) { default_context.layer.loop_gain = loops; default_context.layer.shot_gain = shots; }
-BRK_COLD void brk_ly_stop(void) { default_context.layer.stop = 1u; }
-BRK_COLD void brk_ly_clear(void)
-{
+BRK_COLD void brk_ly_voices(uint32_t loops, uint32_t shots) { brk_ly_voices_ctx(&default_context, loops, shots); }
+static void brk_ly_gain_ctx(brk_engine_context_t *ctx, float loops, float shots) { ctx->layer.loop_gain = loops; ctx->layer.shot_gain = shots; }
+BRK_COLD void brk_ly_gain(float loops, float shots) { brk_ly_gain_ctx(&default_context, loops, shots); }
+static void brk_ly_stop_ctx(brk_engine_context_t *ctx) { ctx->layer.stop = 1u; }
+BRK_COLD void brk_ly_stop() { brk_ly_stop_ctx(&default_context); }
+static void brk_ly_clear_ctx(brk_engine_context_t *ctx) {
     uint32_t i;
     for (i = 0; i < BRK_LY_LOOPS; i++)
-        default_context.layer.source[i].d = 0;
+        ctx->layer.source[i].d = 0;
     for (i = 0; i < BRK_LY_SHOTS; i++)
-        default_context.layer.shot_sources[i].d = 0;
-    default_context.layer.generation++;
+        ctx->layer.shot_sources[i].d = 0;
+    ctx->layer.generation++;
 }
-void brk_ly_status(brk_ly_status_t *s) { *s = default_context.lifecycle.layer_status; }
+BRK_COLD void brk_ly_clear() { brk_ly_clear_ctx(&default_context); }
+static void brk_ly_status_ctx(brk_engine_context_t *ctx, brk_ly_status_t *s) { *s = ctx->lifecycle.layer_status; }
+void brk_ly_status(brk_ly_status_t *s) { brk_ly_status_ctx(&default_context, s); }
 
 /* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays */
-BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars)
-{
-    brk_ly_loop_cfg(0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 1u));
-    brk_ly_loop(0u, adpcm, len, bars);
-    brk_ly_want(0u, 1, LYQ_NOW);
+static void brk_overlay_ctx(brk_engine_context_t *ctx, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
+    brk_ly_loop_cfg_ctx(ctx, 0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 1u));
+    brk_ly_loop_ctx(ctx, 0u, adpcm, len, bars);
+    brk_ly_want_ctx(ctx, 0u, 1, LYQ_NOW);
 }
-void brk_overlay_on(int on) { default_context.lifecycle.overlay_enable = on != 0; }
-void brk_overlay_out(float *o) { default_context.layer.overlay_output = o; }
-void brk_shots_out(float *o) { default_context.layer.shot_output = o; }
+BRK_COLD void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars) { brk_overlay_ctx(&default_context, adpcm, len, bars); }
+static void brk_overlay_on_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.overlay_enable = on != 0; }
+void brk_overlay_on(int on) { brk_overlay_on_ctx(&default_context, on); }
+static void brk_overlay_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.overlay_output = o; }
+void brk_overlay_out(float *o) { brk_overlay_out_ctx(&default_context, o); }
+static void brk_shots_out_ctx(brk_engine_context_t *ctx, float *o) { ctx->layer.shot_output = o; }
+void brk_shots_out(float *o) { brk_shots_out_ctx(&default_context, o); }
 
 /* a loop's window: its first default_context.scheduler.bar and its bars (cfg), inside the loop */
 static uint32_t ly_win(brk_engine_context_t *ctx, uint32_t i, uint32_t *wl)
