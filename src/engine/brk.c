@@ -97,7 +97,7 @@ static brk_repeat_state_t repeat_state = {
     .roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f
 };
 /* DOUBLE (1.10): the loop read R times as fast on the grid. The step's own hit, then R-1 more inside it, each the
- * slice the loop (or the pattern) has at the virtual step double_state.virtual_step: twice as many steps in the same time */
+ * slice the loop (or the pattern) has at the virtual step `dbl_vs`: twice as many steps in the same time */
 typedef struct {
     uint8_t arm, on;
     uint32_t remaining, virtual_step;
@@ -761,7 +761,7 @@ static int dbl_free(void)
            K0->slice < 0 && K0->pending == BRK_NO_SLICE;
 }
 
-/* DOUBLE's hit at the virtual step double_state.virtual_step: the pattern's slice there, or the loop's own when one starts there (else
+/* DOUBLE's hit at the virtual step `dbl_vs`: the pattern's slice there, or the loop's own when one starts there (else
  * the voice runs on); the generator and the drum lanes keep to the real steps */
 static void dbl_hit(const brk_break_t *b)
 {
