@@ -186,8 +186,6 @@ typedef struct {
 enum { ROLE_KICK, ROLE_SNARE, ROLE_HAT, ROLE_PERC, N_ROLES };   /* bit 1 << role in a slice's role byte */
 void roles_hear(const brk_break_t *b, uint8_t *roles);   /* the Slice Map heard from b's audio (BRK_MAX_SLICES
                                           * role bytes): KICK, SNARE and HAT each at least once (main loop) */
-                                          * each bar: the loop plays the role's first slice there instead of its own
-                                          * (one voice: the snare wins, then the kick, then the hat) */
 uint32_t role_slices(const uint8_t *roles, uint32_t n, uint32_t role, uint8_t *list);   /* the slices of a role,
                                           * in order, into list (BRK_MAX_SLICES); their count */
 
@@ -203,19 +201,8 @@ void roles_begin(roles_acc_t *a, const brk_break_t *b);
 void roles_feed(roles_acc_t *a, const int16_t *x, uint32_t at, uint32_t cnt);
 void roles_end(roles_acc_t *a, uint8_t *roles);
 
-                                          * bar line (from the 8 ms fade's start), so the main loop has just that long
-                                          * to load the next one and swap it in on the bar; 0 off (a swap clears it) */
-                                          * samples [lo, hi) (and head, if any, its first head->len, for a loop
-                                          * running round its end): the rest reads as silence from the next render
-                                          * on; b 0 lets go */
-                                          * its samples elsewhere) in from's place, its voices playing on */
-                                          * [lo, hi) read as silence from the next render on (being written over, or
-                                          * not written yet); b 0 lets go */
-                                          * voices clean, and the mute ends. Swapping while the old break
-                                          * plays muted lets the main loop rewrite its PCM meanwhile */
 /* After the app has muted the source and prepared b in the shared PCM buffer, play this CUT one-shot from the
  * next bar boundary. The destination becomes active on the exact sample where the fill ends. Returns 0 if invalid. */
-const brk_break_t *brk_get_break(void);
 
 /* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer), or KEEP LENGTH: the voices
  * run at the tempo's speed and two overlapping grains of grain_ms (10..80) read them at the pitch, so a slice keeps
