@@ -28,7 +28,7 @@ extern "C" {
  * first. One REVERB and one DELAY in all: a pad's passes the sound on when the chain has its own */
 #define BRK_PAD_V 4u
 #define BRK_FX_ALL (BRK_FX_SLOTS + BRK_PAD_V)
-#define BRK_PAD_ST_BYTES 2200u           /* a slot's state (sizeof slot_st_t, a multiple of 8): brk_fx_pad_buffer wants
+#define BRK_PAD_ST_BYTES 2152u           /* a slot's state (sizeof slot_st_t, a multiple of 8): brk_fx_pad_buffer wants
                                           * BRK_FX_POOL_ST of these (slots 5 and 6, the pads' voices) */
 /* the library. Each effect's three settings are 0..1 (p[0..2]; brk_fx.c maps them), then its mix:
  *   FILTER   cutoff (30 Hz..16 kHz), resonance, mode (low-pass / band-pass / high-pass)
@@ -46,8 +46,6 @@ extern "C" {
  *            line (0.74 s at most). One: it is also where the DUB pad and the slices' ECHO throw; without a DELAY slot the delay sits after the chain with the DUB pad's settings
  *   EQ       low (a shelf at 120 Hz), mid (a bell), high (a shelf at 8 kHz): -12..+12 dB each, 0.5 flat; its mix is
  *            the mid's frequency (200 Hz..5 kHz)
- *   TAPE     drive (0..24 dB), warmth (head bump and top roll-off), wow depth; MORE adds flutter, wow rate, hiss
- *            and a character preset (VINTAGE / WARM / CRUNCH / DUST) with distinct lightweight tape curves
  *   MB COMP  a 3-band (multiband) compressor: low, mid, high (split at 200 Hz and 2.5 kHz by default), each band's
  *            amount (a macro: its threshold and its ratio from untouched to brk_mbc_t's, by default -30 dB and 8:1,
  *            made up by half its reduction at full scale); per band its own attack, release and gain, the splits, a
@@ -64,6 +62,7 @@ extern "C" {
  *            while it is; STEP: open on the pattern's 16ths; SLICE: open on the Slice Map's role hits) */
 enum { FXT_EMPTY, FXT_FILTER, FXT_CRUNCH, FXT_DRIVE, FXT_PUNCH, FXT_FLANGER, FXT_RING, FXT_TREMOLO, FXT_REVERB,
        FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP, FXT_BGATE, BRK_NFXT };
+/* FXT_TAPE remains a reserved legacy ID and is always bypassed. */
 enum { BG_LEVEL, BG_DUCK, BG_STEP, BG_SLICE, BG_TRIGS };   /* BAND GATE's trigger (x[2]) */
 enum { BG_ALL, BG_BAND, BG_BELOW, BG_ABOVE, BG_SCOPES };   /* what it gates (x[3]) */
 #define BRK_BG_PATS 8u
