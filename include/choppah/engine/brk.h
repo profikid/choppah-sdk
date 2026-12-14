@@ -184,13 +184,10 @@ typedef struct {
  * (kick, snare, hat, 16 steps a bar, the role's slice in the loop's place) and MIDI's drum notes. Every hit is a
  * slice of the break on the break's own voice. */
 enum { ROLE_KICK, ROLE_SNARE, ROLE_HAT, ROLE_PERC, N_ROLES };   /* bit 1 << role in a slice's role byte */
-void brk_roles(const uint8_t *roles, uint32_t n);   /* slice i's role bits, for the break playing (main loop) */
 void roles_hear(const brk_break_t *b, uint8_t *roles);   /* the Slice Map heard from b's audio (BRK_MAX_SLICES
                                           * role bytes): KICK, SNARE and HAT each at least once (main loop) */
-void brk_drum_lanes(uint16_t kick, uint16_t snare, uint16_t hat);   /* the pattern's drum lanes: bit n, step n of
                                           * each bar: the loop plays the role's first slice there instead of its own
                                           * (one voice: the snare wins, then the kick, then the hat) */
-void brk_role_hit(uint32_t role);        /* the role's first slice on the break's voice, at the next render (MIDI) */
 uint32_t role_slices(const uint8_t *roles, uint32_t n, uint32_t role, uint8_t *list);   /* the slices of a role,
                                           * in order, into list (BRK_MAX_SLICES); their count */
 
@@ -206,80 +203,49 @@ void roles_begin(roles_acc_t *a, const brk_break_t *b);
 void roles_feed(roles_acc_t *a, const int16_t *x, uint32_t at, uint32_t cnt);
 void roles_end(roles_acc_t *a, uint8_t *roles);
 
-void brk_init(void);
-void brk_set_break(const brk_break_t *b);   /* main loop; takes effect at once (call stopped, or at a bar) */
-void brk_mute(int on);                   /* the break silent (an 8 ms fade), the clock and the steps running on */
-void brk_change_lead(uint32_t samples);  /* a break change: the render mutes the break itself, samples before the next
                                           * bar line (from the 8 ms fade's start), so the main loop has just that long
                                           * to load the next one and swap it in on the bar; 0 off (a swap clears it) */
-void brk_window(const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head);   /* b holds only its
                                           * samples [lo, hi) (and head, if any, its first head->len, for a loop
                                           * running round its end): the rest reads as silence from the next render
                                           * on; b 0 lets go */
-void brk_rebase(const brk_break_t *from, const brk_break_t *to);   /* the next render reads to (the same break,
                                           * its samples elsewhere) in from's place, its voices playing on */
-void brk_guard(uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi);   /* guard k (0, 1): b's samples
                                           * [lo, hi) read as silence from the next render on (being written over, or
                                           * not written yet); b 0 lets go */
-void brk_swap_break(const brk_break_t *b);   /* b takes over at the next step (stopped: the next render), its
                                           * voices clean, and the mute ends. Swapping while the old break
                                           * plays muted lets the main loop rewrite its PCM meanwhile */
 /* After the app has muted the source and prepared b in the shared PCM buffer, play this CUT one-shot from the
  * next bar boundary. The destination becomes active on the exact sample where the fill ends. Returns 0 if invalid. */
-int brk_cut_swap(uint32_t shot, const brk_break_t *b);
-int brk_cut_busy(void);                  /* pending or currently playing a CUT-assisted break handoff */
 const brk_break_t *brk_get_break(void);
 
-void brk_play(int on);
-void brk_reset(void);                    /* to the pattern's first step (the next step played is step 0) */
-void brk_tempo(float bpm);               /* 40..300 */
-float brk_get_tempo(void);
-void brk_pitch(float semitones);         /* -24..+24, on top of the tempo's repitch */
 /* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer), or KEEP LENGTH: the voices
  * run at the tempo's speed and two overlapping grains of grain_ms (10..80) read them at the pitch, so a slice keeps
  * its length. Applies to every pitch in semitones (OCT, steps, a key's, the roll's and the freeze's); the tempo's
  * repitch, HALF, REVERSE's speed and the tape stop stay speed */
-void brk_pitch_mode(int keep_length, float grain_ms);
 /* a split break (brk_break_t.split, PRD S-030 to S-032): a white key held in the half the key looping isn't in layers
  * on voices of its own (one key a half; within a half the last pressed wins). brk_half keeps the loop to one half
  * (0, 1; -1 both, the default): the change waits for the next bar line, and the loop's own slices (the pattern's,
  * the generator's, RANDOM's) fold into that half; keys still play any slice. Without a split it does nothing */
-void brk_half(int h);
-int brk_get_half(void);                  /* the half asked for */
 /* the split's PHRASE: with no half latched (brk_half -1) bar k of every n (1..16) after PLAY plays the half in bit
  * k of bits (0 the first, 1 the second); a latched half wins, SEL + a key gives it back. n 0: off (both halves) */
-void brk_phrase(uint32_t bits, uint32_t n);
-void brk_swing(float s);                 /* 0.5 straight .. 0.75 */
 /* the gate (PRD B-30): how much of each slice the loop plays sounds, 0.05..1 (1: all of it). A slice gated at g
  * fades out once it has played g of its own length (at whatever speed), so it follows the tempo and the pitch. For
  * the loop's slices, ratchets and the RANDOM pad; key loops and rolls have their own lengths */
-void brk_gate(float g);
 /* the snap (PRD B-31): where a white key pressed while playing begins, in slices of the break: 0 at once, else at the
  * next point of a grid that many slices apart from the pattern's start (1/8 .. 4; 0.5 is the next 16th on a 2-bar
  * break of 16 slices, the default). Whole steps follow the swing; less than a step is timed straight */
-void brk_snap(float slices);
 
 /* the white keys: a press plays slice s at the next snap point (brk_snap; at once when stopped: free play); held, it
  * loops its window (brk_keyset) until released, the last key pressed winning */
-void brk_key(int slice, int down);
-void brk_key_vel(int slice, int down, uint32_t vel);   /* with its velocity, 1..16 (16 full: brk_key's) */
 void brk_keyset_defaults(brk_keyset_t *k);   /* one slice, no pitch, from the slice's start, LOOP */
-void brk_keyset(uint32_t key, const brk_keyset_t *k);   /* main loop; the next repeat follows it */
 void brk_slicefx_defaults(brk_slicefx_t *f);   /* off, level 100 */
-void brk_slicefx(uint32_t slice, const brk_slicefx_t *f);   /* main loop; the slice's next hit follows it */
 /* the render, before brk_render: where it writes the slices' throws (ECHO, VERB) for the effects; 0: none */
-void brk_sends(float *echo, float *verb);
 /* the overlay (PRD_PACKS 7, PO-001): a longer loop of the pack's (4, 8 or 16 bars of IMA ADPCM, read from flash as it
  * plays: never decoded whole) under the breaks, on the transport's bars (bar b plays its bar b mod bars), repitched
  * with the tempo; TAPE STOP, HALF and STOP reach it, nothing else of the pads. brk_overlay: main loop (0: none; it
  * walks the data once to mark where decoding can start); brk_overlay_on: while a break of its pack plays;
  * brk_overlay_out: before each brk_render, where its samples go (0: nowhere) */
-void brk_overlay(const uint8_t *adpcm, uint32_t len, uint32_t bars);
-void brk_overlay_on(int on);
-void brk_overlay_out(float *o);
 /* ROUTE's buses (docs/PRD.md 8.5), before each brk_render, 0 for none (as before): brk_shots_out, the shots apart
  * (brk_overlay_out's samples are then the loops alone) */
-void brk_shots_out(float *o);
 /* the layer (docs/PRD_LAYER.md): the pack's loops (up to BRK_LY_LOOPS, the overlay is loop 0) and one-shots (up to
  * BRK_LY_SHOTS), both read from flash as they play, into brk_overlay_out's samples. A loop sounds while it is on, the
  * transport plays and brk_overlay_on says so; on its own bars always (in phase), through its window. A shot plays
@@ -307,19 +273,6 @@ enum { SHM_ONE, SHM_GATE, SHM_LOOP, SHM_N };           /* a shot's mode: plays o
 #define BRK_LY_SCFG(lv, pt, dc, md, ch, q, cut) ((uint32_t)(lv) | (uint32_t)((pt) + 24) << 7 | (uint32_t)(dc) << 13 | \
                                                  (uint32_t)(md) << 18 | (uint32_t)(ch) << 20 | (uint32_t)(q) << 23 | \
                                                  (uint32_t)(cut) << 25)
-void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars);
-void brk_ly_loop_cfg(uint32_t i, uint32_t cfg);
-void brk_ly_want(uint32_t i, int on, uint32_t q);
-void brk_ly_restart(uint32_t i);
-void brk_ly_shot(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t rate, uint32_t bpm_x100);
-void brk_ly_shot_cfg(uint32_t i, uint32_t cfg);
-void brk_ly_shot_instrument(uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release);
-void brk_ly_note(uint32_t i, uint8_t note, int down);
-void brk_ly_hit(uint32_t i, int down);
-void brk_ly_voices(uint32_t loops, uint32_t shots);
-void brk_ly_gain(float loops, float shots);
-void brk_ly_stop(void);                  /* request a render-synchronised 5 ms fade of every loop/shot */
-void brk_ly_clear(void);
 /* what the layer does, for the screen: loops on, waiting for their point, each one's place in its window (0..255),
  * the shots sounding, the break cut */
 typedef struct {
@@ -327,56 +280,33 @@ typedef struct {
     uint8_t ph[BRK_LY_LOOPS];
     uint16_t shots, starts;              /* starts: the shots begun so far (counted, wrapping) */
 } brk_ly_status_t;
-void brk_ly_status(brk_ly_status_t *s);
-void brk_pad(int pad, int down);         /* (TAPE STOP's SCRATCH held: another pad is the fader's cut instead) */
-void brk_jog(int32_t detents);           /* SCRATCH: the record moved (ALGORITHM's detents; main loop) */
-void brk_half_mode(int dbl);             /* HALF SPEED's MODE: 0 HALF (half_speed), 1 DOUBLE (the dbl_ settings) */
-void brk_half_pitch(int pitch);          /* HALF SPEED's HALF-mode pitch, -12..+12 semitones */
 /* GLITCH (1.10): held, the one-bar loop in parts on the grid (1/16, 1/8, 1/4); each part has a pattern treatment:
  * stutter (1/32 or 1/64), crush, pitch bent down or up, backwards, or unchanged. Quantised from the next part's start.
  * The word: grid | CHROMATIC mode << 8 (reused legacy bars bit) | amount << 16 | variation << 24 */
 enum { GK_CLEAN, GK_STUTTER, GK_STUTTER2, GK_CRUSH, GK_BEND_DOWN, GK_BEND_UP, GK_REVERSE, BRK_GK };
 #define BRK_GLT_GRIDS 3u                 /* 1/16 1/8 1/4 */
 #define BRK_GLT_MODE_CHROMATIC (1u << 8) /* replaces GLITCH's legacy two-bar length bit */
-void brk_glitch(uint32_t word);
-void brk_chromatic_sample(int slice);     /* the GLITCH pad's CHROMATIC mode: the held slice played by its keys */
-void brk_chromatic_key(int key, int pitch, int down); /* key 0..26; pitch in semitones from the sample's root */
-void brk_random(uint32_t word);          /* RANDOM's MODE: RND_* | range (1..BRK_RND_RANGE) << 8 | twist % << 16 */
 uint32_t brk_glitch_kind(uint32_t word, uint32_t part);   /* GK_*: part's treatment in that pattern */
 uint32_t brk_glitch_parts(uint32_t word);                 /* the pattern's parts */
-void brk_gen(const brk_gen_t *g);
 void brk_padset_defaults(brk_padset_t *p);
-void brk_padset(const brk_padset_t *p);  /* main loop; the render follows it at once, also while a pad is held */
-void brk_seed(uint32_t seed);
 
 /* the pattern: the break's own length in steps, all "follow, on" by default (the app's sequencer writes it) */
-void brk_step_set(uint32_t i, const brk_step_t *s);
-void brk_step_get(uint32_t i, brk_step_t *s);
-void brk_randomize(void);                /* writes random slices into the pattern (PRD A-11) */
 
 /* MIDI clock (PRD N-1, N-2). Out: while playing, the render marks MIDI's 24 ticks a beat (straight, whatever the
  * swing; the first on step 0): brk_clock_ticks, called after brk_render in the same context, gives the sample offsets
  * of the last render's. In: brk_sync, called from the render before brk_render, says the outside clock's 24-PPQN
  * tick n24 (counted from Start) began age samples ago; a per-edge phase/frequency PLL disciplines the loop.
  * The external tempo estimate still comes from brk_tempo. */
-uint32_t brk_clock_ticks(uint16_t *off, uint32_t max);
-void brk_sync(uint32_t n24, float age);
 /* the steps begun in the last render (called after brk_render, in its context): their sample offsets, and each one's
  * place in the bar (0..15, counted from the reset like the outside clock's, whatever the loop's length). The kick's
  * lane (kick.h) plays from these. */
-uint32_t brk_step_events(uint16_t *off, uint8_t *idx, uint32_t max);
 /* the last render's slices begun (the loop's steps, the keys, the drum lanes) that have a role in the Slice Map: their
  * offsets in the block and role bits (1 << ROLE_*), up to max; for BAND GATE's SLICE trigger (brk_fx_hits) */
-uint32_t brk_role_events(uint16_t *off, uint8_t *bits, uint32_t max);
 
 /* audio interrupt: n mono frames into out[] (-1..1 floats). The FX and the output stage are the caller's
  * (brk_fx.h) */
-void brk_render(float *out, uint32_t n);
-void brk_status(brk_status_t *st);
-uint32_t brk_renders(void);              /* renders so far: two more since brk_set_break(0) = the old break let go */
 
 /* the host tests' view */
-uint32_t brk_step_len_samples(void);
 
 #ifdef __cplusplus
 }
