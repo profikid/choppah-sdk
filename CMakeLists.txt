@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(ChoppahCore
+project(ChoppahSDK
     VERSION 0.3.0
     DESCRIPTION "Portable CHOPPAH C99 break engine SDK"
     LANGUAGES C CXX
@@ -38,63 +38,63 @@ set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
 choppah_configure_library(choppah_sample_tools)
 target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 
-# The convenience core links playback and FX; each now exposes caller-owned context state.
-add_library(choppah_core STATIC
+# The engine target combines playback and FX; each exposes caller-owned context state.
+add_library(choppah_engine STATIC
     src/engine/brk.c
     src/engine/brk_fx.c
 )
-add_library(choppah::core ALIAS choppah_core)
-set_target_properties(choppah_core PROPERTIES EXPORT_NAME core)
-choppah_configure_library(choppah_core)
-target_link_libraries(choppah_core PUBLIC choppah::adpcm choppah::sample_tools)
+add_library(choppah::engine ALIAS choppah_engine)
+set_target_properties(choppah_engine PROPERTIES EXPORT_NAME engine)
+choppah_configure_library(choppah_engine)
+target_link_libraries(choppah_engine PUBLIC choppah::adpcm choppah::sample_tools)
 if(NOT MSVC)
-    target_link_libraries(choppah_core PUBLIC m)
+    target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_core
-    EXPORT ChoppahCoreTargets
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine
+    EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 install(DIRECTORY include/choppah/engine
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/choppah
 )
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/ChoppahCore)
-install(EXPORT ChoppahCoreTargets
-    FILE ChoppahCoreTargets.cmake
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/ChoppahSDK)
+install(EXPORT ChoppahSDKTargets
+    FILE ChoppahSDKTargets.cmake
     NAMESPACE choppah::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahCore
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahSDK
 )
 configure_package_config_file(
-    cmake/ChoppahCoreConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahCoreConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahCore
+    cmake/ChoppahSDKConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahSDKConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahSDK
 )
 write_basic_package_version_file(
-    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahCoreConfigVersion.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahSDKConfigVersion.cmake
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
 )
 install(FILES
-    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahCoreConfig.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahCoreConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahCore
+    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahSDKConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/ChoppahSDKConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ChoppahSDK
 )
 
 include(CTest)
 if(BUILD_TESTING)
     add_executable(choppah_sdk_c_smoke tests/c_smoke.c)
-    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::core)
+    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
 
-    # Full deterministic engine regression suite, carried over from the core's
-    # host acceptance harness. WAVs are written only into the build tree.
+    # Full deterministic engine regression suite, carried over from the original host acceptance harness.
+    # WAVs are written only into the build tree.
     add_executable(choppah_sdk_engine_regression
         tests/engine/test_engine.c
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_engine_regression PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::core choppah::sample_tools)
+    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::engine choppah::sample_tools)
     add_test(NAME choppah_sdk_engine_regression
         COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
     )
@@ -105,12 +105,12 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_contexts PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::core)
+    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_contexts COMMAND choppah_sdk_contexts)
 
     add_executable(choppah_sdk_cpp_smoke tests/cpp_smoke.cpp)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
-    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::core)
+    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_cpp_smoke COMMAND choppah_sdk_cpp_smoke)
 
     add_executable(choppah_sdk_adpcm_component tests/components/adpcm.c)
