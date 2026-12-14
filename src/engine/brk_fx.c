@@ -315,6 +315,8 @@ typedef struct brk_fx_context {
     dub_pool_t dub;
     fx_route_state_t route;
 } fx_engine_state_t;
+#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
+/* Default compatibility FX state. Context-only consumers omit this second full FX engine. */
 static fx_engine_state_t fx_engine = {
     .control = {.bpm = 170.0f, .wet_override = -1.0f},
     .slots = {.watch = BRK_FX_ALL},
@@ -326,6 +328,7 @@ static fx_engine_state_t fx_engine = {
 
 /* Internal, read-only handle used by the legacy compatibility facade. */
 brk_fx_context_t *const brk_fx_default_context_ptr = (brk_fx_context_t *)&fx_engine;
+#endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
 
 
 void brk_fx_overload_ctx(brk_fx_context_t *ctx){
