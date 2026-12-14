@@ -116,6 +116,7 @@ typedef struct {
     float to_next;                       /* samples to the next default_context.scheduler.step */
     float sync_rate;                      /* the MIDI PLL's small frequency correction */
     float gate_amp;
+    float choke_amp;                    /* TAPE STOP's CHOKE: fade the break bus, not transport or layer buses */
     float step_age;
     int was_playing;                      /* the transport at the last render: a stop fades the break out */
 } brk_timing_state_t;
