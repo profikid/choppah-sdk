@@ -493,7 +493,9 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.rnd_pitch = ctx->random.pitch;
     ctx->lifecycle.status.rnd_twist = ctx->random.twist;
     ctx->lifecycle.status.role_missing = ctx->role.miss;
-}void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n)
+}
+
+void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
     if (ctx && out)
         brk_render_context(ctx, out, n);
