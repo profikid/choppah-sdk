@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 /* Step-boundary transport state: no voice triggering or event consumption lives here. */
+#include "choppah/engine/brk.h"
+#include "choppah/engine/brk_math.h"
 #include "internal/brk_internal.h"
 
 static uint32_t scheduler_loop_steps(const brk_break_t *b)
@@ -35,4 +37,41 @@ void brk_scheduler_begin_step(brk_engine_context_t *ctx, const brk_break_t *b)
     ctx->repeat.step_pitch = 0.0f;
     if (ctx->control.padset.gate_div != 0u || !(ctx->scheduler.step & 1))
         ctx->repeat.gate_pos = 0.0f;
+}
+
+/* Resolve the ordinary pattern event without touching voices. Special pad and drum-lane
+ * precedence stays in brk.c; this function owns probability, slice choice, folding and ratchet state. */
+int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *b,
+                                  const brk_step_t *step, int *reverse)
+{
+    int32_t follow, slice;
+
+    if (!step->on)
+        return -1;
+    if (step->prob < 100u &&
+        brk_randf(&ctx->scheduler.rng) * 100.0f >= (float)step->prob)
+        return -1;
+
+    follow = brk_follow_slice(b, (uint32_t)ctx->scheduler.step);
+    if (step->slice >= 0)
+        slice = step->slice;
+    else if (follow >= 0)
+        slice = brk_generate_slice(ctx, b, follow);
+    else
+        return -1;
+
+    slice = brk_fold_slice(ctx, b, slice);
+    if (step->flags & STEP_REVERSE)
+        *reverse ^= 1;
+    ctx->repeat.step_pitch = (float)step->pitch;
+
+    if (step->ratchet > 1u) {
+        ctx->repeat.ratchet_count = step->ratchet - 1u;
+        ctx->repeat.ratchet_len = (float)ctx->repeat.step_length / (float)step->ratchet;
+        ctx->repeat.ratchet_left = ctx->repeat.ratchet_len;
+        ctx->repeat.ratchet_slice = slice;
+        ctx->repeat.ratchet_reverse = *reverse;
+        ctx->repeat.ratchet_pitch = ctx->repeat.step_pitch;
+    }
+    return slice;
 }
