@@ -8,5 +8,7 @@ enum { BAND_LOWSHELF, BAND_BELL, BAND_HIGHSHELF };
 svf_c brk_fx_svf_coef(float hz, float res);
 void brk_fx_eq_band(svf_c *c, float *m, int kind, float hz, float q, float db);
 
-/* Read-only handle to the legacy default FX context, owned by brk_fx.c. */
+#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
+/* Read-only handle to the legacy default FX context, owned by the compatibility facade. */
 extern brk_fx_context_t *const brk_fx_default_context_ptr;
+#endif

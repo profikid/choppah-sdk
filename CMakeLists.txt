@@ -65,7 +65,34 @@ if(NOT MSVC)
     target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine
+# Native multi-instance consumers can link the same engine without the legacy singleton
+# storage or its compatibility facades. The public API remains the caller-owned context API.
+add_library(choppah_engine_context_only STATIC
+    src/engine/brk.c
+    src/engine/brk_scheduler.c
+    src/engine/brk_scratch.c
+    src/engine/brk_generator.c
+    src/engine/brk_context.c
+    src/engine/brk_handoff.c
+    src/engine/brk_voice_render.c
+    src/engine/brk_layer_render.c
+    src/engine/brk_layer_api.c
+    src/engine/brk_defaults.c
+    src/engine/brk_fx.c
+    src/engine/brk_fx_presets.c
+    src/engine/brk_fx_filter.c
+    src/engine/brk_fx_defaults.c
+)
+add_library(choppah::engine_context_only ALIAS choppah_engine_context_only)
+set_target_properties(choppah_engine_context_only PROPERTIES EXPORT_NAME engine_context_only)
+choppah_configure_library(choppah_engine_context_only)
+target_compile_definitions(choppah_engine_context_only PRIVATE CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT=1)
+target_link_libraries(choppah_engine_context_only PUBLIC choppah::adpcm choppah::sample_tools)
+if(NOT MSVC)
+    target_link_libraries(choppah_engine_context_only PUBLIC m)
+endif()
+
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine choppah_engine_context_only
     EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
@@ -97,6 +124,10 @@ install(FILES
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(choppah_sdk_context_only_smoke tests/context_only_smoke.c)
+    target_link_libraries(choppah_sdk_context_only_smoke PRIVATE choppah::engine_context_only)
+    add_test(NAME choppah_sdk_context_only_smoke COMMAND choppah_sdk_context_only_smoke)
+
     add_executable(choppah_sdk_c_smoke tests/c_smoke.c)
     target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
