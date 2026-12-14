@@ -95,7 +95,9 @@ void brk_fx_overload_ctx(brk_fx_context_t *ctx){
     m->ph = live ? state->slots.mod[slot].ph : 0.0f;
     for (i = 0; i < 4u; i++)
         m->p[i] = live ? state->slots.mod[slot].p[i] : 0.0f;
-}BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
+}
+
+BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
 {
     float r = (float)s->w - d, t;
     uint32_t i;
