@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 #pragma once
 #include "choppah/engine/brk_fx.h"
+#include "choppah/engine/brk_math.h"
 
 typedef struct { float ic1, ic2; } svf_t;  /* TPT state-variable filter runtime */
 typedef struct { float a1, a2, a3, k; } svf_c; /* filter coefficients */
@@ -31,3 +32,154 @@ typedef struct {
 void brk_fx_reverb_clear(reverb_state_t *state);
 void brk_fx_reverb_tick(reverb_state_t *state, float input, float decay, float damp,
                         uint32_t pre_delay, float *left, float *right);
+
+/* Private FX state model. Shared by the engine dispatcher and extracted FX modules. */
+#define FL_LEN 256u
+#define DL_MIN_FRAMES 2.205f
+#define DL_FILTER_RESONANCE 0.42f
+#define BG_HITS 12u
+#define SHED_BLOCKS 344u
+typedef struct {
+    volatile float bpm;
+    volatile brk_fx_t settings;
+    volatile float wet_override;
+} fx_control_state_t;
+
+BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
+typedef struct {
+    float lp_l, lp_r;
+    svf_t filter;
+    float y_l, y_r, yo_l, yo_r, in_prev;
+    float time_s, fb_s, tone_s, mix_s, input_s, output_s, drive_s, width_s, freeze_s, duck, phase, meter;
+    uint32_t w, fill, quiet;             /* the next frame written; frames written since the line was placed; silent
+                                          * frames written in a row */
+    uint8_t odd;
+} dl_state_t;
+#define DL_MIN_FRAMES 2.205f              /* 0.1 ms; dl_read interpolates between delay-line samples */
+#define DL_FILTER_RESONANCE 0.42f        /* linked to CUTOFF; Q is about 0.86 */
+
+typedef struct {
+    float limiter_gain, dj_position;
+    svf_t dj_break, dj_echo, dj_reverb;
+    svf_t dj_source[BRK_SRC - 1u];
+} fx_master_state_t;
+
+/* a slot's own state: each slot has its own, so two of an effect never share (cleared when its effect changes) */
+typedef struct {
+    uint8_t type;                        /* the effect this state is for */
+    svf_t f[2];                          /* FILTER */
+    float hz_s;                          /* FILTER: the cutoff, smoothed */
+    float ph, ph2;                       /* RING, FLANGER, TREMOLO: phases */
+    float hold[2], hph;                  /* CRUNCH: held samples, the rate's phase */
+    float lp[2];                         /* DRIVE: its tone */
+    float env, gr;                       /* PUNCH: the level followed, the gain */
+    union {
+        float fl[2][FL_LEN];             /* FLANGER delay line */
+        svf_t eq[3][2];                  /* EQ: three bands; MULTIBAND: eq[0] high split */
+    };
+    uint32_t w;
+    float mb_env[3], mb_g[3];            /* MULTIBAND: each band's level followed, its gain */
+    uint32_t mb_n;                       /* (its gains are worked out every fourth sample) */
+    float hp[2];                         /* the extras' own: DRIVE's low cut (lp-subtracted), PUNCH's side-chain;
+                                          * BAND GATE: f[] its key band (left, right), env the band's level, gr the
+                                          * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
+    uint32_t rng;                        /* CRUNCH's dither */
+} slot_st_t;
+typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
+/* Per-slot modulator state. */
+typedef struct {
+    float ph, sh, env, mod;
+    float in, out, pk_in, pk_out;
+    float p[4];
+    uint32_t rng;
+    uint32_t track;
+} fx_mod_state_t;
+/* Per-slot state and its block-rate configuration. */
+#define BG_HITS 12u
+typedef struct {
+    uint8_t on, type;
+    float mix;
+    svf_c c;
+    uint8_t mode;
+    float a, b, g;
+    svf_c e[3];
+    float m[3][3];
+    float mb_att[3], mb_rel[3], mb_w;
+    uint8_t mb_solo;
+    uint8_t qi;
+    float q[4];
+    uint8_t ntg;
+    uint16_t tg[BG_HITS];
+} slot_c_t;
+/* Pending trigger input copied into the render block before slot setup. */
+typedef struct {
+    uint16_t step_offset[BG_HITS], role_offset[BG_HITS];
+    uint8_t step_index[BG_HITS], role_bits[BG_HITS];
+    uint8_t step_count, role_count;
+} fx_hit_state_t;
+typedef struct {
+    slot_st_t chain[BRK_FX_SAVED];
+    slot_st_t *external[BRK_FX_ALL - BRK_FX_SAVED]; /* slots 5/6 and pads: caller-owned storage */
+    fx_mod_state_t mod[BRK_FX_ALL];
+    slot_c_t config[BRK_FX_ALL];
+    volatile brk_fxslot_t ext_settings[BRK_FX_SLOTS - BRK_FX_SAVED];
+    brk_fxslot_t ext_render[BRK_FX_SLOTS - BRK_FX_SAVED];
+    brk_fx_t render;                     /* the block's stable copy of the published FX settings */
+    volatile brk_fxslot_t pad_settings[BRK_PAD_V];
+    volatile uint32_t pad_on;
+    brk_fxslot_t pad_render[BRK_PAD_V];
+    float pad_gate[BRK_PAD_V], pad_peak[BRK_PAD_V];
+    uint32_t pad_busy;
+    volatile brk_fxx_t fxx[BRK_FX_ALL];
+    volatile brk_mbc_t mbc[BRK_FX_SLOTS];
+    fx_hit_state_t pending_hits;
+    volatile uint32_t watch;
+} fx_slot_state_pool_t;
+
+BRK_INL slot_st_t *slot_state(fx_slot_state_pool_t *pool, uint32_t k)
+{
+    return k < BRK_FX_SAVED ? &pool->chain[k] : pool->external[k - BRK_FX_SAVED];
+}
+typedef char pad_st_exact[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
+/* the pads' voices (PRD B-55): their slots as set, which are on; the render's copies, each one's gate (eased), its
+ * wet peak this block, which still sound; REVERB and DELAY gate their send (the tail rings on), the rest their wet */
+/* each slot's extras (brk_fxx_t) as set, its modulator and its meters (kept across effect changes) */
+#define SHED_BLOCKS 344u                 /* 2 s of blocks: a shed slot comes back after that, clear */
+typedef struct {
+    volatile uint32_t overload;          /* platform signal: a render ran over 90 % */
+    uint32_t level, blocks_remaining;    /* slots shed from the chain's end; blocks till one comes back */
+} fx_load_state_t;
+
+typedef struct {
+    float time, fb, tone, mix, input, output, drive, width, mod_rate, mod_depth, feedback_pan, duck;
+    svf_c filter;
+    uint8_t filter_mode, freeze, safe, capped;
+} dl_c_t;
+
+typedef struct { dl_state_t s; dl_c_t c; int16_t *buf; uint32_t n; } dub_t;   /* n: the line's frames of two */
+typedef struct {
+    dub_t *lines;
+    int16_t *mem;
+    uint32_t total;
+    float pad_gate, vsend;
+    volatile brk_dub_params_t settings[BRK_DUB_LIVE];
+    uint32_t chain_slot;
+} dub_pool_t;
+typedef struct {
+    const float *volatile layer;
+    const float *volatile sources[BRK_SRC - 1u];
+    volatile uint32_t positions, dj;
+    volatile float wet[BRK_SRC], pads, out;
+} fx_route_state_t;
+
+
+typedef struct {
+    fx_control_state_t *control;
+    fx_slot_state_pool_t *slots;
+    fx_master_state_t *master;
+    reverb_state_t *reverb;
+    dub_pool_t *dub;
+    fx_load_state_t *load;
+    fx_route_state_t *route;
+} fx_runtime_context_t;
+
