@@ -323,10 +323,12 @@ static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t
 
 static int suppressed(brk_engine_context_t *ctx)              /* pads that own the voice: the sequencer counts on but stays quiet */
 {
+    int tapestop_owns_voice = (ctx->scheduler.pads_now & (1u << PAD_TAPESTOP)) != 0u &&
+                              ctx->control.padset.stop_mode != STOP_CHOKE;
     if (ctx->repeat.roll_arm)
-        return DBL_HELD(ctx) || (ctx->scheduler.pads_now & 1u << PAD_TAPESTOP) != 0u;
-    return DBL_HELD(ctx) || (ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 |
-                                      1u << PAD_TAPESTOP)) != 0u;
+        return DBL_HELD(ctx) || tapestop_owns_voice;
+    return DBL_HELD(ctx) || tapestop_owns_voice ||
+           (ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32)) != 0u;
 }
 
 static void roll_begin(brk_engine_context_t *ctx, const brk_break_t *b)   /* the roll repeats the slice sounding, from its start */
@@ -1024,7 +1026,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
             }
         }
         /* tape stop: stop_beats down to nothing, spin_steps back up */
-        if ((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u && ctx->control.padset.stop_mode != STOP_SCRATCH) {
+        if ((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u && ctx->control.padset.stop_mode == STOP_TAPE) { /* CHOKE leaves transport and read heads untouched. */
             ctx->modifier.tape_speed -= 1.0f / (brk_clampf(ctx->control.padset.stop_beats, 0.25f, 4.0f) * 4.0f * sl);
             if (ctx->modifier.tape_speed < 0.0f)
                 ctx->modifier.tape_speed = 0.0f;
@@ -1095,8 +1097,11 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         ctx->timing.gate_amp += (g - ctx->timing.gate_amp) * 0.02f;
         ctx->lifecycle.mute_gain += ((ctx->lifecycle.mute_request ? 0.0f : 1.0f) - ctx->lifecycle.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
+        ctx->timing.choke_amp += (((((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u) &&
+                                    ctx->control.padset.stop_mode == STOP_CHOKE) ? 0.0f : 1.0f) -
+                                  ctx->timing.choke_amp) * 0.02f;
         {
-            float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
+            float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * ctx->timing.choke_amp * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
             {
                 float layer = brk_layer_sample(ctx, playing, sl, half, ctx->modifier.tape_speed);
