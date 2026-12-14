@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* Opaque, caller-owned playback state. The legacy brk_* API still targets its default instance. */
+/* Opaque, caller-owned playback state. Every playback operation takes an explicit context. */
 typedef struct brk_engine_context brk_engine_context_t;
 
 /* Allocate at least size bytes with the reported alignment. Init returns NULL on bad size/alignment.
@@ -18,8 +18,8 @@ size_t brk_engine_context_size(void);
 size_t brk_engine_context_alignment(void);
 brk_engine_context_t *brk_engine_context_init(void *memory, size_t bytes);
 
-/* Reset while the audio render is stopped. Mirrors brk_init(): clears playback/layer runtime and restores
- * defaults; caller-owned PCM/source memory is never freed. Layer sources must be registered again. */
+/* Reset while the audio render is stopped: clears playback/layer runtime and restores defaults; caller-owned
+ * PCM/source memory is never freed. Layer sources must be registered again. */
 void brk_engine_context_reset(brk_engine_context_t *ctx);
 
 /* Audio callback entry for this context. Mono float output, allocation-free and non-blocking. */
