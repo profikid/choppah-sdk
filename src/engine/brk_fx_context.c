@@ -167,7 +167,7 @@ BRK_COLD void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *g
     uint32_t b, live = slot < BRK_FX_SLOTS && slot_state(&state->slots, slot) && state->slots.config[slot].on && state->slots.config[slot].type == FXT_MBCOMP &&
                        slot_state(&state->slots, slot)->type == FXT_MBCOMP;
     for (b = 0; b < MB_BANDS; b++) {     /* (single words, read from the main loop) */
-        gr[b] = live ? slot_state(&state->slots, slot)->mb_g[b] : 1.0f;
-        lvl[b] = live ? slot_state(&state->slots, slot)->mb_env[b] : 0.0f;
+        gr[b] = live ? slot_state(&state->slots, slot)->fx.mbcomp.mb_g[b] : 1.0f;
+        lvl[b] = live ? slot_state(&state->slots, slot)->fx.mbcomp.mb_env[b] : 0.0f;
     }
 }
