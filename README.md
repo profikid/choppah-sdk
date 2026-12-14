@@ -50,7 +50,7 @@ target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
 
 Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahSDK` and the targets `choppah::engine`, `choppah::math`, `choppah::adpcm` and `choppah::sample_tools`.
 
-See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup and [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, callback, sample lifetime, FX memory and validation guidance.
+See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup, [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle and memory guidance, [Public API reference](docs/API_REFERENCE.md) for the generated header index, and [Runnable examples](docs/EXAMPLES.md) for compile-tested integration code.
 
 ## Important constraints
 
@@ -60,7 +60,7 @@ See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup and
 - **Memory:** break PCM, slice metadata and layer ADPCM are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block and unique DUB delay/pad-slot buffers when those features are used.
 - **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
 
-Read [API contract](docs/API_CONTRACT.md) before integrating. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
+Read [API contract](docs/API_CONTRACT.md) before integrating. The API reference is generated from the installed public headers and CI rejects a stale index. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
 
 ## Versioning
 
