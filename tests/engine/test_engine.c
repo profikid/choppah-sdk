@@ -2059,8 +2059,9 @@ static void test_stop_choke(void)
     brk_padset_t ps;
     brk_status_t before, after;
     float peak;
-    uint32_t n = brk_step_len_samples() * 2u;
+    uint32_t n;
     fresh(1);
+    n = brk_step_len_samples() * 2u;
     brk_padset_defaults(&ps);
     ps.stop_mode = STOP_CHOKE;
     brk_padset(&ps);
