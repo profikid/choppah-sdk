@@ -4,6 +4,7 @@
 #include "choppah/engine/brk_fx.h"
 #include "choppah/engine/brk.h"
 #include "choppah/engine/brk_math.h"
+#include "internal/brk_fx_internal.h"
 #include <string.h>
 
 /* Block-rate maths has shared copies (brk_math.c); the per-sample helpers stay inline (BRK_INL) where practical. */
@@ -35,8 +36,6 @@ typedef struct {
     volatile float wet_override;
 } fx_control_state_t;
 
-typedef struct { float ic1, ic2; } svf_t;  /* a TPT state-variable filter (Simper) */
-typedef struct { float a1, a2, a3, k; } svf_c;
 BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
 typedef struct {
     float lp_l, lp_r;
@@ -581,18 +580,7 @@ void brk_fx_delay_buffer_ctx(brk_fx_context_t *ctx, int16_t *buf, uint32_t n){
 }float brk_fx_dub_capped_ms_ctx(brk_fx_context_t *ctx, uint32_t instance){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     return brk_fx_dub_available_ctx(ctx, instance) && state->dub.lines[instance].c.capped ? state->dub.lines[instance].c.time * (1000.0f / 22050.0f) : 0.0f;
-}BRK_COLD static svf_c svf_coef(float hz, float res)
-{
-    svf_c c;
-    float g = c_tan_pi(hz / (float)BRK_SR);
-    c.k = 2.0f - 2.0f * brk_clampf(res, 0.0f, 0.95f);
-    c.a1 = 1.0f / (1.0f + g * (g + c.k));
-    c.a2 = g * c.a1;
-    c.a3 = g * c.a2;
-    return c;
-}
-
-/* one sample; *lp gets the low-pass, the return is the high-pass */
+}/* one sample; *lp gets the low-pass, the return is the high-pass */
 BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp)
 {
     float v3 = x - s->ic2;
@@ -715,34 +703,7 @@ void brk_fx_layer_ctx(brk_fx_context_t *ctx, const float *lay){
     state->route.out = brk_clampf(out, 0.0f, 4.0f);
 }/* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
  * mix of the input, band and low outputs. A = 10^(dB/40) = 2^(dB * 0.0830), sqrt(A) = 2^(dB * 0.0415) */
-enum { BAND_LOWSHELF, BAND_BELL, BAND_HIGHSHELF };
-BRK_COLD static void eq_band(svf_c *c, float *m, int kind, float hz, float q, float db)
-{
-    float A = c_exp2(db * 0.08304f), sA = c_exp2(db * 0.04152f), g = c_tan_pi(hz / (float)BRK_SR);
-    if (kind == BAND_LOWSHELF)
-        g /= sA;
-    else if (kind == BAND_HIGHSHELF)
-        g *= sA;
-    c->k = kind == BAND_BELL ? 1.0f / (q * A) : 1.0f / q;
-    c->a1 = 1.0f / (1.0f + g * (g + c->k));
-    c->a2 = g * c->a1;
-    c->a3 = g * c->a2;
-    if (kind == BAND_LOWSHELF) {
-        m[0] = 1.0f;
-        m[1] = c->k * (A - 1.0f);
-        m[2] = A * A - 1.0f;
-    } else if (kind == BAND_BELL) {
-        m[0] = 1.0f;
-        m[1] = c->k * (A * A - 1.0f);
-        m[2] = 0.0f;
-    } else {
-        m[0] = A * A;
-        m[1] = c->k * (1.0f - A) * A;
-        m[2] = 1.0f - A * A;
-    }
-}
-
-BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
+enum { BAND_LOWSHELF, BAND_BELL, BAND_HIGHSHELF };BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
 {
     float v3 = x - s->ic2, v1 = c->a1 * s->ic1 + c->a2 * v3, v2 = s->ic2 + c->a2 * s->ic1 + c->a3 * v3;
     s->ic1 = 2.0f * v1 - s->ic1;
@@ -835,13 +796,13 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
     switch (t) {
     case FXT_FILTER:                     /* the cutoff glides (no zipper noise, PRD A-41) */
         s->hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->hz_s) * 0.3f;
-        c->c = svf_coef(brk_clampf(s->hz_s, 20.0f, 18000.0f), p1 * 0.95f);
+        c->c = brk_fx_svf_coef(brk_clampf(s->hz_s, 20.0f, 18000.0f), p1 * 0.95f);
         c->mode = (uint8_t)(p2 < 0.33f ? 0u : p2 < 0.67f ? 1u : 2u);
         /* extras: q[0] the drive (1: none), q[1] its make-up (a 0.7 peak stays 0.7), qi 24 dB; e[0] the right's */
         c->q[0] = 1.0f + 7.0f * x0 * x0;
         c->q[1] = 0.7f / soft(0.7f * c->q[0]);
         c->qi = (uint8_t)(x1 >= 0.5f);
-        c->e[0] = x2 > 0.005f ? svf_coef(brk_clampf(s->hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
+        c->e[0] = x2 > 0.005f ? brk_fx_svf_coef(brk_clampf(s->hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
         break;
     case FXT_CRUNCH:                     /* a: the levels (2^(bits-1)), b: the rate's step, g: the drive */
         c->a = c_exp2(16.0f - 14.0f * p0 - 1.0f);
@@ -907,10 +868,10 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
             c->on = 0u;                  /* (one DUB in the chain: a second passes the sound on) */
         break;
     case FXT_EQ:                         /* three bands; mix is the mid's frequency */
-        eq_band(&c->e[0], c->m[0], BAND_LOWSHELF, 40.0f * c_exp2(x0 * 3.3219f), 0.707f, (p0 - 0.5f) * 24.0f);
-        eq_band(&c->e[1], c->m[1], BAND_BELL, 200.0f * c_exp2(c->mix * 4.64f), 0.3f * c_exp2(x1 * 3.737f),
+        brk_fx_eq_band(&c->e[0], c->m[0], BAND_LOWSHELF, 40.0f * c_exp2(x0 * 3.3219f), 0.707f, (p0 - 0.5f) * 24.0f);
+        brk_fx_eq_band(&c->e[1], c->m[1], BAND_BELL, 200.0f * c_exp2(c->mix * 4.64f), 0.3f * c_exp2(x1 * 3.737f),
                 (p1 - 0.5f) * 24.0f);
-        eq_band(&c->e[2], c->m[2], BAND_HIGHSHELF, 2000.0f * c_exp2(x2 * 3.0f), 0.707f, (p2 - 0.5f) * 24.0f);
+        brk_fx_eq_band(&c->e[2], c->m[2], BAND_HIGHSHELF, 2000.0f * c_exp2(x2 * 3.0f), 0.707f, (p2 - 0.5f) * 24.0f);
         c->q[0] = c_exp2((x3 - 0.5f) * 24.0f * 0.16610f);   /* the level */
         break;
     case FXT_TAPE: {                     /* g: drive, a: make-up, b: top roll-off, e[0]: head bump;
@@ -926,7 +887,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
             c->a = 0.9f / (soft(drive * 0.9f + bias) - soft(bias));
         }
         c->b = brk_clampf(c_tan_pi((18000.0f * c_exp2(-p1 * 1.85f)) / (float)BRK_SR) * 2.0f, 0.05f, 1.0f);
-        eq_band(&c->e[0], c->m[0], BAND_BELL, 90.0f, 1.2f, p1 * 4.0f);
+        brk_fx_eq_band(&c->e[0], c->m[0], BAND_BELL, 90.0f, 1.2f, p1 * 4.0f);
         c->m[1][0] = p2 * 66.0f * 0.8f;  /* wow depth remains on MAIN for saved-setting compatibility */
         c->m[1][1] = x0 * 66.0f * 0.3f;
         c->m[1][2] = 0.1f * c_exp2(x1 * 4.907f) / (float)BRK_SR;
@@ -940,8 +901,8 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
         const brk_mbc_t *m = (const brk_mbc_t *)&pool->mbc[k];
         float out = c_exp2(brk_mb_db24(m->out) * 0.16610f);
         uint32_t b;
-        c->c = svf_coef(brk_mb_xlo_hz(m->xlo), 0.0f);
-        c->e[0] = svf_coef(brk_mb_xhi_hz(m->xhi), 0.0f);
+        c->c = brk_fx_svf_coef(brk_mb_xlo_hz(m->xlo), 0.0f);
+        c->e[0] = brk_fx_svf_coef(brk_mb_xhi_hz(m->xhi), 0.0f);
         c->mb_w = brk_mb_knee_db(m->knee) * 0.16610f;   /* (dB to octaves of level: / 6.02) */
         c->mb_solo = (uint8_t)(m->solo <= MB_BANDS ? m->solo : 0u);
         for (b = 0; b < MB_BANDS; b++) {
@@ -969,7 +930,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
                                           * again (-3 dB under it), b: the floor (its range); q[0] attack, q[1] release
                                           * (per sample); qi the trigger | what it gates << 2; tg: the hits opening it */
         uint32_t trig = brk_idx(x2, BG_TRIGS), j;
-        c->c = svf_coef(40.0f * c_exp2(p1 * 8.6439f), 0.5f);
+        c->c = brk_fx_svf_coef(40.0f * c_exp2(p1 * 8.6439f), 0.5f);
         c->a = c_exp2((60.0f * p0 - 60.0f) * 0.16610f);
         c->g = c->a * 0.7079f;
         c->b = c_exp2(-60.0f * p2 * 0.16610f);
@@ -1489,7 +1450,7 @@ static void fx_process_state(fx_engine_state_t *ctx, const float *in, const floa
     dj_hp = runtime.master->dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
     dj_hz = dj_hp ? 20.0f * brk_exp2f(runtime.master->dj_position * 8.2f) : 18000.0f * brk_exp2f(runtime.master->dj_position * 7.8f);
-    djc = svf_coef(dj_hz, throw ? brk_clampf(runtime.slots->render.flt_res, 0.0f, 0.95f) : 0.35f);
+    djc = brk_fx_svf_coef(dj_hz, throw ? brk_clampf(runtime.slots->render.flt_res, 0.0f, 0.95f) : 0.35f);
     block.reverb_taken = 0;
     pads_on = pool->pad_on;
     for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain's settings, then the pads', once a block (each modulated first) */
