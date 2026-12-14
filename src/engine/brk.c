@@ -134,38 +134,10 @@ static void brk_context_defaults(brk_engine_context_t *ctx)
 size_t brk_engine_context_size(void) { return sizeof(brk_engine_context_t); }
 size_t brk_engine_context_alignment(void) { return offsetof(brk_context_alignment_probe_t, context); }
 
-static inline float pcm_at(const brk_break_t *b, int32_t i)
-{
-    if (i < 0)
-        i = 0;
-    else if ((uint32_t)i >= b->len)
-        i = (int32_t)b->len - 1;
-    return (float)b->pcm[i];
-}
-
-/* Guard and rebase fields are part of default_context.handoff above. */
+static inline /* Guard and rebase fields are part of default_context.handoff above. */
 
 /* 4-point Hermite (PRD E-1) */
-static inline float hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos)
-{
-    int32_t i = (int32_t)pos;
-    float t = pos - (float)i;
-    if ((b == ctx->handoff.guard_snapshot_break[0] && i + 2 >= ctx->handoff.guard_snapshot_lo[0] && i - 1 < ctx->handoff.guard_snapshot_hi[0]) ||
-        (b == ctx->handoff.guard_snapshot_break[1] && i + 2 >= ctx->handoff.guard_snapshot_lo[1] && i - 1 < ctx->handoff.guard_snapshot_hi[1]))
-        return 0.0f;
-    if (b == ctx->handoff.window_snapshot_break && (i - 1 < ctx->handoff.window_snapshot_lo || i + 2 >= ctx->handoff.window_snapshot_hi)) {
-        if (!ctx->handoff.window_snapshot_head || i + 2 >= (int32_t)ctx->handoff.window_snapshot_head->len)
-            return 0.0f;
-        b = ctx->handoff.window_snapshot_head;                       /* (round the loop's end: its head, from beside the window) */
-    }
-    float xm1 = pcm_at(b, i - 1), x0 = pcm_at(b, i), x1 = pcm_at(b, i + 1), x2 = pcm_at(b, i + 2);
-    float c1 = 0.5f * (x1 - xm1);
-    float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-    float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-    return ((c3 * t + c2) * t + c1) * t + x0;
-}
-
-static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
+static inline static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
 {
     float t = brk_clampf(ctx->control.tempo, 40.0f, 300.0f);
     return (float)BRK_SR * 60.0f / (t * 4.0f) * ctx->timing.sync_rate;
@@ -230,44 +202,7 @@ static void voice_fx(brk_engine_context_t *ctx, voice_t *n, const brk_break_t *b
 }
 
 /* the voice's sample through its slice effect (the ECHO and VERB throws are taken from it after) */
-static inline float voice_fx_run(voice_t *o, float x)
-{
-    switch (o->fxt) {
-    case SLX_LOPASS:
-    case SLX_HIPASS: {
-        float v3 = x - o->f2, v1 = o->fa1 * o->f1 + o->fa2 * v3, v2 = o->f2 + o->fa2 * o->f1 + o->fa3 * v3;
-        o->f1 = 2.0f * v1 - o->f1;
-        o->f2 = 2.0f * v2 - o->f2;
-        x = o->fxt == SLX_LOPASS ? v2 : x - o->fk * v1 - v2;
-        break;
-    }
-    case SLX_CRUNCH:                     /* (x in the PCM's units, +-32768) */
-        o->fph += o->fstep;
-        if (o->fph >= 1.0f) {
-            o->fph -= 1.0f;
-            o->fhold = (float)(int32_t)(x * (1.0f / 32768.0f) * o->fq) / o->fq * 32768.0f;
-        }
-        x = o->fhold;
-        break;
-    case SLX_DRIVE: {
-        float y = x * (1.0f / 32768.0f) * o->fg;
-        x = y / (1.0f + brk_absf(y)) * 32768.0f * (1.0f + 0.15f * o->fg / 25.0f);
-        break;
-    }
-    case SLX_RING:
-        x = x * (1.0f - o->fq) + x * brk_sin_turns(o->fph) * o->fq;
-        o->fph += o->fstep;
-        if (o->fph >= 1.0f)
-            o->fph -= 1.0f;
-        break;
-    default:
-        break;
-    }
-    x *= o->lvl;
-    return x;
-}
-
-/* a voice of the pair pv (pc: the one playing) starts slice s; the other fades out */
+static inline /* a voice of the pair pv (pc: the one playing) starts slice s; the other fades out */
 static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
     voice_t *o = &pv[*pc], *n;
@@ -928,77 +863,10 @@ static inline float grain_at(brk_engine_context_t *ctx, const brk_break_t *b, fl
 
 /* one sample of a voice: inc its speed, pf the pitch to read it at (1: as it runs). KEEP LENGTH with a pitch: two
  * grains half a cycle apart, each a triangle (the two sum to one), each reading pf times as fast from where the voice
- * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */
-static void voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va)
-{
-    float x;
-    if (!o->active)
-        return;
-    if (pf > 0.9999f && pf < 1.0001f)
-        x = hermite(ctx, b, o->pos);
-    else {
-        float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
-        float w0, w1, age;
-        if (ph1 >= 1.0f)
-            ph1 -= 1.0f;
-        w0 = 1.0f - (ph0 > 0.5f ? 2.0f * ph0 - 1.0f : 1.0f - 2.0f * ph0);
-        w1 = 1.0f - (ph1 > 0.5f ? 2.0f * ph1 - 1.0f : 1.0f - 2.0f * ph1);
-        x = grain_at(ctx, b, o->g_pos[0]) * w0 + grain_at(ctx, b, o->g_pos[1]) * w1;
-        o->g_pos[0] += grain_step;
-        o->g_pos[1] += grain_step;
-        age = o->g_age + 1.0f;
-        if (o->g_age < half && age >= half)
-            o->g_pos[1] = o->pos;        /* grain 1 at its foot: again from the voice */
-        if (age >= g) {
-            age -= g;
-            o->g_pos[0] = o->pos;        /* grain 0 at its foot */
-        }
-        o->g_age = age;
-    }
-    x = voice_fx_run(o, x) * o->amp;     /* the slice's own effect and level, then the voice's fade */
-    *acc += x;
-    *ea += x * o->echo;
-    *va += x * o->verb;
-    o->pos += inc * o->dir;
-    if (o->gate_left >= 0.0f) {          /* gated: once it has played its share, it fades */
-        o->gate_left -= inc;
-        if (o->gate_left < 0.0f && o->amp_to > 0.0f) {
-            o->amp_to = 0.0f;
-            o->amp_step = o->amp / GATE_FADE;
-            if (o->amp_step <= 0.0f)
-                o->amp_step = 1.0f / GATE_FADE;
-        }
-    }
-    if (o->dir > 0.0f ? o->pos >= o->hi : o->pos < o->lo) {
-        if (o->wrap && !o->loop && o->dir > 0.0f && o->hi >= (float)b->len)
-            o->pos -= (float)b->len;     /* a loop player: round again */
-        else if (o->loop && o->hi > o->lo + 1.0f)
-            o->pos += (o->dir > 0.0f ? -1.0f : 1.0f) * (o->hi - o->lo);
-        else {
-            o->pos = o->dir > 0.0f ? o->hi - 1.0f : o->lo;
-            if (o->amp_to > 0.0f) {      /* the end: a short fade instead of a click */
-                o->amp_to = 0.0f;
-                o->amp_step = o->amp / FADE_IN;
-            }
-        }
-    }
-    if (o->amp < o->amp_to) {
-        o->amp += o->amp_step;
-        if (o->amp > o->amp_to)
-            o->amp = o->amp_to;
-    } else if (o->amp > o->amp_to) {
-        o->amp -= o->amp_step;
-        if (o->amp <= 0.0f) {
-            o->amp = 0.0f;
-            o->active = 0;
-        }
-    }
-}
-
-static const brk_break_t *swap_now(brk_engine_context_t *ctx);
+ * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */static const brk_break_t *swap_now(brk_engine_context_t *ctx);
 
 /* sample j of a source: the two blocks in hand moved on, or (a jump) decoded again from the mark before j (a shot,
- * without marks: from its start) *//* main loop: loop i's source (its marks made by walking it once) *//* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays *//* a loop's window: its first default_context.scheduler.bar and its bars (cfg), inside the loop *//* loop i's place at the default_context.scheduler.bar line beginning now: its window's default_context.scheduler.bar for the transport's default_context.scheduler.bar *//* the keys of the shots, and the voices for the loops: at each render's start *//* a default_context.scheduler.step begins (playing): the loops' and shots' points, the loops on their bars *//* one sample of the layer (and the break's cut), the transport's speed sp (HALF and the tape) *//* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
+ * without marks: from its start) *//* main loop: loop i's source (its marks made by walking it once) *//* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays *//* a loop's window: its first default_context.scheduler.bar and its bars (cfg), inside the loop *//* loop i's place at the default_contexlaying): the loops' and shots' points, the loops on their bars *//* one sample of the layer (and the break's cut), the transport's speed sp (HALF and the tape) *//* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
 static void scr_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va)
 {
     const float A = 1.0f / (0.008f * (float)BRK_SR), STOP = 1.0f - 1.0f / (0.025f * (float)BRK_SR);
@@ -1023,7 +891,7 @@ static void scr_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm
     dx = dxf + ctx->scratch.velocity;
     for (k = 0; k < 2u; k++) {
         voice_t *o = &ctx->voice.voices[k];
-        voice_tick(ctx, b, o, dx, 1.0f, &a, &e, &w);
+        brk_voice_tick(ctx, b, o, dx, 1.0f, &a, &e, &w);
         while (o->pos < 0.0f)            /* round the break, either way */
             o->pos += n;
         while (o->pos >= n)
@@ -1438,16 +1306,16 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
             }
             if (ctx->glitch.on && ctx->glitch.kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
                 float a = 0.0f;
-                voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &a, &ea, &va);
-                voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &a, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &a, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &a, &ea, &va);
                 if (++ctx->glitch.crush_counter >= 6u) {
                     ctx->glitch.crush_counter = 0u;
                     ctx->glitch.held_sample = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
                 }
                 acc += ctx->glitch.held_sample;
             } else {
-                voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &acc, &ea, &va);
-                voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &acc, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &acc, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &acc, &ea, &va);
             }
         }
         if (ctx->voice.layer_voices[0].active | ctx->voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
@@ -1456,8 +1324,8 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
                 linc *= lpf;
                 lpf = 1.0f;
             }
-            voice_tick(ctx, b, &ctx->voice.layer_voices[0], linc, lpf, &acc, &ea, &va);
-            voice_tick(ctx, b, &ctx->voice.layer_voices[1], linc, lpf, &acc, &ea, &va);
+            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[0], linc, lpf, &acc, &ea, &va);
+            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[1], linc, lpf, &acc, &ea, &va);
         }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;
