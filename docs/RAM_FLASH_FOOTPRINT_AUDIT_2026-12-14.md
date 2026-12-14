@@ -135,23 +135,6 @@ A source-only estimate must be labelled as such. Never add repository WAV/source
 - This host report is a reproducible baseline only; it is not a substitute for a PI32V2 ELF/map and runtime high-water report.
 
 
-## Withdrawn optimization — per-slot state overlay
-
-The short-lived overlay of the flanger/tape delay line (`float[2][256]`) and EQ state (`svf_t[3][2]`) was reverted. Although the slot runs one effect type at a time, TAPE itself uses both the wow delay line and `eq[0][2]` head-bump filters concurrently. The two allocations therefore cannot share storage. No 48-byte-per-slot saving is valid. The current implementation keeps both arrays separate and asserts the complete `slot_st_t` size against the public 2,200-byte stride.
-
-No DSP equations, buffer lengths, sample ordering, state reset paths, or effect parameters were changed. Target audio parity and target ABI size checks are required before merge.
-
-
-## External FX slot stride correction
-
-The temporary 2,152-byte external-slot stride was reverted with the overlay. `BRK_PAD_ST_BYTES` is 2,200 bytes again, and `sizeof(slot_st_t) == BRK_PAD_ST_BYTES` is enforced at compile time. There is no external-pool reduction from this change.
-
-
-## FX state overlay correction — TAPE requires concurrent storage
-
-The short-lived 2,152-byte slot overlay was reverted after a source-level lifetime audit found that TAPE uses both `fl[2][FL_LEN]` as its wow delay line and `eq[0][2]` as its head-bump filters in the same processing path. Those buffers cannot share storage. The correct slot layout keeps the delay line and EQ filters separate, restores `BRK_PAD_ST_BYTES` to 2,200, and adds an exact compile-time assertion that the private slot structure matches the public external-slot stride. The prior 48-byte-per-slot / 480-byte target saving was invalid and must not be reported as a valid optimization. This correction prioritizes DSP correctness over the apparent RAM reduction.
-
-
 ## Implemented optimization — remove TAPE and overlay exclusive state
 
 TAPE's wow delay and head-bump EQ were concurrent, so the original delay/EQ overlay was invalid. TAPE DSP is now removed; its `FXT_TAPE` numeric ID remains reserved and is always bypassed to preserve saved effect IDs. The 2,048-byte FLANGER delay buffer and 48-byte EQ/MULTIBAND filter state now share a union because those effect families are mutually exclusive in a slot. The exact slot size and public external stride are 2,152 bytes, enforced by a compile-time equality assertion.
