@@ -199,7 +199,7 @@ static void voice_fx(brk_engine_context_t *ctx, voice_t *n, const brk_break_t *b
     }
 }
 
-/* the voice's sample through its slice effect (the ECHO and VERB throws are taken from it after) *//* a voice of the pair pv (pc: the one playing) starts slice s; the other fades out */
+/* a voice of the pair pv (pc: the one playing) starts slice s; the other fades out */
 static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, const brk_break_t *b, int32_t s, int rev, float at, float gain)
 {
     voice_t *o = &pv[*pc], *n;
