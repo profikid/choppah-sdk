@@ -376,3 +376,29 @@ extern brk_engine_context_t *const brk_default_context_ptr;
 int32_t brk_fold_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s);
 int32_t brk_follow_slice(const brk_break_t *b, uint32_t i);
 int32_t brk_generate_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t f);
+
+
+/* Performance/key/pad state machine shared with the sample renderer. */
+#define FADE_IN 44.0f
+#define FADE_OUT 88.0f
+
+float brk_step_len(const brk_engine_context_t *ctx);
+uint32_t brk_loop_steps(const brk_break_t *break_info);
+void brk_voice_start(brk_engine_context_t *ctx, const brk_break_t *break_info,
+                     int32_t slice, int reverse, float at, float gain);
+void brk_trigger(brk_engine_context_t *ctx, const brk_break_t *break_info, int32_t slice, int reverse);
+void brk_key_refresh(brk_engine_context_t *ctx, lane_t *lane, const brk_break_t *break_info, int32_t slice);
+void brk_key_begin(brk_engine_context_t *ctx, lane_t *lane, const brk_break_t *break_info, int32_t slice);
+void brk_key_let_go(brk_engine_context_t *ctx, lane_t *lane, const brk_break_t *break_info);
+void brk_chrom_start(brk_engine_context_t *ctx, const brk_break_t *break_info, int32_t slice, int32_t pitch);
+int brk_half_of(const brk_break_t *break_info, int32_t slice);
+lane_t *brk_lane_for(brk_engine_context_t *ctx, const brk_break_t *break_info, int32_t slice);
+int brk_suppressed(brk_engine_context_t *ctx);
+void brk_key_snapped(brk_engine_context_t *ctx, lane_t *lane, const brk_break_t *break_info);
+void brk_key_press(brk_engine_context_t *ctx, lane_t *lane, const brk_break_t *break_info,
+                   int32_t slice, int playing, float step_samples);
+void brk_role_hit(brk_engine_context_t *ctx, const brk_break_t *break_info, uint32_t role);
+void brk_dbl_hit(brk_engine_context_t *ctx, const brk_break_t *break_info);
+void brk_on_step(brk_engine_context_t *ctx, const brk_break_t *break_info);
+void brk_pads_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
+                      uint32_t pads, float step_samples);
