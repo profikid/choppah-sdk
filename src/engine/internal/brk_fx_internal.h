@@ -183,3 +183,13 @@ typedef struct {
     fx_route_state_t *route;
 } fx_runtime_context_t;
 
+
+typedef struct brk_fx_context {
+    fx_control_state_t control;
+    fx_slot_state_pool_t slots;
+    fx_master_state_t master;
+    fx_load_state_t load;
+    reverb_state_t reverb;
+    dub_pool_t dub;
+    fx_route_state_t route;
+} fx_engine_state_t;
