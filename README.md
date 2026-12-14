@@ -14,7 +14,7 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 
 | Module | Header | CMake target | Independently linkable |
 | --- | --- | --- | --- |
-| Break engine + FX | `brk.h`, `brk_context.h`, `brk_fx.h` | `choppah::core` | Yes, as the complete runtime; each playback/FX instance is caller-owned |
+| Break engine + FX | `brk.h`, `brk_context.h`, `brk_fx.h` | `choppah::engine` | Yes, as the complete runtime; each playback/FX instance is caller-owned |
 | DSP math | `brk_math.h` | `choppah::math` | Yes |
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
@@ -37,18 +37,18 @@ cmake --install build --prefix "$PWD/stage"
 After installing the package:
 
 ```cmake
-find_package(ChoppahCore CONFIG REQUIRED)
-target_link_libraries(my_device_app PRIVATE choppah::core)
+find_package(ChoppahSDK CONFIG REQUIRED)
+target_link_libraries(my_device_app PRIVATE choppah::engine)
 ```
 
 A pack/sample utility can avoid the engine:
 
 ```cmake
-find_package(ChoppahCore CONFIG REQUIRED)
+find_package(ChoppahSDK CONFIG REQUIRED)
 target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
 ```
 
-Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahCore` and the targets `choppah::core`, `choppah::math`, `choppah::adpcm` and `choppah::sample_tools`.
+Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahSDK` and the targets `choppah::engine`, `choppah::math`, `choppah::adpcm` and `choppah::sample_tools`.
 
 See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup and [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle, callback, sample lifetime, FX memory and validation guidance.
 

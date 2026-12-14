@@ -5,8 +5,8 @@ This guide describes the boundary between the portable engine and a device appli
 ## 1. Consume the package
 
 ```cmake
-find_package(ChoppahCore CONFIG REQUIRED)
-target_link_libraries(my_device_app PRIVATE choppah::core)
+find_package(ChoppahSDK CONFIG REQUIRED)
+target_link_libraries(my_device_app PRIVATE choppah::engine)
 ```
 
 Do not compile `src/engine/*.c` directly in the application. The package target carries the include path and platform math-library dependency.

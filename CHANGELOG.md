@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rename the installed CMake package from `ChoppahCore` to `ChoppahSDK`.
+- Rename the aggregate engine target from `choppah::core` to `choppah::engine`; the old package and target names are removed without compatibility aliases. This is a preview-series breaking change.
+
 ## 0.3.0-preview.1
 
 - Add opaque caller-owned playback contexts with queried size/alignment, initialization, reset and context-specific rendering.

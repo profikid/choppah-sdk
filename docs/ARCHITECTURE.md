@@ -25,7 +25,7 @@ Device application
   Caller-owned PCM, slice metadata, ADPCM sources and FX work buffers
 
 CHOPPAH SDK
-  choppah::core
+  choppah::engine
     brk.c / brk_context.h / brk.h
     brk_fx.c / brk_fx.h
     |
@@ -38,12 +38,12 @@ CHOPPAH SDK
 
 | CMake target | Responsibility | Dependencies |
 | --- | --- | --- |
-| `choppah::core` | Playback contexts, transport, slices, pads, patterns, layers, FX contexts, routing, meters and render | `choppah::adpcm`, `choppah::sample_tools` |
+| `choppah::engine` | Playback contexts, transport, slices, pads, patterns, layers, FX contexts, routing, meters and render | `choppah::adpcm`, `choppah::sample_tools` |
 | `choppah::adpcm` | IMA ADPCM decoding into caller-provided PCM | None |
 | `choppah::math` | Shared deterministic math/DSP primitives | None |
 | `choppah::sample_tools` | PCM resampling, fades, chopping, Slice Map analysis and role-list helpers | `choppah::math` |
 
-These targets are exported by the installed `ChoppahCore` CMake package. A consumer can link a utility target without linking the playback engine. The `core` target remains the supported way to consume the runtime.
+These targets are exported by the installed `ChoppahSDK` CMake package. A consumer can link a utility target without linking the playback engine. The `engine` target is the supported way to consume the runtime.
 
 ## Context and compatibility boundary
 
