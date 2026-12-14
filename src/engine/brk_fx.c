@@ -1001,9 +1001,9 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
     case FXT_FLANGER: {                  /* 9 samples + the depth's sweep, the right a quarter turn behind */
         float dl = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph));
         float dr = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph + c->q[1]));
-        float rl = fl_read(s->fl[0], s->w, dl), rr = fl_read(s->fx.fl[1], s->w, dr);
-        s->fx.fl[0][s->w] = yl + rl * c->g;
-        s->fx.fl[1][s->w] = yr + rr * c->g;
+        float rl = fl_read(s->fl[0], s->w, dl), rr = fl_read(s->fl[1], s->w, dr);
+        s->fl[0][s->w] = yl + rl * c->g;
+        s->fl[1][s->w] = yr + rr * c->g;
         s->w = (s->w + 1u) % FL_LEN;
         yl = 0.5f * (yl + rl);
         yr = 0.5f * (yr + rr);
@@ -1031,8 +1031,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
     }
     case FXT_EQ:                         /* (no mix: the bands are the sound) */
         for (i = 0; i < 3u; i++) {
-            yl = eq_run(&s->fx.eq[i][0], &c->e[i], c->m[i], yl);
-            yr = eq_run(&s->fx.eq[i][1], &c->e[i], c->m[i], yr);
+            yl = eq_run(&s->eq[i][0], &c->e[i], c->m[i], yl);
+            yr = eq_run(&s->eq[i][1], &c->e[i], c->m[i], yr);
         }
         *xl = yl * c->q[0];
         *xr = yr * c->q[0];
@@ -1047,10 +1047,10 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         if (s->ph2 >= 1.0f)
             s->ph2 -= 1.0f;
         d = 80.0f + c->m[1][0] * brk_sin_turns(s->ph) + c->m[1][1] * brk_sin_turns(s->ph2);
-        s->fx.fl[0][s->w] = yl;
-        s->fx.fl[1][s->w] = yr;
-        rl = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fx.fl[0], s->w, d) : yl;
-        rr = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fx.fl[1], s->w, d) : yr;
+        s->fl[0][s->w] = yl;
+        s->fl[1][s->w] = yr;
+        rl = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fl[0], s->w, d) : yl;
+        rr = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fl[1], s->w, d) : yr;
         s->w = (s->w + 1u) % FL_LEN;
         /* Four deliberately different tape flavours. These are lightweight character curves, not four
          * separate processors: VINTAGE is the original balanced tape curve; WARM leans into even harmonics;
@@ -1070,8 +1070,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             rl += c->q[0] * (brk_randf(&s->rng) - 0.5f);
             rr += c->q[0] * (brk_randf(&s->rng) - 0.5f);
         }
-        rl = eq_run(&s->fx.eq[0][0], &c->e[0], c->m[0], rl);
-        rr = eq_run(&s->fx.eq[0][1], &c->e[0], c->m[0], rr);
+        rl = eq_run(&s->eq[0][0], &c->e[0], c->m[0], rl);
+        rr = eq_run(&s->eq[0][1], &c->e[0], c->m[0], rr);
         s->lp[0] += (rl - s->lp[0]) * (mode >= 2.5f ? c->b * 0.62f : c->b);
         s->lp[1] += (rr - s->lp[1]) * (mode >= 2.5f ? c->b * 0.62f : c->b);
         yl = s->lp[0];
@@ -1086,8 +1086,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         svf_run(&s->f[1], &c->c, yr, &lpr);
         bl[0] = lpl;
         br[0] = lpr;
-        bl[2] = svf_run(&s->fx.eq[0][0], &c->e[0], yl, &hp);
-        br[2] = svf_run(&s->fx.eq[0][1], &c->e[0], yr, &hp);
+        bl[2] = svf_run(&s->eq[0][0], &c->e[0], yl, &hp);
+        br[2] = svf_run(&s->eq[0][1], &c->e[0], yr, &hp);
         bl[1] = yl - bl[0] - bl[2];
         br[1] = yr - br[0] - br[2];
         yl = yr = 0.0f;
