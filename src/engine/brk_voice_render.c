@@ -14,7 +14,7 @@ static float pcm_at(const brk_break_t *b, int32_t i)
         i = (int32_t)b->len - 1;
     return (float)b->pcm[i];
 }
-static float hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos)
+float brk_hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos)
 {
     int32_t i = (int32_t)pos;
     float t = pos - (float)i;
@@ -39,7 +39,7 @@ static float grain_at(brk_engine_context_t *ctx, const brk_break_t *b, float p) 
         p -= n;
     else if (p < 0.0f)
         p += n;
-    return hermite(ctx, b, p);
+    return brk_hermite(ctx, b, p);
 }
 static float voice_fx_run(voice_t *o, float x)
 {
