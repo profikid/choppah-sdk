@@ -41,6 +41,7 @@ target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 # The convenience core links playback and FX; each now exposes caller-owned context state.
 add_library(choppah_core STATIC
     src/engine/brk.c
+    src/engine/brk_defaults.c
     src/engine/brk_fx.c
 )
 add_library(choppah::core ALIAS choppah_core)
