@@ -41,7 +41,6 @@ typedef struct {
     volatile float wet_override;
 } fx_control_state_t;
 
-BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
 typedef struct {
     float lp_l, lp_r;
     svf_t filter;
