@@ -26,7 +26,7 @@ def render() -> str:
     ]
     for header in headers:
         rel = header.relative_to(ROOT).as_posix()
-        lines.append(f"| [\`{header.name}\`](../{rel}) | Public declarations and header-level contract comments. |")
+        lines.append(f"| [{header.name}](../{rel}) | Public declarations and header-level contract comments. |")
     lines += [
         "",
         "## Integration contract",
