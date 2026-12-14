@@ -15,7 +15,7 @@
 #define brk_randf_test(s) (brk_randf(s) * 2.0f - 1.0f)
 
 static brk_engine_context_t *test_engine;
-static brk_fx_context_t *test_fx;
+static brk_fx_context_t *test_fx_context;
 
 #define brk_init() brk_engine_context_reset(test_engine)
 #define brk_set_break(...) brk_set_break_ctx(test_engine, __VA_ARGS__)
@@ -37,17 +37,17 @@ static brk_fx_context_t *test_fx;
 #define brk_jog(...) brk_jog_ctx(test_engine, __VA_ARGS__)
 #define brk_glitch(...) brk_glitch_ctx(test_engine, __VA_ARGS__)
 #define brk_fx_init() brk_fx_init_ctx(test_fx)
-#define brk_fx_set(...) brk_fx_set_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_process(...) brk_fx_process_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_set(...) brk_fx_set_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_process(...) brk_fx_process_ctx(test_fx_context, __VA_ARGS__)
 #define brk_random(...) brk_random_ctx(test_engine, __VA_ARGS__)
-#define brk_fx_delay_buffer(...) brk_fx_delay_buffer_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_set_dub(...) brk_fx_set_dub_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_tempo(...) brk_fx_tempo_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_dub_available(...) brk_fx_dub_available_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_dub_level(...) brk_fx_dub_level_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_dub_capped_ms(...) brk_fx_dub_capped_ms_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_set_fxx(...) brk_fx_set_fxx_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_set_pad(...) brk_fx_set_pad_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_delay_buffer(...) brk_fx_delay_buffer_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_set_dub(...) brk_fx_set_dub_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_tempo(...) brk_fx_tempo_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_dub_available(...) brk_fx_dub_available_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_dub_level(...) brk_fx_dub_level_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_dub_capped_ms(...) brk_fx_dub_capped_ms_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_set_fxx(...) brk_fx_set_fxx_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_set_pad(...) brk_fx_set_pad_ctx(test_fx_context, __VA_ARGS__)
 #define brk_half(...) brk_half_ctx(test_engine, __VA_ARGS__)
 #define brk_phrase(...) brk_phrase_ctx(test_engine, __VA_ARGS__)
 #define brk_keyset(...) brk_keyset_ctx(test_engine, __VA_ARGS__)
@@ -60,10 +60,10 @@ static brk_fx_context_t *test_fx;
 #define brk_get_break() brk_get_break_ctx(test_engine)
 #define brk_slicefx(...) brk_slicefx_ctx(test_engine, __VA_ARGS__)
 #define brk_sends(...) brk_sends_ctx(test_engine, __VA_ARGS__)
-#define brk_fx_mb_meter(...) brk_fx_mb_meter_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_set_mbc(...) brk_fx_set_mbc_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_watch(...) brk_fx_watch_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_meter(...) brk_fx_meter_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_mb_meter(...) brk_fx_mb_meter_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_set_mbc(...) brk_fx_set_mbc_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_watch(...) brk_fx_watch_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_meter(...) brk_fx_meter_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_overload() brk_fx_overload_ctx(test_fx)
 #define brk_reset() brk_reset_ctx(test_engine)
 #define brk_ly_clear() brk_ly_clear_ctx(test_engine)
@@ -71,9 +71,9 @@ static brk_fx_context_t *test_fx;
 #define brk_roles(...) brk_roles_ctx(test_engine, __VA_ARGS__)
 #define brk_drum_lanes(...) brk_drum_lanes_ctx(test_engine, __VA_ARGS__)
 #define brk_role_hit(...) brk_role_hit_ctx(test_engine, __VA_ARGS__)
-#define brk_fx_pad_buffer(...) brk_fx_pad_buffer_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_pad_buffer(...) brk_fx_pad_buffer_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_pad_busy() brk_fx_pad_busy_ctx(test_fx)
-#define brk_fx_layer(...) brk_fx_layer_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_layer(...) brk_fx_layer_ctx(test_fx_context, __VA_ARGS__)
 #define brk_overlay_out(...) brk_overlay_out_ctx(test_engine, __VA_ARGS__)
 #define brk_overlay_on(...) brk_overlay_on_ctx(test_engine, __VA_ARGS__)
 #define brk_ly_voices(...) brk_ly_voices_ctx(test_engine, __VA_ARGS__)
@@ -92,10 +92,10 @@ static brk_fx_context_t *test_fx;
 #define brk_cut_swap(...) brk_cut_swap_ctx(test_engine, __VA_ARGS__)
 #define brk_cut_busy() brk_cut_busy_ctx(test_engine)
 #define brk_overlay(...) brk_overlay_ctx(test_engine, __VA_ARGS__)
-#define brk_fx_set_ext(...) brk_fx_set_ext_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_hits(...) brk_fx_hits_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_route(...) brk_fx_route_ctx(test_fx, __VA_ARGS__)
-#define brk_fx_sources(...) brk_fx_sources_ctx(test_fx, __VA_ARGS__)
+#define brk_fx_set_ext(...) brk_fx_set_ext_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_hits(...) brk_fx_hits_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_route(...) brk_fx_route_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_sources(...) brk_fx_sources_ctx(test_fx_context, __VA_ARGS__)
 #define brk_change_lead(...) brk_change_lead_ctx(test_engine, __VA_ARGS__)
 #define brk_guard(...) brk_guard_ctx(test_engine, __VA_ARGS__)
 #define brk_window(...) brk_window_ctx(test_engine, __VA_ARGS__)
@@ -3663,8 +3663,8 @@ int main(int argc, char **argv)
         return 2;
     }
     test_engine = brk_engine_context_init(engine_memory, brk_engine_context_size());
-    test_fx = brk_fx_context_init(fx_memory, brk_fx_context_size());
-    if (!test_engine || !test_fx) {
+    test_fx_context = brk_fx_context_init(fx_memory, brk_fx_context_size());
+    if (!test_engine || !test_fx_context) {
         fputs("engine regression: context initialization failed\n", stderr);
         free(engine_allocation); free(fx_allocation);
         return 2;
