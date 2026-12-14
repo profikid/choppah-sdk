@@ -228,3 +228,7 @@ typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c d
                  svf_t *sf[BRK_SRC]; } fx_q_t;
 void brk_fx_samples(const fx_q_t *q, const float *in, const float *thru, const float *echo,
                     const float *verb, const float *post, float *left, float *right, uint32_t frames);
+
+void brk_fx_process_state(fx_engine_state_t *context, const float *input, const float *thru,
+                          const float *echo, const float *verb, const float *post,
+                          float *left, float *right, uint32_t frames, uint32_t pads);
