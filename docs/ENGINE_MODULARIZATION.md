@@ -161,8 +161,8 @@ mechanical split. The branch now contains:
 
 - `src/engine/internal/brk_internal.h`: private playback state and context layout shared by
   playback implementation units; it is not installed as public API.
-- `src/engine/brk_context.c`: context alignment/size, initialization defaults and voice-lane
-  pointer binding, separated from the playback/render orchestrator.
+- `src/engine/brk_context.c`: context alignment/size, default state, reset/init and voice-lane pointer binding,
+  separated from the playback/render orchestrator.
 - `src/engine/brk_layer_api.c`: layer source registration, performance controls, and output APIs.
 - `src/engine/brk_layer_render.c`: layer decoding, scheduling, and sample rendering.
 - `src/engine/brk_voice_render.c`: PCM interpolation and per-voice rendering kernels.
