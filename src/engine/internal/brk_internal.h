@@ -397,3 +397,12 @@ void brk_voice_key_snapped(brk_engine_context_t *context, lane_t *lane, const br
 void brk_voice_key_press(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice, int playing, float slice_length);
 
 lane_t *brk_voice_lane_for(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice);
+
+void brk_pad_chop_hit(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice, float gain, int reverse, uint32_t gate, float pitch);
+void brk_pad_role_hit(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t role);
+int32_t brk_pad_drum_slice(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t step);
+int brk_pad_double_free(brk_engine_context_t *context);
+void brk_pad_double_hit(brk_engine_context_t *context, const brk_break_t *break_data);
+int brk_modifier_glitch_free(brk_engine_context_t *context);
+int32_t brk_modifier_random_roll(brk_engine_context_t *context, const brk_break_t *break_data, int *reverse);
+void brk_modifier_glitch_start(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t config, uint32_t grid_steps);
