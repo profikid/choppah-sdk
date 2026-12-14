@@ -25,49 +25,9 @@ const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVE
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
  * jump starts from the mark before it (every OV_CK, all the loops' marks in default_context.layer.checkpoints) */
 
-#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
-/* Default compatibility context for legacy brk_* calls. Context-only consumers omit this entire state graph. */
-#define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
-    .lifecycle = {.mute_gain = 1.0f}, \
-    .control = { \
-        .tempo = 136.9f, .swing = 0.5f, .gate = 1.0f, .snap = 0.5f, .grain = 1323.0f, \
-        .random_config = RND_SHUFFLE | 2u << 8 | 50u << 16, \
-        .glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24, \
-        .half_request = -1 \
-    }, \
-    .scheduler = {.step = -1, .last_slice = -1, .rng = 0x1234567u}, \
-    .modifier = {.tape_speed = 1.0f}, \
-    .timing = {.sync_rate = 1.0f, .gate_amp = 1.0f}, \
-    .repeat = {.roll_slice = -1, .roll_pad = -1, .roll_gain = 1.0f}, \
-    .random = {.last_slice = -1}, \
-    .glitch = {.chromatic_key = -1}, \
-    .voice = { \
-        .lanes = { \
-            {.pv = (owner).voice.voices, .pc = &(owner).voice.current, .slice = -1, \
-             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f}, \
-            {.pv = (owner).voice.layer_voices, .pc = &(owner).voice.layer_current, .slice = -1, \
-             .pending = BRK_NO_SLICE, .pending_wait = -1.0f, .set = {3u, 0u, 0u, 0u}, .vel = 1.0f} \
-        } \
-    }, \
-    .split = {.active_half = -1}, \
-    .event = {.chromatic_sample = -1, .clock_phase = 12u}, \
-    .layer = { \
-        .voice_config = 1u | 3u << 4, \
-        .loop_gain = 1.0f, .shot_gain = 1.0f, \
-        .loop_voice_map = {-1, -1}, \
-        .cut = 1.0f, .loop_level = 1.0f, .shot_level = 1.0f \
-    }, \
-    .handoff = {.cut_active_shot = -1} \
-}
-static brk_engine_context_t default_context = BRK_ENGINE_CONTEXT_INITIALIZER(default_context);
 
-/* Internal, read-only handle used by the legacy compatibility facade. */
-brk_engine_context_t *const brk_default_context_ptr = &default_context;
 
-#undef BRK_ENGINE_CONTEXT_INITIALIZER
-#endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
-
-typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
+/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
 /* pads pressed and let go since the last render */
 
 
