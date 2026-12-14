@@ -101,6 +101,11 @@ if(BUILD_TESTING)
     target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
 
+    # Explicit ABI size probe. CI archives this host report; target consumers must run
+    # the same probe with their real compiler/ABI before treating it as device memory.
+    add_executable(choppah_sdk_memory_report tools/memory_report.c)
+    target_link_libraries(choppah_sdk_memory_report PRIVATE choppah::engine)
+
     # Full deterministic engine regression suite, carried over from the original host acceptance harness.
     # WAVs are written only into the build tree.
     add_executable(choppah_sdk_engine_regression
