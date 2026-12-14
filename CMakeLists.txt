@@ -43,6 +43,7 @@ add_library(choppah_engine STATIC
     src/engine/brk.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_api.c
     src/engine/brk_fx_defaults.c
 )
 add_library(choppah::engine ALIAS choppah_engine)
