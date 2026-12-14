@@ -11,7 +11,6 @@
 #define c_exp2 brk_exp2f_c
 #define c_log2 brk_log2f_c
 #define c_tan_pi brk_tan_pi_c
-#define FL_LEN 256u
 #if defined(__PI32V2__)
 #define BRK_AUDIO_RAM __attribute__((noinline, section(".app_ram")))
 #else
@@ -64,15 +63,6 @@ BRK_COLD static void fxx_get(fx_slot_state_pool_t *pool, uint32_t k, uint32_t t,
         brk_fxx_defaults(out, (int)t);
 }
 
-typedef struct brk_fx_context {
-    fx_control_state_t control;
-    fx_slot_state_pool_t slots;
-    fx_master_state_t master;
-    fx_load_state_t load;
-    reverb_state_t reverb;
-    dub_pool_t dub;
-    fx_route_state_t route;
-} fx_engine_state_t;
 #ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
 /* Default compatibility FX state. Context-only consumers omit this second full FX engine. */
 static fx_engine_state_t fx_engine = {
