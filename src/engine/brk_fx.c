@@ -30,6 +30,8 @@
 
 BRK_INL float soft(float x) { return x / (1.0f + brk_absf(x)); }
 
+BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp);
+
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "RESERVED", "MB COMP", "CLIP",
                                             "BAND GATE"};
