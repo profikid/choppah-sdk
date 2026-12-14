@@ -52,6 +52,7 @@ add_library(choppah_engine STATIC
     src/engine/brk_api.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_delay.c
     src/engine/brk_fx_reverb.c
     src/engine/brk_fx_presets.c
     src/engine/brk_fx_filter.c
@@ -80,6 +81,7 @@ add_library(choppah_engine_context_only STATIC
     src/engine/brk_layer_api.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_delay.c
     src/engine/brk_fx_reverb.c
     src/engine/brk_fx_presets.c
     src/engine/brk_fx_filter.c
