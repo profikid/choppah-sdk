@@ -1059,7 +1059,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             yl += bl[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
             yr += br[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
         }
-        s->fx.bgate.mb_n++;
+        s->fx.mbcomp.mb_n++;
         if (c->mb_solo) {                /* a band alone: heard as it is, no dry under it */
             *xl = yl;
             *xr = yr;
