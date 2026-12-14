@@ -1,7 +1,7 @@
 # Engine modularization
 
 Status: in progress
-Target: one compatibility-preserving refactor of the playback and FX implementation.
+Target: modular playback/FX implementation with caller-owned state. The original compatibility-preserving constraint is superseded by the final context-only architecture; see `FINAL_REFACTOR_PLAN.md`.
 Baseline: `main` at the commit from which `refactor/engine-modularization` was created.
 
 ## Why
@@ -16,7 +16,7 @@ responsibility, explicit dependencies, and a clear owner for mutable state.
 
 ## Non-negotiable compatibility constraints
 
-- Keep the public C API and installed public headers compatible.
+- Preserve the public data model and C/C++ ABI for the context API; legacy singleton APIs are removed as part of the final architecture.
 - Keep the existing exported CMake targets and aliases:
   `choppah::math`, `choppah::adpcm`, `choppah::sample_tools`, and `choppah::core`.
 - Preserve C99 and C++ consumer compatibility.
@@ -50,7 +50,7 @@ src/engine/
     brk_layer.c         loop/shot/overlay layer playback and status
     brk_events.c        key, chromatic, step, role and clock event queues
     brk_render.c        render orchestration and block processing
-    brk_api.c           public and legacy API forwarding/compatibility
+    brk_api.c           legacy singleton forwarding layer (removed at finalization)
   fx/
     fx_context.c        FX context lifecycle and defaults
     fx_chain.c          chain/block orchestration and master output
