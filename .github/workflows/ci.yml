@@ -21,6 +21,14 @@ jobs:
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure -C Release
+      - name: SDK host memory report
+        run: sh tools/memory_report.sh build build/memory-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: choppah-sdk-host-memory-${{ github.sha }}
+          path: build/memory-report.txt
+          if-no-files-found: error
+          retention-days: 30
 
   sanitizers:
     runs-on: ubuntu-latest
