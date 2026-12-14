@@ -148,6 +148,7 @@ static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, cons
     *pc ^= 1;
     n = &pv[*pc];
     n->slice = s;
+    n->choke_bypass = 0u;
     n->lo = (float)b->slice[s];
     /* playing, a slice runs on into the next until the next trigger; stopped (free play) it stops at its end */
     n->hi = (float)(ctx->control.playing ? b->len : b->slice[s + 1]);
