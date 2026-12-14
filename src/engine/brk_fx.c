@@ -60,6 +60,7 @@ void brk_fx_process_ctx(brk_fx_context_t *ctx, const float *in, const float *thr
 }
 
 size_t brk_fx_context_size(void) { return sizeof(fx_engine_state_t); }
+size_t brk_fx_context_alignment(void) { return 8u; }
 brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes)
 {
     fx_engine_state_t *state;
