@@ -4,6 +4,7 @@
 #include "choppah/engine/brk.h"
 #include "choppah/engine/brk_math.h"
 #include "internal/brk_fx_internal.h"
+#include <string.h>
 
 #if defined(__clang__)
 #define BRK_COLD __attribute__((noinline, minsize))
@@ -170,4 +171,32 @@ BRK_COLD void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *g
         gr[b] = live ? slot_state(&state->slots, slot)->mb_g[b] : 1.0f;
         lvl[b] = live ? slot_state(&state->slots, slot)->mb_env[b] : 0.0f;
     }
+}
+
+/* Caller-owned context sizing and initialization. */
+size_t brk_fx_context_size(void) { return sizeof(fx_engine_state_t); }
+brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes)
+{
+    fx_engine_state_t *state;
+    uint32_t i;
+    if (!memory || bytes < sizeof(fx_engine_state_t) || ((uintptr_t)memory & 7u))
+        return 0;
+    state = (fx_engine_state_t *)memory;
+    memset(state, 0, sizeof(*state));
+    state->control.bpm = 170.0f;
+    state->control.wet_override = -1.0f;
+    state->slots.watch = BRK_FX_ALL;
+    state->master.limiter_gain = 1.0f;
+    state->reverb.g1 = 0.75f;
+    state->reverb.g2 = 0.625f;
+    state->reverb.exc = (float)BRK_RV_EXC;
+    state->reverb.width = 1.0f;
+    state->dub.chain_slot = BRK_FX_SLOTS;
+    state->route.dj = 1u;
+    for (i = 0; i < BRK_SRC; i++)
+        state->route.wet[i] = 1.0f;
+    state->route.pads = 1.0f;
+    state->route.out = 1.0f;
+    brk_fx_init_ctx((brk_fx_context_t *)state);
+    return (brk_fx_context_t *)state;
 }
