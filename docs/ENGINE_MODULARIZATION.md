@@ -85,7 +85,8 @@ src/engine/
 | `pcm_at`, `hermite`, `loop_steps`, `slx_of` | `playback/brk_slice.c` or shared internal DSP helpers, based on call graph |
 | `voice_fx`, `voice_fx_run`, `voice_start*`, `trigger`, `voice_tick` | `playback/brk_voice.c` |
 | `keyset_of`, `key_refresh`, `key_begin`, `key_let_go`, `key_press`, chromatic key helpers | `playback/brk_voice.c` / `playback/brk_events.c`, after dependency analysis |
-| `half_of`, `fold`, `follow_slice`, `generate`, `key_snap*` | `playback/brk_slice.c` / `playback/brk_generator.c` |
+| `half_of`, `key_snap*` | `playback/brk_voice.c` / `playback/brk_events.c` |
+| `fold`, `follow_slice`, `generate` | `playback/brk_generator.c` |
 | `chop_hit`, role helpers, `drum_slice`, `dbl_*`, `glt_*`, `rnd_roll` | `playback/brk_pad.c` / `playback/brk_modifier.c` |
 | `on_step`, `pads_changed`, `scr_tick` | `playback/brk_scheduler.c` / `playback/brk_pad.c` |
 | `brk_ly_*`, `ly_*`, overlay and shot functions | `playback/brk_layer.c` |
@@ -129,6 +130,7 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 - [x] Move the playback state structs and context layout into `src/engine/internal/brk_internal.h`.
 - [x] Extract layer source/control APIs into `src/engine/brk_layer_api.c` and layer decoding/scheduling/rendering into `src/engine/brk_layer_render.c`.
 - [x] Extract PCM interpolation and per-voice rendering into `src/engine/brk_voice_render.c`; leave voice selection/control in the playback orchestrator.
+- [x] Extract slice folding, loop-follow slice selection, and procedural slice generation into `src/engine/brk_generator.c`.
 - [x] Extract block-rate SVF/EQ coefficient design into `src/engine/brk_fx_filter.c`; keep per-sample `svf_run`/`eq_run` kernels in the engine translation unit to preserve target-specific inlining and placement.
 - [x] Move built-in DUB preset data and decoding into `src/engine/brk_fx_presets.c`.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
 
@@ -164,6 +166,7 @@ mechanical split. The branch now contains:
 - `src/engine/brk_context.c`: context alignment/size, default state, reset/init and voice-lane pointer binding,
   separated from the playback/render orchestrator.
 - `src/engine/brk_scratch.c`: scratch/tapestop record motion, spin-up, and scratch voice rendering.
+- `src/engine/brk_generator.c`: split-half slice folding, loop-follow slice selection, and procedural slice generation.
 - `src/engine/brk_layer_api.c`: layer source registration, performance controls, and output APIs.
 - `src/engine/brk_layer_render.c`: layer decoding, scheduling, and sample rendering.
 - `src/engine/brk_voice_render.c`: PCM interpolation and per-voice rendering kernels.
