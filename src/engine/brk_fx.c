@@ -94,6 +94,8 @@ typedef struct {
                                           * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
     uint32_t rng;                        /* CRUNCH's dither, TAPE's hiss */
 } slot_st_t;
+typedef char slot_fx_overlay_keeps_line[sizeof(((slot_st_t *)0)->fx) == sizeof(float[2][FL_LEN]) ? 1 : -1];
+typedef char slot_fx_eq_fits_line[sizeof(((slot_st_t *)0)->fx.eq) <= sizeof(((slot_st_t *)0)->fx.fl) ? 1 : -1];
 /* Per-slot modulator state. */
 typedef struct {
     float ph, sh, env, mod;
