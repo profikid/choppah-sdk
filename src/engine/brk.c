@@ -750,49 +750,6 @@ static void pads_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32
 
 static const brk_break_t *swap_now(brk_engine_context_t *ctx);
 
-/* Scratch/tapestop sample renderer. *//* where in b the voices read now and until the next default_context.scheduler.bar line or so: from the lowest sample a voice reads (its window's
- * start, if it loops or plays backwards) to the highest (its window's end then; a voice running forwards, a 16th of
- * the break's two bars ahead of it); [len, len) when none is. What a break change mustn't write over while b plays */
-static void read_span_of(brk_engine_context_t *ctx, const voice_t *o, float ahead, float *lo, float *hi)
-{
-    float x = o->pos, y;
-    if (!o->active)
-        return;
-    if ((o->loop || o->dir < 0.0f) && o->lo < x)
-        x = o->lo;                       /* (it turns back to its window's start) */
-    if (ctx->control.keep) {                        /* KEEP LENGTH's grains (pitched) lag the voice by a grain at most; left
-                                          * further behind they're idle (no pitch: the voice reads at pos) */
-        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * ctx->control.grain)
-            x = o->g_pos[0];
-        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * ctx->control.grain)
-            x = o->g_pos[1];
-    }
-    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + 2.0f * ctx->control.grain;
-    if (x < *lo)
-        *lo = x;
-    if (y > *hi)
-        *hi = y;
-}
-static void read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi)
-{
-    float l, h, ahead;
-    *lo = *hi = b ? b->len : 0u;
-    if (!b || !b->len)
-        return;
-    l = (float)b->len;
-    h = 0.0f;
-    ahead = (float)b->len / 16.0f;       /* (two of its 16ths: the rest of this one at any tempo, and some) */
-    read_span_of(ctx, &ctx->voice.voices[0], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.voices[1], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.layer_voices[0], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.layer_voices[1], ahead, &l, &h);
-    if (h <= 0.0f)
-        return;                          /* (none) */
-    l -= 4.0f;                           /* (Hermite's reach) */
-    h += 4.0f;
-    *lo = l > 0.0f ? (uint32_t)l : 0u;
-    *hi = h < (float)b->len ? (uint32_t)h : b->len;
-}
 
 static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
@@ -1252,7 +1209,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.steps = ctx->event.steps_total;
     ctx->lifecycle.status.silent_at = ctx->lifecycle.change_silent_render;
     ctx->lifecycle.status.to_next = ctx->timing.to_next > 0.0f ? (uint32_t)ctx->timing.to_next : 0u;
-    read_span(ctx, b, &ctx->lifecycle.status.read_lo, &ctx->lifecycle.status.read_hi);
+    brk_handoff_read_span(ctx, b, &ctx->lifecycle.status.read_lo, &ctx->lifecycle.status.read_hi);
     ctx->lifecycle.status.rnd_at = ctx->random.last_roll;
     ctx->lifecycle.status.rnd_grid = ctx->random.grid_slice;
     ctx->lifecycle.status.rnd_slice = ctx->random.selected_slice;
