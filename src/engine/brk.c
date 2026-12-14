@@ -71,7 +71,7 @@ brk_engine_context_t *const brk_default_context_ptr = &default_context;
 #undef BRK_ENGINE_CONTEXT_INITIALIZER
 #endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
 
-typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;float brk_brk_step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
+typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;float brk_step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
 {
     float t = brk_clampf(ctx->control.tempo, 40.0f, 300.0f);
     return (float)BRK_SR * 60.0f / (t * 4.0f) * ctx->timing.sync_rate;
