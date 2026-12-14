@@ -592,11 +592,11 @@ static void test_fx_contexts(void)
     size_t bytes = brk_fx_context_size();
     void *raw_a = malloc(bytes + 8u), *raw_b = malloc(bytes + 8u), *raw_c = malloc(bytes + 8u);
     brk_fx_context_t *a, *b, *c;
-    float in[BLOCK], al[BLOCK], ar[BLOCK], bl[BLOCK], br[BLOCK], cl[BLOCK], cr[BLOCK];
+    float in[BLOCK], al[BLOCK], ar[BLOCK], bl[BLOCK], br[BLOCK], cl[BLOCK], cr[BLOCK], alias[BLOCK], alias_r[BLOCK];
     brk_fx_t p;
     uintptr_t pa, pb, pc;
     uint32_t i;
-    float diff = 0.0f, same = 0.0f;
+    float diff = 0.0f, same = 0.0f, alias_diff = 0.0f;
     CHECK(raw_a && raw_b && raw_c, "allocate independent FX contexts");
     if (!raw_a || !raw_b || !raw_c) {
         free(raw_a); free(raw_b); free(raw_c);
@@ -632,6 +632,18 @@ static void test_fx_contexts(void)
     }
     CHECK(diff > 0.05f, "separate context settings produce independent FX output (difference %.6f)", (double)diff);
     CHECK(same < 1e-7f, "untouched contexts render identically after another context runs (difference %.9f)", (double)same);
+
+    /* Reinitialize b with the same settings and prove its input can be reused as the left output. */
+    b = brk_fx_context_init((void *)pb, bytes);
+    brk_fx_set_ctx(b, &p);
+    for (i = 0; i < BLOCK; i++)
+        alias[i] = in[i];
+    brk_fx_process_ctx(b, alias, 0, 0, 0, 0, alias, alias_r, BLOCK, 0u);
+    for (i = 0; i < BLOCK; i++) {
+        float d = fabsf(alias[i] - al[i]) + fabsf(alias_r[i] - ar[i]);
+        if (d > alias_diff) alias_diff = d;
+    }
+    CHECK(alias_diff < 1e-7f, "left output may alias input without changing either channel (difference %.9f)", (double)alias_diff);
     free(raw_a); free(raw_b); free(raw_c);
 }
 
