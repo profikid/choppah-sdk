@@ -1,10 +1,10 @@
 # Final SDK refactor plan
 
-Status: active, updated 2026-12-14 after the FM-1 caller-owned context migration merged.
+Status: compatibility bridge removal in progress, updated 2026-12-14.
 
 ## Current implementation
 
-The SDK has independent utility targets, caller-owned playback and FX contexts, and two temporary engine targets: the compatibility engine and the context-only engine. Both production consumers—FM-1 and CHOPPAH Boy—now use caller-owned contexts. The compatibility target remains only for legacy SDK tests, smoke tests and downstream compatibility while the SDK itself is converted to context-only.
+The SDK has independent utility targets and one supported engine target built exclusively around caller-owned playback and FX contexts. Both production consumers—FM-1 and CHOPPAH Boy—and all SDK regression/smoke/installed-consumer tests now use explicit contexts. The legacy compatibility target and wrappers are being removed.
 
 ### Playback decomposition
 
@@ -16,7 +16,7 @@ The original monolithic playback implementation has been split into focused priv
 - `brk_pad.c`: manual slice/role/drum triggers, DOUBLE actions and pad transitions.
 - `brk_modifier.c`: RANDOM and GLITCH behavior.
 - `brk_scheduler.c`: transport progression, pattern resolution and step-boundary action ordering.
-- `brk_scratch.c`, `brk_handoff.c`, `brk_generator.c`, `brk_context.c`, `brk_defaults.c` and `brk_api.c`: focused runtime, context, generation and compatibility responsibilities.
+- `brk_scratch.c`, `brk_handoff.c`, `brk_generator.c`, `brk_context.c` and `brk_defaults.c`: focused runtime, context and generation responsibilities.
 - `brk_layer_render.c` and `brk_layer_api.c`: ADPCM-backed loop/shot rendering and layer controls.
 
 The render, layer-render and voice-render modules remain real-time owners. Do not split them mechanically; any further decomposition must preserve sample ordering, hot-path inlining, state ownership and PI32V2 section placement.
@@ -30,16 +30,16 @@ The original roughly 90 KB FX implementation has been decomposed. `brk_fx.c` is 
 - `brk_fx_render.c`: real-time sample rendering and slot DSP.
 - `brk_fx_slot_config.c`: block-rate effect parameter configuration.
 - `brk_fx_modulation.c`, `brk_fx_delay.c`, `brk_fx_reverb.c` and `brk_fx_filter.c`: focused DSP kernels.
-- `brk_fx_presets.c`, `brk_fx_defaults.c` and `brk_fx_api.c`: preset/default and compatibility responsibilities.
+- `brk_fx_presets.c` and `brk_fx_defaults.c`: preset/default responsibilities.
 
 FX mutable state is private and belongs to an explicit FX context. The per-effect state overlay changed the slot stride from 2,152 to 2,064 bytes: 88 bytes per slot, with 880 bytes across the ten allocated states in the current layout. The TAPE effect-slot ID remains reserved/bypassed; this does not remove or change the TAPE STOP performance pad.
 
 ### Consumers and compatibility
 
 - CHOPPAH Boy's native build uses caller-owned SDK contexts and has no FM-1 headers, sources, libraries or simulator dependency.
-- FM-1 migrated all app and UI playback/FX calls to `brk_*_ctx` / `brk_fx_*_ctx` in `fm1-break-choppah` PR #233. Its firmware source manifest excludes `brk_api.c` and `brk_fx_api.c`, defines `CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT=1`, and owns statically aligned playback/FX context storage.
+- FM-1 migrated all app and UI playback/FX calls to `brk_*_ctx` / `brk_fx_*_ctx` in `fm1-break-choppah` PR #233. Its firmware source manifest excludes compatibility facade files and owns statically aligned playback/FX context storage.
 - CHOPPAH Boy already uses the context-only SDK build and has no FM-1 dependencies.
-- Neither production consumer now requires the legacy singleton API. The compatibility default target and facade source files remain solely for the SDK's own legacy smoke/regression tests and compatibility transition; they are the next removal target.
+- Neither production consumer requires the legacy singleton API. SDK PR #163 migrated the deterministic regression suite, C/C++ smoke tests, memory report and installed consumer to the context-only target; all nine CTest tests, ASan/UBSan and AArch64 CI passed.
 
 ### Verification status
 
@@ -70,24 +70,20 @@ This is a measured 704-byte reduction in `.data + .bss` with unchanged pool use.
 
 ## Remaining work
 
-### 1. Convert SDK tests and examples to caller-owned contexts
-
-- Migrate `tests/c_smoke.c` and `tests/cpp_smoke.cpp` from legacy singleton calls to explicit playback/FX contexts.
-- Migrate the deterministic `tests/engine/test_engine.c` suite to the context APIs; preserve all existing audio fixtures and regression coverage.
-- Keep `tests/engine/test_contexts.c` as the isolation/concurrency test suite and expand it where the old suite covered behavior not yet exercised with contexts.
-- Ensure test runners compile the context-only source set without `brk_api.c` or `brk_fx_api.c`.
-- Audit examples, docs, installed-package consumers and all downstream source manifests for legacy API usage.
-
-### 2. Remove the compatibility bridge
-
-Once the SDK tests and all supported consumers are green:
+### 1. Remove the compatibility bridge
 
 - Remove legacy single-instance declarations from public headers.
 - Remove legacy wrapper implementations and the `brk_api.c` / `brk_fx_api.c` translation units.
 - Remove default playback/FX state objects from `brk.c` and `brk_fx.c`; no implicit active context may remain.
-- Remove `CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT` as a build-time switch once there is no compatibility mode.
-- Remove the duplicate compatibility engine target and promote the context-only implementation to the sole `choppah::engine` target.
+- Remove the duplicate compatibility engine target; the context-only implementation becomes the sole `choppah::engine` target.
 - Update installed-package exports, CMake tests, examples and documentation.
+
+### 2. Device, memory and ABI verification
+
+- Remove the obsolete `CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT` compile define from FM-1 and CHOPPAH Boy after this SDK change lands.
+- Run the full PI32V2 build and inspect the final ELF/linker map and symbol table to prove default contexts and facade symbols are absent.
+- Run installed C and C++ package consumers, deterministic WAV fixtures, context isolation, ASan/UBSan and AArch64 builds.
+- Verify long-duration transport, concurrent control publication, layer, pad, routing, FX and DUB behavior on actual hardware.
 
 ### 3. Device, memory and ABI verification
 
@@ -104,9 +100,8 @@ The largest remaining cohesive render units are `brk_render.c`, `brk_layer_rende
 
 ## Execution order
 
-1. Convert the SDK's remaining legacy smoke/regression tests and examples to caller-owned contexts.
-2. Remove legacy facades/default contexts and collapse CMake to one context-only engine target.
-3. Run the full host, sanitizer, AArch64 and PI32V2 validation matrix, then verify long-duration behavior on hardware.
-4. Revisit remaining large render modules only if a cohesive independent ownership boundary is demonstrated.
+1. Remove the compatibility facades/default contexts and expose one context-only `choppah::engine` target.
+2. Remove obsolete consumer compile defines and run the full host, sanitizer, AArch64 and PI32V2 validation matrix.
+3. Verify long-duration behavior on hardware and revisit remaining large render modules only if a cohesive independent ownership boundary is demonstrated.
 
 Memory figures above are source/host-layout evidence, not shipped-device measurements. PI32V2 ELF and linker-map evidence remains the release gate for actual device RAM/flash claims.
