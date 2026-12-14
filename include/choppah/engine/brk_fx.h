@@ -184,7 +184,6 @@ BRK_INL float brk_mb_reduce(float over, float slope, float w)
  *   REVERB   width (mono .. wide), low cut (off .. 600 Hz into it), mod (the tank's wobble), diffusion
  *   DELAY    width (mono .. full ping-pong), low cut (off .. 1 kHz in its loop), duck (the echoes under the playing)
  *   EQ       low's frequency (40..400 Hz), mid's Q (0.3..4), high's frequency (2..16 kHz), level (-12..+12 dB)
- *   TAPE     flutter, wow's rate (0.1..3 Hz), hiss, character (VINTAGE / WARM / CRUNCH / DUST)
  *   CLIP     bias (lopsided: even harmonics), output (-12..0 dB)
  *   BAND GATE attack (0.1..30 ms), release (5..1000 ms), trigger (BG_*: LEVEL DUCK STEP SLICE), what it gates (ALL
  *            BAND BELOW ABOVE)
