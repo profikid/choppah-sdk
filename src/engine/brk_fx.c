@@ -703,7 +703,7 @@ void brk_fx_layer_ctx(brk_fx_context_t *ctx, const float *lay){
     state->route.out = brk_clampf(out, 0.0f, 4.0f);
 }/* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
  * mix of the input, band and low outputs. A = 10^(dB/40) = 2^(dB * 0.0830), sqrt(A) = 2^(dB * 0.0415) */
-enum { BAND_LOWSHELF, BAND_BELL, BAND_HIGHSHELF };BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
+BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
 {
     float v3 = x - s->ic2, v1 = c->a1 * s->ic1 + c->a2 * v3, v2 = s->ic2 + c->a2 * s->ic1 + c->a3 * v3;
     s->ic1 = 2.0f * v1 - s->ic1;
