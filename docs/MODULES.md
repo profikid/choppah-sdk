@@ -6,9 +6,9 @@ This guide explains where to look and how to consume the public modules. Public 
 
 | Header | CMake target | Use it for | Notes |
 | --- | --- | --- | --- |
-| `brk.h` | `choppah::core` | Break descriptors, settings/status types and legacy playback facade | Legacy calls target the default playback context. |
-| `brk_context.h` | `choppah::core` | Caller-owned playback context size/alignment/init/reset/render and context-specific controls/events/layers | Preferred API for new integrations. |
-| `brk_fx.h` | `choppah::core` | FX types, caller-owned FX context, chain/pad configuration, external work buffers, routing and meters | Pair one FX context with each playback context. |
+| `brk.h` | `choppah::engine` | Break descriptors, settings/status types and legacy playback facade | Legacy calls target the default playback context. |
+| `brk_context.h` | `choppah::engine` | Caller-owned playback context size/alignment/init/reset/render and context-specific controls/events/layers | Preferred API for new integrations. |
+| `brk_fx.h` | `choppah::engine` | FX types, caller-owned FX context, chain/pad configuration, external work buffers, routing and meters | Pair one FX context with each playback context. |
 | `brk_math.h` | `choppah::math` | Shared math and DSP primitives | Standalone utility target. |
 | `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and Slice Map analysis | Depends on `choppah::math`; not an audio backend. |
 | `adpcm.h` | `choppah::adpcm` | ADPCM decoder state and decode function | Standalone; caller supplies compressed input and decoded output storage. |
@@ -26,14 +26,14 @@ All public headers are C99 and provide C++ linkage guards. Include the namespace
 A player links the complete runtime:
 
 ```cmake
-find_package(ChoppahCore CONFIG REQUIRED)
-target_link_libraries(my_player PRIVATE choppah::core)
+find_package(ChoppahSDK CONFIG REQUIRED)
+target_link_libraries(my_player PRIVATE choppah::engine)
 ```
 
 A pack/sample loader can link preparation and ADPCM utilities without pulling in the playback engine:
 
 ```cmake
-find_package(ChoppahCore CONFIG REQUIRED)
+find_package(ChoppahSDK CONFIG REQUIRED)
 target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
 ```
 
