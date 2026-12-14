@@ -45,10 +45,6 @@ BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp)
     return x - c->k * v1 - v2;
 }
 
-void brk_fx_delay_run(const dl_c_t *config, dl_state_t *state, int16_t *buffer,
-                      uint32_t frames, float input, float *left, float *right);
-void brk_fx_delay_settings(dl_c_t *config, const brk_dub_params_t *params,
-                           uint32_t frames, float bpm);
 
 /* Private FX state model. Shared by the engine dispatcher and extracted FX modules. */
 #define FL_LEN 256u
@@ -205,3 +201,8 @@ typedef struct brk_fx_context {
     dub_pool_t dub;
     fx_route_state_t route;
 } fx_engine_state_t;
+
+void brk_fx_delay_run(const dl_c_t *config, dl_state_t *state, int16_t *buffer,
+                      uint32_t frames, float input, float *left, float *right);
+void brk_fx_delay_settings(dl_c_t *config, const brk_dub_params_t *params,
+                           uint32_t frames, float bpm);
