@@ -35,9 +35,6 @@ void brk_fx_reverb_tick(reverb_state_t *state, float input, float decay, float d
 
 /* Private FX state model. Shared by the engine dispatcher and extracted FX modules. */
 #define FL_LEN 256u
-#define DL_MIN_FRAMES 2.205f
-#define DL_FILTER_RESONANCE 0.42f
-#define BG_HITS 12u
 #define SHED_BLOCKS 344u
 typedef struct {
     volatile float bpm;
