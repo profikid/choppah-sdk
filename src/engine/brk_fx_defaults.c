@@ -3,8 +3,6 @@
 #include "choppah/engine/brk_fx.h"
 #include "choppah/engine/brk_math.h"
 
-enum { FXX_RATE = 4, FXX_DEPTH, FXX_SHAPE, FXX_TARGET };
-
 BRK_COLD void brk_fxx_defaults(brk_fxx_t *x, int type)
 {
     /* each effect's MORE page as it always sounded (see brk_fx.h), then the MOD page: 1 bar, none, sine, K1 */
