@@ -36,7 +36,7 @@ static brk_fx_context_t *test_fx_context;
 #define brk_padset(...) brk_padset_ctx(test_engine, __VA_ARGS__)
 #define brk_jog(...) brk_jog_ctx(test_engine, __VA_ARGS__)
 #define brk_glitch(...) brk_glitch_ctx(test_engine, __VA_ARGS__)
-#define brk_fx_init() brk_fx_init_ctx(test_fx)
+#define brk_fx_init() brk_fx_init_ctx(test_fx_context)
 #define brk_fx_set(...) brk_fx_set_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_process(...) brk_fx_process_ctx(test_fx_context, __VA_ARGS__)
 #define brk_random(...) brk_random_ctx(test_engine, __VA_ARGS__)
