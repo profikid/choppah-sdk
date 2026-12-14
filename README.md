@@ -2,7 +2,7 @@
 
 Portable C99 break engine for CHOPPAH device applications.
 
-> **Preview:** the SDK is in the 0.3.x preview series. The API is not a stable 1.0 ABI. Playback and FX both expose caller-owned opaque contexts; pair one FX context with each playback context. Legacy APIs remain wrappers over default instances.
+> **API policy:** the public runtime API is frozen at the caller-owned playback/FX context boundary. The legacy singleton/default-instance API has been removed and must not return. This is an API-surface freeze, not a freeze on CHOPPAH firmware, CHOPPAH Boy, or Hub development. See [API freeze policy](docs/API_FREEZE_POLICY.md).
 
 ## What it is
 
@@ -19,7 +19,7 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
 
-Playback and FX remain one linkable runtime target, but both now support independent caller-owned contexts. The application pairs one playback context with one FX context and supplies unique external work buffers. See [Playback contexts](docs/PLAYBACK_CONTEXTS.md), [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
+Playback and FX remain one linkable runtime target, but both support independent caller-owned contexts. The application pairs one playback context with one FX context and supplies unique external work buffers. See [Playback contexts](docs/PLAYBACK_CONTEXTS.md), [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
 
 ## Build from source
 
@@ -54,7 +54,7 @@ See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup and
 
 ## Important constraints
 
-- **Context boundary:** playback uses `brk_engine_context_size/alignment/init/reset/render` and `brk_*_ctx` functions. FX uses `brk_fx_context_size/init` and `brk_fx_*_ctx` functions. Legacy APIs still address their default compatibility instances.
+- **Context boundary:** playback uses `brk_engine_context_size/alignment/init/reset/render` and `brk_*_ctx` functions. FX uses `brk_fx_context_size/init` and `brk_fx_*_ctx` functions. Stateful runtime calls require explicit caller-owned contexts; there are no default singleton instances or compatibility facades.
 - **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
 - **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
 - **Memory:** break PCM, slice metadata and layer ADPCM are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block and unique DUB delay/pad-slot buffers when those features are used.
@@ -64,7 +64,7 @@ Read [API contract](docs/API_CONTRACT.md) before integrating. See [source proven
 
 ## Versioning
 
-The package version is declared in the root CMake project. Preview tags use `sdk-vX.Y.Z-preview.N`; stable releases use `sdk-vX.Y.Z`. The SDK release is independent of device firmware releases. Each consuming firmware/device release should record the exact SDK tag or commit it was validated against.
+The package version is declared in the root CMake project. Preview tags use `sdk-vX.Y.Z-preview.N`; stable releases use `sdk-vX.Y.Z`. The SDK release is independent of device firmware releases. Each consuming firmware/device release should record the exact SDK tag or commit it was validated against. The public context API is frozen; release/version changes do not authorize reintroducing legacy entry points or silently changing the context contract.
 
 ## License
 
