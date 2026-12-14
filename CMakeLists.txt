@@ -42,6 +42,7 @@ target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 add_library(choppah_engine STATIC
     src/engine/brk.c
     src/engine/brk_scratch.c
+    src/engine/brk_generator.c
     src/engine/brk_context.c
     src/engine/brk_handoff.c
     src/engine/brk_voice_render.c
