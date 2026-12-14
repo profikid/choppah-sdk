@@ -5,6 +5,8 @@
 #include "choppah/engine/brk_math.h"
 #include "internal/brk_internal.h"
 
+const brk_break_t *brk_get_break(void) { return brk_get_break_ctx(brk_default_context_ptr); }
+
 BRK_COLD void brk_ly_loop(uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars) { brk_ly_loop_ctx(brk_default_context_ptr, i, adpcm, len, bars); }
 BRK_COLD void brk_ly_loop_cfg(uint32_t i, uint32_t cfg) { brk_ly_loop_cfg_ctx(brk_default_context_ptr, i, cfg); }
 void brk_ly_want(uint32_t i, int on, uint32_t q) { brk_ly_want_ctx(brk_default_context_ptr, i, on, q); }
