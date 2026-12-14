@@ -618,8 +618,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         svf_run(&s->fx.mbcomp.f[1], &c->c, yr, &lpr);
         bl[0] = lpl;
         br[0] = lpr;
-        bl[2] = svf_run(&s->fx.mbcomp.eq[0][0], &c->e[0], yl, &hp);
-        br[2] = svf_run(&s->fx.mbcomp.eq[0][1], &c->e[0], yr, &hp);
+        bl[2] = svf_run(&s->fx.mbcomp.eq[0], &c->e[0], yl, &hp);
+        br[2] = svf_run(&s->fx.mbcomp.eq[1], &c->e[0], yr, &hp);
         bl[1] = yl - bl[0] - bl[2];
         br[1] = yr - br[0] - br[2];
         yl = yr = 0.0f;
@@ -756,8 +756,8 @@ BRK_COLD void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *g
     uint32_t b, live = slot < BRK_FX_SLOTS && slot_state(&state->slots, slot) && state->slots.config[slot].on && state->slots.config[slot].type == FXT_MBCOMP &&
                        slot_state(&state->slots, slot)->type == FXT_MBCOMP;
     for (b = 0; b < MB_BANDS; b++) {     /* (single words, read from the main loop) */
-        gr[b] = live ? slot_state(&state->slots, slot)->mb_g[b] : 1.0f;
-        lvl[b] = live ? slot_state(&state->slots, slot)->mb_env[b] : 0.0f;
+        gr[b] = live ? slot_state(&state->slots, slot)->fx.mbcomp.mb_g[b] : 1.0f;
+        lvl[b] = live ? slot_state(&state->slots, slot)->fx.mbcomp.mb_env[b] : 0.0f;
     }
 }/* the block's samples and slots: app RAM on the FM-1; its audio helpers stay in RAM too */
 typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
