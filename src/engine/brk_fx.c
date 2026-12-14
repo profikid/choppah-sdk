@@ -34,20 +34,7 @@ const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR",
 const char *const BRK_MOD_SHAPE_NAME[BRK_MOD_SHAPES] = {"SINE", "TRIANGLE", "SAW", "RAMP", "SQUARE", "S&H", "ENV"};
 const char *const BRK_FLSYNC_NAME[BRK_FLSYNCS] = {"OFF", "4 BARS", "2 BARS", "1 BAR", "1/2", "1/4"};
 const float BRK_PUNCH_RATIO[BRK_PUNCH_RATIOS] = {1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f, 20.0f};
-#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
-/* Default compatibility FX state. Context-only consumers omit this second full FX engine. */
-static fx_engine_state_t fx_engine = {
-    .control = {.bpm = 170.0f, .wet_override = -1.0f},
-    .slots = {.watch = BRK_FX_ALL},
-    .master = {.limiter_gain = 1.0f},
-    .reverb = {.g1 = 0.75f, .g2 = 0.625f, .exc = (float)BRK_RV_EXC, .width = 1.0f},
-    .dub = {.chain_slot = BRK_FX_SLOTS},
-    .route = {.dj = 1u, .wet = {1.0f, 1.0f, 1.0f, 1.0f}, .pads = 1.0f, .out = 1.0f}
-};
 
-/* Internal, read-only handle used by the legacy compatibility facade. */
-brk_fx_context_t *const brk_fx_default_context_ptr = (brk_fx_context_t *)&fx_engine;
-#endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
 
 
 
