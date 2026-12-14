@@ -10,8 +10,9 @@ int main(void)
     printf("engine_context: %lu bytes, alignment %lu bytes\n",
            (unsigned long)brk_engine_context_size(),
            (unsigned long)brk_engine_context_alignment());
-    printf("fx_context: %lu bytes, required alignment 8 bytes\n",
-           (unsigned long)brk_fx_context_size());
+    printf("fx_context: %lu bytes, alignment %lu bytes\n",
+           (unsigned long)brk_fx_context_size(),
+           (unsigned long)brk_fx_context_alignment());
     printf("fx_external_state_pool: %lu bytes (%u slots x %u bytes reserved)\n",
            (unsigned long)(BRK_FX_POOL_ST * BRK_PAD_ST_BYTES),
            (unsigned)BRK_FX_POOL_ST, (unsigned)BRK_PAD_ST_BYTES);
