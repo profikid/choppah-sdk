@@ -356,6 +356,8 @@ int brk_layer_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note);
 
 void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va);
 
+void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi);
+
 /* Read-only handle to the legacy default playback context, owned by brk.c. */
 
 extern brk_engine_context_t *const brk_default_context_ptr;
