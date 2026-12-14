@@ -71,68 +71,6 @@ brk_engine_context_t *const brk_default_context_ptr = &default_context;
 #endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
 
 typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
-static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
-{
-    const brk_step_t *p;
-    int32_t s = BRK_NO_SLICE;
-    int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
-    brk_scheduler_begin_step(ctx, b);
-    if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
-        brk_voice_key_snapped(ctx, &ctx->voice.lanes[1], b);              /* the layer's snap point (the pads leave it alone) */
-    if ((ctx->dbl.arm || ctx->dbl.on) && DBL_HELD(ctx) && brk_pad_double_free(ctx)) {   /* DOUBLE: R hits a ctx->scheduler.step */
-        uint32_t r = 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
-        ctx->dbl.arm = 0u;
-        ctx->dbl.on = 1u;
-        ctx->dbl.virtual_step = (uint32_t)ctx->scheduler.step * r;
-        ctx->dbl.remaining = r - 1u;
-        ctx->dbl.hit_length = (float)ctx->repeat.step_length / (float)r;
-        ctx->dbl.hit_left = ctx->dbl.hit_length;
-        ctx->repeat.ratchet_count = 0u;
-        brk_pad_double_hit(ctx, b);
-        return;
-    }
-    ctx->dbl.remaining = 0u;
-    if (((ctx->scheduler.pads_now >> PAD_GLITCH) & 1u) && !(ctx->control.glitch_config & BRK_GLT_MODE_CHROMATIC) && brk_modifier_glitch_free(ctx)) { /* GLITCH: a part on the grid */
-        uint32_t w = ctx->control.glitch_config, gs = 1u << ((w & 255u) % BRK_GLT_GRIDS);
-        if (!(ctx->event.steps_total % gs))
-            brk_modifier_glitch_start(ctx, b, w, gs);
-        if (ctx->glitch.on && ctx->glitch.kind != GK_CLEAN && ctx->glitch.kind != GK_CRUSH)
-            return;                      /* the part owns the voice */
-    } else
-        ctx->glitch.on = 0u;
-    if (brk_voice_suppressed(ctx))
-        return;
-    p = &ctx->control.pattern[ctx->scheduler.step];
-    if (ctx->voice.lanes[0].pending != BRK_NO_SLICE && ctx->voice.lanes[0].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[0].pending_at) {   /* the snap */
-        brk_voice_key_snapped(ctx, &ctx->voice.lanes[0], b);
-        if (ctx->repeat.roll_arm)
-            brk_voice_roll_begin(ctx, b);
-        return;
-    }
-    if (ctx->voice.lanes[0].slice >= 0) {                /* a key looping owns the voice: the sequencer counts on, quiet */
-        if (ctx->repeat.roll_arm)
-            brk_voice_roll_begin(ctx, b);
-        return;
-    }
-    if ((s = brk_pad_drum_slice(ctx, b, ctx->event.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
-        ctx->repeat.step_pitch = 0.0f;
-    } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {
-        s = brk_modifier_random_roll(ctx, b, &rev);           /* a random slice (by the MODE), a random pitch for it */
-    } else {
-        s = brk_scheduler_pattern_hit(ctx, b, p, &rev);
-        if (s < 0)
-            return;
-    }
-    ctx->voice.lanes[0].pitch = 0.0f;                    /* the loop's own sound now, not a key's */
-    {
-        float keep = ctx->repeat.step_pitch;         /* (brk_voice_trigger leaves it; the random ctx->scheduler.step set its own) */
-        brk_voice_trigger(ctx, b, s, rev);
-        ctx->repeat.step_pitch = keep;
-    }
-    if (ctx->repeat.roll_arm)
-        brk_voice_roll_begin(ctx, b);
-}
-
 /* pads pressed and let go since the last render */
 static void pads_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t now, float sl)
 {
@@ -426,7 +364,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
                     } else
                         ctx->handoff.cut_active_dest = 0;
                 }
-                on_step(ctx, b);
+                brk_scheduler_on_step(ctx, b);
                 if (ctx->event.step_count < EV_MAX) {
                     ctx->event.step_offsets[ctx->event.step_count] = (uint16_t)i;
                     ctx->event.step_indices[ctx->event.step_count++] = (uint8_t)(ctx->event.steps_total & 15u);
