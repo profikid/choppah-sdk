@@ -10,8 +10,8 @@ to the moving `main` branch.
 Examples:
 
 - Latest development docs: [main/docs](https://github.com/profikid/choppah-sdk/tree/main/docs)
-- Versioned docs: [sdk-v0.3.0/docs](https://github.com/profikid/choppah-sdk/tree/sdk-v0.3.0/docs)
-- Versioned public headers: [sdk-v0.3.0/include](https://github.com/profikid/choppah-sdk/tree/sdk-v0.3.0/include)
+- Versioned docs: `https://github.com/profikid/choppah-sdk/tree/<tag>/docs`
+- Versioned public headers: `https://github.com/profikid/choppah-sdk/tree/<tag>/include`
 
 Each consuming firmware/device release should record the exact SDK tag or immutable commit it was built
 and validated against. The Hub's Developer Corner may link to the latest docs, but a release note or
