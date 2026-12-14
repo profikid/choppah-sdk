@@ -163,6 +163,7 @@ mechanical split. The branch now contains:
   playback implementation units; it is not installed as public API.
 - `src/engine/brk_context.c`: context alignment/size, default state, reset/init and voice-lane pointer binding,
   separated from the playback/render orchestrator.
+- `src/engine/brk_scratch.c`: scratch/tapestop record motion, spin-up, and scratch voice rendering.
 - `src/engine/brk_layer_api.c`: layer source registration, performance controls, and output APIs.
 - `src/engine/brk_layer_render.c`: layer decoding, scheduling, and sample rendering.
 - `src/engine/brk_voice_render.c`: PCM interpolation and per-voice rendering kernels.
