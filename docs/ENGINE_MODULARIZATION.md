@@ -138,6 +138,7 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 - [x] Move built-in DUB preset data and decoding into `src/engine/brk_fx_presets.c`.
 - [x] Reconcile the branch with the latest `main` while preserving the modularization commits.
 - [x] Extract scheduler step-boundary progression (step index, phrase/split half, bar count, and step-scoped repeat/gate resets) into `src/engine/brk_scheduler.c`; keep hit selection and voice actions in `brk.c`.
+- [x] Move ordinary pattern-event resolution (probability, follow/generate/fold, reverse flag and ratchet state) behind a private scheduler interface; keep pad/drum precedence and voice triggering in `brk.c`.
 - [ ] Decompose the remaining scheduler event/action path after explicit voice and event interfaces are established.
 - [ ] Extract FX DSP algorithms while preserving target-specific inlining and placement.
 - [ ] Complete host, installed-consumer, sanitizer, and device-target validation.
