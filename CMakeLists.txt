@@ -38,7 +38,8 @@ set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
 choppah_configure_library(choppah_sample_tools)
 target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 
-# The engine target combines playback and FX; each exposes caller-owned context state.
+# One supported engine target: all runtime state is explicitly caller-owned.
+# No singleton context, legacy facade or compatibility-only target is compiled or exported.
 add_library(choppah_engine STATIC
     src/engine/brk.c
     src/engine/brk_render.c
@@ -53,7 +54,6 @@ add_library(choppah_engine STATIC
     src/engine/brk_voice_render.c
     src/engine/brk_layer_render.c
     src/engine/brk_layer_api.c
-    src/engine/brk_api.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
     src/engine/brk_fx_chain.c
@@ -65,7 +65,6 @@ add_library(choppah_engine STATIC
     src/engine/brk_fx_reverb.c
     src/engine/brk_fx_presets.c
     src/engine/brk_fx_filter.c
-    src/engine/brk_fx_api.c
     src/engine/brk_fx_defaults.c
 )
 add_library(choppah::engine ALIAS choppah_engine)
@@ -76,45 +75,7 @@ if(NOT MSVC)
     target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-# Native multi-instance consumers can link the same engine without the legacy singleton
-# storage or its compatibility facades. The public API remains the caller-owned context API.
-add_library(choppah_engine_context_only STATIC
-    src/engine/brk.c
-    src/engine/brk_render.c
-    src/engine/brk_pad.c
-    src/engine/brk_modifier.c
-    src/engine/brk_voice.c
-    src/engine/brk_scheduler.c
-    src/engine/brk_scratch.c
-    src/engine/brk_generator.c
-    src/engine/brk_context.c
-    src/engine/brk_handoff.c
-    src/engine/brk_voice_render.c
-    src/engine/brk_layer_render.c
-    src/engine/brk_layer_api.c
-    src/engine/brk_defaults.c
-    src/engine/brk_fx.c
-    src/engine/brk_fx_chain.c
-    src/engine/brk_fx_context.c
-    src/engine/brk_fx_render.c
-    src/engine/brk_fx_slot_config.c
-    src/engine/brk_fx_modulation.c
-    src/engine/brk_fx_delay.c
-    src/engine/brk_fx_reverb.c
-    src/engine/brk_fx_presets.c
-    src/engine/brk_fx_filter.c
-    src/engine/brk_fx_defaults.c
-)
-add_library(choppah::engine_context_only ALIAS choppah_engine_context_only)
-set_target_properties(choppah_engine_context_only PROPERTIES EXPORT_NAME engine_context_only)
-choppah_configure_library(choppah_engine_context_only)
-target_compile_definitions(choppah_engine_context_only PRIVATE CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT=1)
-target_link_libraries(choppah_engine_context_only PUBLIC choppah::adpcm choppah::sample_tools)
-if(NOT MSVC)
-    target_link_libraries(choppah_engine_context_only PUBLIC m)
-endif()
-
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine choppah_engine_context_only
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine
     EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
@@ -147,17 +108,17 @@ install(FILES
 include(CTest)
 if(BUILD_TESTING)
     add_executable(choppah_sdk_context_only_smoke tests/context_only_smoke.c)
-    target_link_libraries(choppah_sdk_context_only_smoke PRIVATE choppah::engine_context_only)
+    target_link_libraries(choppah_sdk_context_only_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_context_only_smoke COMMAND choppah_sdk_context_only_smoke)
 
     add_executable(choppah_sdk_c_smoke tests/c_smoke.c)
-    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine_context_only)
+    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
 
     # Explicit ABI size probe. CI archives this host report; target consumers must run
     # the same probe with their real compiler/ABI before treating it as device memory.
     add_executable(choppah_sdk_memory_report tools/memory_report.c)
-    target_link_libraries(choppah_sdk_memory_report PRIVATE choppah::engine_context_only)
+    target_link_libraries(choppah_sdk_memory_report PRIVATE choppah::engine)
 
     # Full deterministic engine regression suite, carried over from the original host acceptance harness.
     # WAVs are written only into the build tree.
@@ -166,7 +127,7 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_engine_regression PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::engine_context_only choppah::sample_tools)
+    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::engine choppah::sample_tools)
     add_test(NAME choppah_sdk_engine_regression
         COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
     )
@@ -177,12 +138,12 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_contexts PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::engine_context_only)
+    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_contexts COMMAND choppah_sdk_contexts)
 
     add_executable(choppah_sdk_cpp_smoke tests/cpp_smoke.cpp)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
-    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine_context_only)
+    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_cpp_smoke COMMAND choppah_sdk_cpp_smoke)
 
     add_executable(choppah_sdk_adpcm_component tests/components/adpcm.c)
