@@ -132,6 +132,7 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 - [x] Extract PCM interpolation and per-voice rendering into `src/engine/brk_voice_render.c`; leave voice selection/control in the playback orchestrator.
 - [x] Extract slice folding, loop-follow slice selection, and procedural slice generation into `src/engine/brk_generator.c`.
 - [x] Route render-status read-span calculation through `brk_handoff.c`; remove the duplicate implementation left in the playback orchestrator.
+- [x] Remove the stale duplicate handoff API definitions from `brk.c`, so linking the handoff module does not produce duplicate public symbols.
 - [x] Validate the generator extraction with host regression, AddressSanitizer/UBSan, and AArch64 static-library CI (workflow run 49246736332).
 - [x] Extract block-rate SVF/EQ coefficient design into `src/engine/brk_fx_filter.c`; keep per-sample `svf_run`/`eq_run` kernels in the engine translation unit to preserve target-specific inlining and placement.
 - [x] Move built-in DUB preset data and decoding into `src/engine/brk_fx_presets.c`.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
