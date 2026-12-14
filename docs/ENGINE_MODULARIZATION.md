@@ -122,7 +122,8 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 6. Stateless helpers may be shared; stateful DSP instances may not be shared implicitly.
 7. No cyclic module dependencies.
 
-## Progress\n\n- [x] Extract stateless playback configuration defaults and glitch-pattern decoding into `src/engine/brk_defaults.c`; keep the public declarations and behavior unchanged.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
+## Progress\n\n- [x] Extract stateless playback configuration defaults and glitch-pattern decoding into `src/engine/brk_defaults.c`; keep the public declarations and behavior unchanged.
+- [x] Extract stateless FX slot, chain, per-slot modulation, and multiband-compressor defaults into `src/engine/brk_fx_defaults.c`.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
 
 1. **Characterize baseline**: capture existing tests, compiler configurations, exported symbols,
    public header compatibility, and target-specific linker/section constraints.
