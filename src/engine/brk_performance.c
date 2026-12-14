@@ -7,7 +7,7 @@
 #include "choppah/engine/brk_fx.h"
 #include "internal/brk_internal.h"
 
-static const float ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
+const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
                                                 3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
 
 uint32_t brk_loop_steps(const brk_break_t *b)
