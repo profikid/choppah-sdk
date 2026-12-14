@@ -52,6 +52,7 @@ add_library(choppah_engine STATIC
     src/engine/brk_api.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_context.c
     src/engine/brk_fx_render.c
     src/engine/brk_fx_slot_config.c
     src/engine/brk_fx_modulation.c
@@ -84,6 +85,7 @@ add_library(choppah_engine_context_only STATIC
     src/engine/brk_layer_api.c
     src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_context.c
     src/engine/brk_fx_render.c
     src/engine/brk_fx_slot_config.c
     src/engine/brk_fx_modulation.c
