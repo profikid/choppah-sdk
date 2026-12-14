@@ -201,8 +201,6 @@ void roles_begin(roles_acc_t *a, const brk_break_t *b);
 void roles_feed(roles_acc_t *a, const int16_t *x, uint32_t at, uint32_t cnt);
 void roles_end(roles_acc_t *a, uint8_t *roles);
 
-/* After the app has muted the source and prepared b in the shared PCM buffer, play this CUT one-shot from the
- * next bar boundary. The destination becomes active on the exact sample where the fill ends. Returns 0 if invalid. */
 
 /* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer), or KEEP LENGTH: the voices
  * run at the tempo's speed and two overlapping grains of grain_ms (10..80) read them at the pitch, so a slice keeps
