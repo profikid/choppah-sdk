@@ -1103,7 +1103,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
                                     ctx->control.padset.stop_mode == STOP_CHOKE) ? 0.0f : 1.0f) -
                                   ctx->timing.choke_amp) * 0.02f;
         {
-            float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * ctx->timing.choke_amp * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
+            float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
             {
                 float layer = brk_layer_sample(ctx, playing, sl, half, ctx->modifier.tape_speed);
