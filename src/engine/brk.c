@@ -250,7 +250,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
             ctx->event.chromatic_read = ctx->event.chromatic_write;
     }
     if (ctx->repeat.roll_pad >= 0 && ctx->repeat.roll_slice >= 0)    /* the settings, followed while the pads are held */
-        ctx->repeat.roll_len = ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
+        ctx->repeat.roll_len = BRK_ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
     half = (pads >> PAD_HALF) & 1u && !ctx->modifier.half_double_latched ? brk_clampf(ctx->control.padset.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
         ctx->glitch.on = 0u;
