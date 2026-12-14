@@ -34,6 +34,7 @@ void brk_context_defaults(brk_engine_context_t *ctx)
     ctx->modifier.tape_speed = 1.0f;
     ctx->timing.sync_rate = 1.0f;
     ctx->timing.gate_amp = 1.0f;
+    ctx->timing.choke_amp = 1.0f;
     ctx->repeat.roll_slice = -1;
     ctx->repeat.roll_pad = -1;
     ctx->repeat.roll_gain = 1.0f;
@@ -127,7 +128,7 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
     ctx->scheduler.bar = ctx->scheduler.held_mask = ctx->scheduler.pads_now = ctx->control.pads = 0u;
     ctx->control.playing = 0;
     ctx->timing.to_next = 0.0f;
-    ctx->modifier.tape_speed = ctx->timing.gate_amp = 1.0f;
+    ctx->modifier.tape_speed = ctx->timing.gate_amp = ctx->timing.choke_amp = 1.0f;
     ctx->repeat.roll_slice = -1;
     ctx->repeat.roll_arm = 0u;
     ctx->repeat.roll_pad = -1;
