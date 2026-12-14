@@ -56,7 +56,7 @@ typedef struct {
 } fx_master_state_t;
 
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
-                                            "TREMOLO", "REVERB", "DELAY", "EQ", "TAPE", "MB COMP", "CLIP",
+                                            "TREMOLO", "REVERB", "DELAY", "EQ", "RESERVED", "MB COMP", "CLIP",
                                             "BAND GATE"};
 const char *const BRK_BG_PAT_NAME[BRK_BG_PATS] = {"1/4", "1/8", "1/16", "OFFBEAT", "OFF 16", "BACKBEAT", "TRESILLO",
                                                   "SKIP"};
@@ -81,15 +81,17 @@ typedef struct {
     float hold[2], hph;                  /* CRUNCH: held samples, the rate's phase */
     float lp[2];                         /* DRIVE: its tone */
     float env, gr;                       /* PUNCH: the level followed, the gain */
-    float fl[2][FL_LEN];             /* FLANGER and TAPE's wow delay line */
+    union {
+        float fl[2][FL_LEN];             /* FLANGER delay line */
+        svf_t eq[3][2];                  /* EQ: three bands; MULTIBAND: eq[0] high split */
+    };
     uint32_t w;
-    svf_t eq[3][2];                     /* EQ: low, mid, high; TAPE: eq[0] head bump; MULTIBAND: eq[0] high split */
     float mb_env[3], mb_g[3];            /* MULTIBAND: each band's level followed, its gain */
     uint32_t mb_n;                       /* (its gains are worked out every fourth sample) */
     float hp[2];                         /* the extras' own: DRIVE's low cut (lp-subtracted), PUNCH's side-chain;
                                           * BAND GATE: f[] its key band (left, right), env the band's level, gr the
                                           * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
-    uint32_t rng;                        /* CRUNCH's dither, TAPE's hiss */
+    uint32_t rng;                        /* CRUNCH's dither */
 } slot_st_t;
 typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
 /* Per-slot modulator state. */
@@ -831,26 +833,9 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
         brk_fx_eq_band(&c->e[2], c->m[2], BAND_HIGHSHELF, 2000.0f * c_exp2(x2 * 3.0f), 0.707f, (p2 - 0.5f) * 24.0f);
         c->q[0] = c_exp2((x3 - 0.5f) * 24.0f * 0.16610f);   /* the level */
         break;
-    case FXT_TAPE: {                     /* g: drive, a: make-up, b: top roll-off, e[0]: head bump;
-                                          * q[3]: character (VINTAGE/WARM/CRUNCH/DUST), m[1][0]: wow depth */
-        float d = p0 * 24.0f;            /* 0 dB: barely bent (0.3 into the curve); 24 dB: deep into it. The make-up
-                                          * keeps a peak of 0.9 at 0.9, so the drive packs the quiet parts in */
-        c->g = 0.3f * c_exp2(d * 0.1661f);
-        c->q[3] = (float)brk_idx(x3, 4u);
-        {
-            float mode = c->q[3], bias = mode < 0.5f ? 0.12f : mode < 1.5f ? 0.26f :
-                         mode < 2.5f ? 0.04f : 0.08f;
-            float drive = c->g * (mode >= 1.5f && mode < 2.5f ? 1.55f : mode >= 2.5f ? 1.2f : 1.0f);
-            c->a = 0.9f / (soft(drive * 0.9f + bias) - soft(bias));
-        }
-        c->b = brk_clampf(c_tan_pi((18000.0f * c_exp2(-p1 * 1.85f)) / (float)BRK_SR) * 2.0f, 0.05f, 1.0f);
-        brk_fx_eq_band(&c->e[0], c->m[0], BAND_BELL, 90.0f, 1.2f, p1 * 4.0f);
-        c->m[1][0] = p2 * 66.0f * 0.8f;  /* wow depth remains on MAIN for saved-setting compatibility */
-        c->m[1][1] = x0 * 66.0f * 0.3f;
-        c->m[1][2] = 0.1f * c_exp2(x1 * 4.907f) / (float)BRK_SR;
-        c->q[0] = x2 * x2 * 0.02f;
+    case FXT_TAPE:                      /* reserved legacy ID: tape was removed */
+        c->on = 0u;
         break;
-    }
     case FXT_MBCOMP: {                   /* c: the low's split, e[0] the high's; per band m[b]: log2 of the threshold,
                                           * the slope (1 - 1/ratio), the level after (the make-up, its gain, the
                                           * output); each the band's amount of brk_mbc_t's threshold and ratio */
@@ -1040,47 +1025,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         *xl = yl * c->q[0];
         *xr = yr * c->q[0];
         return;
-    case FXT_TAPE: {                     /* the wow first (a short line read wandering), then the drive into a curve
-                                          * leaning one way (even harmonics), the bump, the top rolled off */
-        float d, rl, rr, bias, drive = c->g, mode = c->q[3];
-        s->ph += c->m[1][2];             /* wow */
-        if (s->ph >= 1.0f)
-            s->ph -= 1.0f;
-        s->ph2 += 6.3f / (float)BRK_SR;  /* flutter */
-        if (s->ph2 >= 1.0f)
-            s->ph2 -= 1.0f;
-        d = 80.0f + c->m[1][0] * brk_sin_turns(s->ph) + c->m[1][1] * brk_sin_turns(s->ph2);
-        s->fl[0][s->w] = yl;
-        s->fl[1][s->w] = yr;
-        rl = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fl[0], s->w, d) : yl;
-        rr = c->m[1][0] + c->m[1][1] > 0.5f ? fl_read(s->fl[1], s->w, d) : yr;
-        s->w = (s->w + 1u) % FL_LEN;
-        /* Four deliberately different tape flavours. These are lightweight character curves, not four
-         * separate processors: VINTAGE is the original balanced tape curve; WARM leans into even harmonics;
-         * CRUNCH pushes a firmer knee; DUST is darker and slightly more driven. */
-        bias = mode < 0.5f ? 0.12f : mode < 1.5f ? 0.26f : mode < 2.5f ? 0.04f : 0.08f;
-        if (mode >= 1.5f && mode < 2.5f)
-            drive *= 1.55f;
-        else if (mode >= 2.5f)
-            drive *= 1.2f;
-        rl = (soft(rl * drive + bias) - soft(bias)) * c->a;
-        rr = (soft(rr * drive + bias) - soft(bias)) * c->a;
-        if (mode >= 1.5f && mode < 2.5f) {
-            rl = knee(rl * 1.35f);
-            rr = knee(rr * 1.35f);
-        }
-        if (c->q[0] > 0.0f) {            /* hiss */
-            rl += c->q[0] * (brk_randf(&s->rng) - 0.5f);
-            rr += c->q[0] * (brk_randf(&s->rng) - 0.5f);
-        }
-        rl = eq_run(&s->eq[0][0], &c->e[0], c->m[0], rl);
-        rr = eq_run(&s->eq[0][1], &c->e[0], c->m[0], rr);
-        s->lp[0] += (rl - s->lp[0]) * (mode >= 2.5f ? c->b * 0.62f : c->b);
-        s->lp[1] += (rr - s->lp[1]) * (mode >= 2.5f ? c->b * 0.62f : c->b);
-        yl = s->lp[0];
-        yr = s->lp[1];
+    case FXT_TAPE:                      /* reserved legacy ID: bypassed by configuration */
         break;
-    }
     case FXT_MBCOMP: {                   /* split (low and high by their filters, mid what is left), each band's level
                                           * followed (left and right together), pressed, made up, summed */
         float bl[3], br[3], hp, lpl, lpr;
