@@ -406,3 +406,10 @@ void brk_pad_double_hit(brk_engine_context_t *context, const brk_break_t *break_
 int brk_modifier_glitch_free(brk_engine_context_t *context);
 int32_t brk_modifier_random_roll(brk_engine_context_t *context, const brk_break_t *break_data, int *reverse);
 void brk_modifier_glitch_start(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t config, uint32_t grid_steps);
+
+
+/* Grid-step and black-key transition coordinator. */
+extern const float BRK_ROLL_STEPS[BRK_ROLL_DIVS];
+void brk_on_step(brk_engine_context_t *ctx, const brk_break_t *break_info);
+void brk_pads_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
+                      uint32_t pads, float step_samples);
