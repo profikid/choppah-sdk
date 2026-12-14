@@ -287,12 +287,12 @@ void brk_fx_slot_defaults(brk_fxslot_t *s, int type);   /* an effect put into a 
 
 /* voice v (0..BRK_PAD_V-1): its effect (on is ignored; MB COMP passes), on (held or latched) or let go */
 
-/* the layer's samples (the loops and shots, mono) in the next brk_fx_process's block, or 0: a pad's TARGET (its slot's
+/* the layer's samples (the loops and shots, mono) in the next brk_fx_process_ctx's block, or 0: a pad's TARGET (its slot's
  * rsv[0], docs/PRD_LAYER.md LY-035): 0 MIX (the whole mix, as always), 1 LAYER (the layer alone: what the pad adds or
  * takes is the layer's), 2 BREAK (all but the layer). The layer as it entered: routed through the chain, the chain's
  * own effect on it stays in both */
 
-/* ROUTE (docs/PRD.md 8.5): the sources beside the break (brk_fx_process's in, source 0), this block's samples, 0 for
+/* ROUTE (docs/PRD.md 8.5): the sources beside the break (brk_fx_process_ctx's in, source 0), this block's samples, 0 for
  * none: 1 (unused since the fills went, 6 Dec 2026), 2 LOOPS, 3 SHOTS. Each source goes into the chain at its slot (at[s], 0..5) times wet[s] and runs
  * through every slot after it; the rest, times 1 - wet[s], goes around and joins after the last slot. dj: bit s, the
  * DJ filter on that source (the break's alone at first); pads: the black keys' effects' level (1: as they are); out:
