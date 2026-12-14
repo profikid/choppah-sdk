@@ -252,50 +252,34 @@ BRK_INL float brk_clip_curve(float u, float hard_k)
     hard = brk_clampf(u, -1.0f, 1.0f);
     return soft3 + (hard - soft3) * hard_k;
 }
-void brk_fx_set_fxx(uint32_t slot, const brk_fxx_t *x);
 /* a slot now, for the screen: its level in and out (peaks, falling back), its modulator (-1..1; ENV 0..1), the phase
  * of its cycle, and its four settings as the modulator leaves them (0..1); zeros for a slot that is off */
 typedef struct { float in, out, mod, ph, p[4]; } brk_fx_meter_t;
-void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m);
 /* the slot whose level in and out the engine follows (brk_fx_meter's in, out; the others' stay 0): the one the
  * screen shows, BRK_FX_ALL for none. Following costs the render a little on every sample */
-void brk_fx_watch(uint32_t slot);
 /* the overload guard (PRD E-7): brk_fx_overload from the audio interrupt when a render ran over 90 % of its time;
  * the chain then bypasses its last slot on (another every ~0.2 s while it keeps happening), each back after 2 s
  * clear. brk_fx_shed: how many are shed now */
-void brk_fx_overload(void);
-uint32_t brk_fx_shed(void);
 
 void brk_mbc_defaults(brk_mbc_t *m);
-void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m);   /* from the main loop, as brk_fx_set */
 /* slot's MB COMP now, per band (low, mid, high): its gain (1 = no reduction) and its level in (the band's peak
  * followed, 1 = full scale); 1s and 0s when that slot is not an MB COMP that is on */
-void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl);
 
-void brk_fx_init(void);
 void brk_fx_defaults(brk_fx_t *p);
 void brk_fx_slot_defaults(brk_fxslot_t *s, int type);   /* an effect put into a slot: its own starting settings */
-void brk_fx_set(const brk_fx_t *p);
 /* A temporary performance override for the whole-chain wet mix; a negative value restores the saved setting. */
-void brk_fx_set_wet_override(float wet);
 /* the chain's slots past brk_fx_t's (k: BRK_FX_SAVED .. BRK_FX_SLOTS - 1), from the main loop as brk_fx_set */
-void brk_fx_set_ext(uint32_t k, const brk_fxslot_t *s);
 /* the state of the chain's slots 5 and 6 and the pads' voices: BRK_FX_POOL_ST * BRK_PAD_ST_BYTES, 4-aligned, in the
  * caller's RAM (the pool; 13 KB; slots 1-4 keep theirs in the engine). 0: none, and then slots 5 and 6 pass the sound
  * on untouched and the pads are silent */
 #define BRK_FX_POOL_ST (BRK_FX_ALL - BRK_FX_SAVED)
-void brk_fx_pad_buffer(void *mem);
 /* this block's hits for BAND GATE's STEP and SLICE triggers (brk_step_events, brk_role_events), from the render
  * just before brk_fx_process: the steps' offsets and places in the bar, the slices' offsets and role bits */
-void brk_fx_hits(const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const uint16_t *roff, const uint8_t *rbits,
-                 uint32_t nr);
 /* voice v (0..BRK_PAD_V-1): its effect (on is ignored; MB COMP passes), on (held or latched) or let go */
-void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on);
 /* the layer's samples (the loops and shots, mono) in the next brk_fx_process's block, or 0: a pad's TARGET (its slot's
  * rsv[0], docs/PRD_LAYER.md LY-035): 0 MIX (the whole mix, as always), 1 LAYER (the layer alone: what the pad adds or
  * takes is the layer's), 2 BREAK (all but the layer). The layer as it entered: routed through the chain, the chain's
  * own effect on it stays in both */
-void brk_fx_layer(const float *lay);
 /* ROUTE (docs/PRD.md 8.5): the sources beside the break (brk_fx_process's in, source 0), this block's samples, 0 for
  * none: 1 (unused since the fills went, 6 Dec 2026), 2 LOOPS, 3 SHOTS. Each source goes into the chain at its slot (at[s], 0..5) times wet[s] and runs
  * through every slot after it; the rest, times 1 - wet[s], goes around and joins after the last slot. dj: bit s, the
@@ -303,28 +287,15 @@ void brk_fx_layer(const float *lay);
  * a trim into the limiter (1: none). With no sources and no route given the chain is as it was (thru, post below).
  * A pad's TARGET LAYER, with no brk_fx_layer, is LOOPS + SHOTS */
 #define BRK_SRC 4u
-void brk_fx_sources(const float *fills, const float *loops, const float *shots);
-void brk_fx_route(const uint8_t *at, const float *wet, uint32_t dj, float pads, float out);
-uint32_t brk_fx_pad_busy(void);          /* bit v: voice v still sounds (on, fading or its tail ringing) */
 /* the DUB pool: 16-bit samples in the caller's RAM (the app's pool), holding both DUBs' state and lines, a fixed
  * half each (the chain's first, the pad's last) */
-void brk_fx_delay_buffer(int16_t *buf, uint32_t n);
-void brk_fx_set_dub(uint32_t instance, const brk_dub_params_t *params);   /* BRK_DUB_CHAIN or BRK_DUB_PAD */
-int brk_fx_dub_available(uint32_t instance); /* it has a line (the chain's: a DELAY slot is there) */
-float brk_fx_dub_level(uint32_t instance);   /* recent wet peak, for the screen */
-float brk_fx_dub_capped_ms(uint32_t instance); /* 0: its time fits its line; else the time it plays, ms */
-void brk_fx_tempo(float bpm);
-float brk_fx_dj_now(void);               /* where the DJ filter is right now, -1..1 (for the screen) */
 /* in: the break, through the DJ filter, then the chain; thru: joins it after the DJ filter, into the chain (the drums
  * through the chain; 0 for none); echo, verb: the slices' throws into the delay and the reverb (brk_sends, the DJ
  * filter on them too; 0 for none); post: joined after the chain, into the limiter, thrown nowhere (the drums around
  * the chain; 0 for none). pads: brk_status_t.pads */
-void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
-                    float *l, float *r, uint32_t n, uint32_t pads);
 
 
-/* Independent engine context API. Existing brk_fx_* entry points above remain compatibility wrappers for the default
- * engine. Each context is caller-allocated using brk_fx_context_size() and initialized with brk_fx_context_init(). */
+/* Caller-owned FX context API. Allocate storage using the public size/alignment queries and initialize it before use. */
 void brk_fx_overload_ctx(brk_fx_context_t *ctx);
 uint32_t brk_fx_shed_ctx(brk_fx_context_t *ctx);
 void brk_fx_watch_ctx(brk_fx_context_t *ctx, uint32_t slot);
