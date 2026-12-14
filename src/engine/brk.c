@@ -319,45 +319,7 @@ static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t
     return a >= 0 && half_of(b, a) != half_of(b, s) ? &ctx->voice.lanes[1] : &ctx->voice.lanes[0];
 }
 
-/* the half in force keeps the loop's own slices in it: one of the other half folds over */
-static int32_t fold(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s)
-{
-    uint32_t lo = ctx->split.active_half ? b->split : 0u, hi = ctx->split.active_half ? b->nslices : b->split;
-    if (ctx->split.active_half < 0 || s < 0 || hi <= lo || b->split >= b->nslices)
-        return s;
-    return (uint32_t)s >= lo && (uint32_t)s < hi ? s : (int32_t)(lo + (uint32_t)s % (hi - lo));
-}
 
-/* the slice the loop itself plays at default_context.scheduler.step i, or -1 (no slice starts there) */
-static int32_t follow_slice(const brk_break_t *b, uint32_t i)
-{
-    uint32_t steps = b->bars * BRK_STEPS_PER_BAR, p = i % steps;
-    int32_t f = (int32_t)(p * b->nslices / steps);
-    int32_t prev = p ? (int32_t)((p - 1u) * b->nslices / steps) : -1;
-    return f != prev ? f : -1;
-}
-
-/* the generator (PRD A-10): f is the loop's own slice at this default_context.scheduler.step */
-static int32_t generate(brk_engine_context_t *ctx, const brk_break_t *b, int32_t f)
-{
-    brk_gen_t g = ctx->control.generator;
-    float cx = g.complexity;
-    uint32_t in_bar = (uint32_t)ctx->scheduler.step % BRK_STEPS_PER_BAR;
-    if (g.phrase_bars && ctx->scheduler.bar % g.phrase_bars == g.phrase_bars - 1u)
-        cx += g.fill * (1.0f - cx);      /* the phrase's last ctx->scheduler.bar breaks the rules */
-    if (cx <= 0.0f)
-        return f;                        /* straight: the loop as it is */
-    if ((in_bar == 0u || in_bar == 8u || in_bar == 4u || in_bar == 12u) && brk_randf(&ctx->scheduler.rng) < g.anchor)
-        return f;                        /* kick on 1 and 3, snare on 2 and 4 */
-    if (brk_randf(&ctx->scheduler.rng) >= cx)
-        return f;
-    if (ctx->scheduler.last_slice >= 0 && brk_randf(&ctx->scheduler.rng) < g.roll) {   /* a repeat, or the slice next door */
-        float r = brk_randf(&ctx->scheduler.rng);
-        int32_t s = r < 0.5f ? ctx->scheduler.last_slice : ctx->scheduler.last_slice + (r < 0.75f ? -1 : 1);
-        return s < 0 ? 0 : (uint32_t)s >= b->nslices ? (int32_t)b->nslices - 1 : s;
-    }
-    return (int32_t)(brk_rand(&ctx->scheduler.rng) % b->nslices);
-}
 
 static int suppressed(brk_engine_context_t *ctx)              /* pads that own the voice: the sequencer counts on but stays quiet */
 {
@@ -506,14 +468,14 @@ static void dbl_hit(brk_engine_context_t *ctx, const brk_break_t *b)
     int32_t s;
     if (!p->on)
         return;
-    s = p->slice >= 0 ? p->slice : follow_slice(b, vs);
+    s = p->slice >= 0 ? p->slice : brk_follow_slice(b, vs);
     if (s < 0)
         return;
     if (p->flags & STEP_REVERSE)
         rev ^= 1;
     ctx->repeat.step_pitch = (float)p->pitch;
     ctx->voice.lanes[0].pitch = 0.0f;
-    trigger(ctx, b, fold(ctx, b, s), rev);
+    trigger(ctx, b, brk_fold_slice(ctx, b, s), rev);
     ctx->repeat.step_pitch = (float)p->pitch;
 }/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
 static int glt_free(brk_engine_context_t *ctx)
@@ -527,7 +489,7 @@ static int glt_free(brk_engine_context_t *ctx)
 BRK_COLD static int32_t rnd_roll(brk_engine_context_t *ctx, const brk_break_t *b, int *rev)
 {
     uint32_t w = ctx->control.random_config, mode = (w & 255u) % BRK_RND_MODES, n = b->nslices ? b->nslices : 1u;
-    int32_t g = follow_slice(b, (uint32_t)ctx->scheduler.step), s;
+    int32_t g = brk_follow_slice(b, (uint32_t)ctx->scheduler.step), s;
     if (g < 0)                           /* (between the loop's own slices: the one sounding) */
         g = (int32_t)((uint32_t)ctx->scheduler.step * n / loop_steps(b));
     if (mode == RND_DRIFT) {             /* +-1 .. +-RANGE slices from the loop's, round the break */
@@ -538,7 +500,7 @@ BRK_COLD static int32_t rnd_roll(brk_engine_context_t *ctx, const brk_break_t *b
             lo = ctx->split.active_half ? b->split : 0u;
             m = ctx->split.active_half ? b->nslices - b->split : b->split;
         }
-        g = fold(ctx, b, g);
+        g = brk_fold_slice(ctx, b, g);
         o = 1u + brk_rand(&ctx->scheduler.rng) % r;
         o = o < m ? o : m > 1u ? m - 1u : 0u;
         s = (int32_t)(lo + ((uint32_t)g - lo + m * BRK_RND_RANGE + ((brk_rand(&ctx->scheduler.rng) & 1u) ? o : m - o)) % m);
@@ -559,7 +521,7 @@ BRK_COLD static int32_t rnd_roll(brk_engine_context_t *ctx, const brk_break_t *b
         } else
             ctx->random.twist = RT_RAT;
     }
-    s = fold(ctx, b, s);
+    s = brk_fold_slice(ctx, b, s);
     if (ctx->random.twist == RT_RAT) {              /* two hits in the ctx->scheduler.step (as a ctx->scheduler.step's ratchet) */
         ctx->repeat.ratchet_count = 1u;
         ctx->repeat.ratchet_len = (float)ctx->repeat.step_length * 0.5f;
@@ -569,7 +531,7 @@ BRK_COLD static int32_t rnd_roll(brk_engine_context_t *ctx, const brk_break_t *b
         ctx->repeat.ratchet_pitch = ctx->repeat.step_pitch;
     }
     ctx->random.last_roll = ctx->event.steps_total + 1u;           /* (counted up after the ctx->scheduler.step: ctx->lifecycle.status.steps then) */
-    ctx->random.grid_slice = (int8_t)fold(ctx, b, g);
+    ctx->random.grid_slice = (int8_t)brk_fold_slice(ctx, b, g);
     ctx->random.selected_slice = (int8_t)s;
     ctx->random.last_slice = (int8_t)s;
     ctx->random.pitch = (int8_t)ctx->repeat.step_pitch;
@@ -581,7 +543,7 @@ static void glt_start(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t 
 {
     uint32_t n = loop_steps(b), at = (uint32_t)ctx->scheduler.step % n, ps = brk_glitch_parts(w) * gs;
     float gp = (float)b->len * (float)at / (float)n;
-    int32_t sl0 = fold(ctx, b, (int32_t)(at * b->nslices / n));
+    int32_t sl0 = brk_fold_slice(ctx, b, (int32_t)(at * b->nslices / n));
     ctx->glitch.on = 1u;
     ctx->glitch.part = (uint8_t)((ctx->event.steps_total % ps) / gs);
     ctx->glitch.kind = (uint8_t)brk_glitch_kind(w, ctx->glitch.part);
@@ -601,7 +563,7 @@ static void glt_start(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t 
     case GK_REVERSE: {                   /* the part played backwards, from its end to its start */
         float ge = (float)b->len * (float)(at + gs > n ? n : at + gs) / (float)n;
         int32_t se = (int32_t)(((at + gs > n ? n : at + gs) * b->nslices + n - 1u) / n) - 1;
-        voice_start(ctx, b, fold(ctx, b, se < 0 ? 0 : se), 1, ge - 1.0f, 1.0f);
+        voice_start(ctx, b, brk_fold_slice(ctx, b, se < 0 ? 0 : se), 1, ge - 1.0f, 1.0f);
         ctx->voice.voices[ctx->voice.current].lo = gp;
         break;
     }
@@ -685,14 +647,14 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
             return;
         if (p->prob < 100u && brk_randf(&ctx->scheduler.rng) * 100.0f >= (float)p->prob)
             return;
-        f = follow_slice(b, (uint32_t)ctx->scheduler.step);
+        f = brk_follow_slice(b, (uint32_t)ctx->scheduler.step);
         if (p->slice >= 0)
             s = p->slice;
         else if (f >= 0)
-            s = generate(ctx, b, f);
+            s = brk_generate_slice(ctx, b, f);
         else
             return;
-        s = fold(ctx, b, s);
+        s = brk_fold_slice(ctx, b, s);
         if (p->flags & STEP_REVERSE)
             rev ^= 1;
         ctx->repeat.step_pitch = (float)p->pitch;
@@ -1446,7 +1408,7 @@ BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_
     n = loop_steps(b);
     for (i = 0; i < n; i++) {
         uint32_t in_bar = i % BRK_STEPS_PER_BAR;
-        int32_t f = follow_slice(b, i);
+        int32_t f = brk_follow_slice(b, i);
         if (in_bar % 4u == 0u)           /* the beats keep the loop's own slices */
             ctx->control.pattern[i].slice = (int8_t)(f >= 0 ? f : BRK_NO_SLICE);
         else
