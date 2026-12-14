@@ -371,36 +371,18 @@ static fx_engine_state_t fx_engine = {
     .route = {.dj = 1u, .wet = {1.0f, 1.0f, 1.0f, 1.0f}, .pads = 1.0f, .out = 1.0f}
 };
 
+/* Internal, read-only handle used by the legacy compatibility facade. */
+brk_fx_context_t *const brk_fx_default_context_ptr = (brk_fx_context_t *)&fx_engine;
+
+
 void brk_fx_overload_ctx(brk_fx_context_t *ctx){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->load.overload = 1u; }
-
-void brk_fx_overload(void){
-    brk_fx_overload_ctx((brk_fx_context_t *)&fx_engine);
-}
-uint32_t brk_fx_shed_ctx(brk_fx_context_t *ctx){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->load.level; }
-
-uint32_t brk_fx_shed(void){
-    return brk_fx_shed_ctx((brk_fx_context_t *)&fx_engine);
-}
-void brk_fx_watch_ctx(brk_fx_context_t *ctx, uint32_t slot){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->slots.watch = slot; }
-
-void brk_fx_watch(uint32_t slot){
-    brk_fx_watch_ctx((brk_fx_context_t *)&fx_engine, slot);
-}
-
-void brk_fx_set_fxx_ctx(brk_fx_context_t *ctx, uint32_t slot, const brk_fxx_t *x){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->load.overload = 1u; }uint32_t brk_fx_shed_ctx(brk_fx_context_t *ctx){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->load.level; }void brk_fx_watch_ctx(brk_fx_context_t *ctx, uint32_t slot){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->slots.watch = slot; }void brk_fx_set_fxx_ctx(brk_fx_context_t *ctx, uint32_t slot, const brk_fxx_t *x){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     if (slot < BRK_FX_ALL)
         *(brk_fxx_t *)&state->slots.fxx[slot] = *x;
-}
-
-void brk_fx_set_fxx(uint32_t slot, const brk_fxx_t *x){
-    brk_fx_set_fxx_ctx((brk_fx_context_t *)&fx_engine, slot, x);
-}
-
-BRK_COLD void brk_fx_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, brk_fx_meter_t *m){
+}BRK_COLD void brk_fx_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, brk_fx_meter_t *m){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     uint32_t i, live = slot < BRK_FX_ALL;
     m->in = live ? state->slots.mod[slot].in : 0.0f;
@@ -409,13 +391,7 @@ BRK_COLD void brk_fx_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, brk_fx_mete
     m->ph = live ? state->slots.mod[slot].ph : 0.0f;
     for (i = 0; i < 4u; i++)
         m->p[i] = live ? state->slots.mod[slot].p[i] : 0.0f;
-}
-
-BRK_COLD void brk_fx_meter(uint32_t slot, brk_fx_meter_t *m){
-    brk_fx_meter_ctx((brk_fx_context_t *)&fx_engine, slot, m);
-}
-
-typedef struct {
+}typedef struct {
     fx_control_state_t *control;
     fx_slot_state_pool_t *slots;
     fx_master_state_t *master;
@@ -592,46 +568,20 @@ void brk_fx_delay_buffer_ctx(brk_fx_context_t *ctx, int16_t *buf, uint32_t n){
     state->dub.lines[BRK_DUB_CHAIN].buf = state->dub.mem;
     state->dub.lines[BRK_DUB_PAD].buf = state->dub.mem + 2u * (state->dub.total / 2u);
     state->dub.lines[BRK_DUB_CHAIN].n = state->dub.lines[BRK_DUB_PAD].n = state->dub.total / 2u;
-}
-
-void brk_fx_delay_buffer(int16_t *buf, uint32_t n){
-    brk_fx_delay_buffer_ctx((brk_fx_context_t *)&fx_engine, buf, n);
-}
-void brk_fx_set_dub_ctx(brk_fx_context_t *ctx, uint32_t instance, const brk_dub_params_t *params){
+}void brk_fx_set_dub_ctx(brk_fx_context_t *ctx, uint32_t instance, const brk_dub_params_t *params){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     if (instance < BRK_DUB_LIVE && params)
         *(brk_dub_params_t *)&state->dub.settings[instance] = *params;
-}
-
-void brk_fx_set_dub(uint32_t instance, const brk_dub_params_t *params){
-    brk_fx_set_dub_ctx((brk_fx_context_t *)&fx_engine, instance, params);
-}
-int brk_fx_dub_available_ctx(brk_fx_context_t *ctx, uint32_t instance){
+}int brk_fx_dub_available_ctx(brk_fx_context_t *ctx, uint32_t instance){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     return state->dub.lines && instance < BRK_DUB_LIVE && state->dub.lines[instance].n >= 64u;
-}
-
-int brk_fx_dub_available(uint32_t instance){
-    return brk_fx_dub_available_ctx((brk_fx_context_t *)&fx_engine, instance);
-}
-float brk_fx_dub_level_ctx(brk_fx_context_t *ctx, uint32_t instance){
+}float brk_fx_dub_level_ctx(brk_fx_context_t *ctx, uint32_t instance){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     return brk_fx_dub_available_ctx(ctx, instance) ? state->dub.lines[instance].s.meter : 0.0f;
-}
-
-float brk_fx_dub_level(uint32_t instance){
-    return brk_fx_dub_level_ctx((brk_fx_context_t *)&fx_engine, instance);
-}
-float brk_fx_dub_capped_ms_ctx(brk_fx_context_t *ctx, uint32_t instance){
+}float brk_fx_dub_capped_ms_ctx(brk_fx_context_t *ctx, uint32_t instance){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     return brk_fx_dub_available_ctx(ctx, instance) && state->dub.lines[instance].c.capped ? state->dub.lines[instance].c.time * (1000.0f / 22050.0f) : 0.0f;
-}
-
-float brk_fx_dub_capped_ms(uint32_t instance){
-    return brk_fx_dub_capped_ms_ctx((brk_fx_context_t *)&fx_engine, instance);
-}
-
-BRK_COLD static svf_c svf_coef(float hz, float res)
+}BRK_COLD static svf_c svf_coef(float hz, float res)
 {
     svf_c c;
     float g = c_tan_pi(hz / (float)BRK_SR);
@@ -675,19 +625,8 @@ BRK_INL float knee(float x)
     a = 0.8f + 0.2f * soft((a - 0.8f) * 5.0f);
     return x < 0.0f ? -a : a;
 }void brk_fx_tempo_ctx(brk_fx_context_t *ctx, float bpm){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->control.bpm = brk_clampf(bpm, 40.0f, 300.0f); }
-
-void brk_fx_tempo(float bpm){
-    brk_fx_tempo_ctx((brk_fx_context_t *)&fx_engine, bpm);
-}
-float brk_fx_dj_now_ctx(brk_fx_context_t *ctx){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->master.dj_position; }
-
-float brk_fx_dj_now(void){
-    return brk_fx_dj_now_ctx((brk_fx_context_t *)&fx_engine);
-}
-
-BRK_COLD void brk_fx_init_ctx(brk_fx_context_t *ctx){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->control.bpm = brk_clampf(bpm, 40.0f, 300.0f); }float brk_fx_dj_now_ctx(brk_fx_context_t *ctx){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->master.dj_position; }BRK_COLD void brk_fx_init_ctx(brk_fx_context_t *ctx){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     state->control.wet_override = -1.0f;
     rv_clear(&state->reverb);
@@ -713,40 +652,17 @@ BRK_COLD void brk_fx_init_ctx(brk_fx_context_t *ctx){
         brk_fx_set_mbc_ctx(ctx, k, &m);
         brk_fx_set_fxx_ctx(ctx, k, &x);
     }
-}
-
-BRK_COLD void brk_fx_init(void){
-    brk_fx_init_ctx((brk_fx_context_t *)&fx_engine);
-}
-
-void brk_fx_set_ctx(brk_fx_context_t *ctx, const brk_fx_t *p){
+}void brk_fx_set_ctx(brk_fx_context_t *ctx, const brk_fx_t *p){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     *(brk_fx_t *)&state->control.settings = *p;             /* written whole from the main loop; the render copies it per block */
-}
-
-void brk_fx_set(const brk_fx_t *p){
-    brk_fx_set_ctx((brk_fx_context_t *)&fx_engine, p);
-}
-
-void brk_fx_set_wet_override_ctx(brk_fx_context_t *ctx, float wet){
+}void brk_fx_set_wet_override_ctx(brk_fx_context_t *ctx, float wet){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     state->control.wet_override = wet < 0.0f ? -1.0f : brk_clampf(wet, 0.0f, 1.0f);
-}
-
-void brk_fx_set_wet_override(float wet){
-    brk_fx_set_wet_override_ctx((brk_fx_context_t *)&fx_engine, wet);
-}
-
-void brk_fx_set_ext_ctx(brk_fx_context_t *ctx, uint32_t k, const brk_fxslot_t *s){
+}void brk_fx_set_ext_ctx(brk_fx_context_t *ctx, uint32_t k, const brk_fxslot_t *s){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     if (k >= BRK_FX_SAVED && k < BRK_FX_SLOTS)
         *(brk_fxslot_t *)&state->slots.ext_settings[k - BRK_FX_SAVED] = *s;
-}
-
-void brk_fx_set_ext(uint32_t k, const brk_fxslot_t *s){
-    brk_fx_set_ext_ctx((brk_fx_context_t *)&fx_engine, k, s);
-}
-void brk_fx_hits_ctx(brk_fx_context_t *ctx, const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const uint16_t *roff, const uint8_t *rbits,
+}void brk_fx_hits_ctx(brk_fx_context_t *ctx, const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const uint16_t *roff, const uint8_t *rbits,
                  uint32_t nr){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     uint32_t i;
@@ -760,14 +676,7 @@ void brk_fx_hits_ctx(brk_fx_context_t *ctx, const uint16_t *soff, const uint8_t 
         state->slots.pending_hits.role_offset[i] = roff[i];
         state->slots.pending_hits.role_bits[i] = rbits[i];
     }
-}
-
-void brk_fx_hits(const uint16_t *soff, const uint8_t *sidx, uint32_t ns, const uint16_t *roff, const uint8_t *rbits,
-                 uint32_t nr){
-    brk_fx_hits_ctx((brk_fx_context_t *)&fx_engine, soff, sidx, ns, roff, rbits, nr);
-}
-
-void brk_fx_pad_buffer_ctx(brk_fx_context_t *ctx, void *mem){
+}void brk_fx_pad_buffer_ctx(brk_fx_context_t *ctx, void *mem){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     uint32_t v;
     state->slots.pad_on = 0u;
@@ -776,12 +685,7 @@ void brk_fx_pad_buffer_ctx(brk_fx_context_t *ctx, void *mem){
         if (slot_state(&state->slots, v))
             slot_state(&state->slots, v)->type = 0xFFu;         /* (its state from nothing when it first plays) */
     }
-}
-
-void brk_fx_pad_buffer(void *mem){
-    brk_fx_pad_buffer_ctx((brk_fx_context_t *)&fx_engine, mem);
-}
-void brk_fx_set_pad_ctx(brk_fx_context_t *ctx, uint32_t v, const brk_fxslot_t *s, uint32_t on){
+}void brk_fx_set_pad_ctx(brk_fx_context_t *ctx, uint32_t v, const brk_fxslot_t *s, uint32_t on){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     brk_fxslot_t c = *s;
     if (v >= BRK_PAD_V)
@@ -790,35 +694,15 @@ void brk_fx_set_pad_ctx(brk_fx_context_t *ctx, uint32_t v, const brk_fxslot_t *s
         c.type = FXT_EMPTY;              /* (no MB COMP on a pad: its detail is the chain's) */
     *(brk_fxslot_t *)&state->slots.pad_settings[v] = c;
     state->slots.pad_on = on ? state->slots.pad_on | 1u << v : state->slots.pad_on & ~(1u << v);
-}
-
-void brk_fx_set_pad(uint32_t v, const brk_fxslot_t *s, uint32_t on){
-    brk_fx_set_pad_ctx((brk_fx_context_t *)&fx_engine, v, s, on);
-}
-uint32_t brk_fx_pad_busy_ctx(brk_fx_context_t *ctx){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->slots.pad_busy | state->slots.pad_on; }
-
-uint32_t brk_fx_pad_busy(void){
-    return brk_fx_pad_busy_ctx((brk_fx_context_t *)&fx_engine);
-}
-/* ROUTE and layer inputs published by the main loop, consumed at the next render block. */
+}uint32_t brk_fx_pad_busy_ctx(brk_fx_context_t *ctx){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; return state->slots.pad_busy | state->slots.pad_on; }/* ROUTE and layer inputs published by the main loop, consumed at the next render block. */
 void brk_fx_layer_ctx(brk_fx_context_t *ctx, const float *lay){
-    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->route.layer = lay; }
-
-void brk_fx_layer(const float *lay){
-    brk_fx_layer_ctx((brk_fx_context_t *)&fx_engine, lay);
-}
-BRK_COLD void brk_fx_sources_ctx(brk_fx_context_t *ctx, const float *fills, const float *loops, const float *shots){
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx; state->route.layer = lay; }BRK_COLD void brk_fx_sources_ctx(brk_fx_context_t *ctx, const float *fills, const float *loops, const float *shots){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     state->route.sources[0] = fills;
     state->route.sources[1] = loops;
     state->route.sources[2] = shots;
-}
-
-BRK_COLD void brk_fx_sources(const float *fills, const float *loops, const float *shots){
-    brk_fx_sources_ctx((brk_fx_context_t *)&fx_engine, fills, loops, shots);
-}
-BRK_COLD void brk_fx_route_ctx(brk_fx_context_t *ctx, const uint8_t *at, const float *wet, uint32_t dj, float pads, float out){
+}BRK_COLD void brk_fx_route_ctx(brk_fx_context_t *ctx, const uint8_t *at, const float *wet, uint32_t dj, float pads, float out){
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     uint32_t s, a = 0u;
     for (s = 0; s < BRK_SRC; s++) {
@@ -829,13 +713,7 @@ BRK_COLD void brk_fx_route_ctx(brk_fx_context_t *ctx, const uint8_t *at, const f
     state->route.dj = dj;
     state->route.pads = brk_clampf(pads, 0.0f, 1.0f);
     state->route.out = brk_clampf(out, 0.0f, 4.0f);
-}
-
-BRK_COLD void brk_fx_route(const uint8_t *at, const float *wet, uint32_t dj, float pads, float out){
-    brk_fx_route_ctx((brk_fx_context_t *)&fx_engine, at, wet, dj, pads, out);
-}
-
-/* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
+}/* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
  * mix of the input, band and low outputs. A = 10^(dB/40) = 2^(dB * 0.0830), sqrt(A) = 2^(dB * 0.0415) */
 enum { BAND_LOWSHELF, BAND_BELL, BAND_HIGHSHELF };
 BRK_COLD static void eq_band(svf_c *c, float *m, int kind, float hz, float q, float db)
@@ -880,12 +758,7 @@ const float BRK_MB_RATIO[BRK_MB_RATIOS] = {1.0f, 1.2f, 1.5f, 2.0f, 2.5f, 3.0f, 4
     fx_engine_state_t *state = (fx_engine_state_t *)ctx;
     if (slot < BRK_FX_SLOTS)
         *(brk_mbc_t *)&state->slots.mbc[slot] = *m;   /* (whole, as brk_fx_set: the render copies it per block) */
-}
-
-void brk_fx_set_mbc(uint32_t slot, const brk_mbc_t *m){
-    brk_fx_set_mbc_ctx((brk_fx_context_t *)&fx_engine, slot, m);
-}
-typedef struct {
+}typedef struct {
     fx_hit_state_t hits;
     uint32_t sample_index;
     uint8_t reverb_taken;
@@ -1439,13 +1312,7 @@ BRK_COLD void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *g
         gr[b] = live ? slot_state(&state->slots, slot)->mb_g[b] : 1.0f;
         lvl[b] = live ? slot_state(&state->slots, slot)->mb_env[b] : 0.0f;
     }
-}
-
-BRK_COLD void brk_fx_mb_meter(uint32_t slot, float *gr, float *lvl){
-    brk_fx_mb_meter_ctx((brk_fx_context_t *)&fx_engine, slot, gr, lvl);
-}
-
-/* the block's samples and slots: app RAM on the FM-1; its audio helpers stay in RAM too */
+}/* the block's samples and slots: app RAM on the FM-1; its audio helpers stay in RAM too */
 typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
                  uint8_t pad_to[BRK_PAD_V]; const float *lay;
                  /* ROUTE: the sources given, sorted by their slot: samples, slot, share through, DJ filter's state
@@ -1747,10 +1614,4 @@ brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes)
     state->route.out = 1.0f;
     brk_fx_init_ctx((brk_fx_context_t *)state);
     return (brk_fx_context_t *)state;
-}
-
-void brk_fx_process(const float *in, const float *thru, const float *echo, const float *verb, const float *post,
-                    float *l, float *r, uint32_t n, uint32_t pads)
-{
-    brk_fx_process_ctx((brk_fx_context_t *)&fx_engine, in, thru, echo, verb, post, l, r, n, pads);
 }
