@@ -1,16 +1,16 @@
 # Final SDK refactor plan
 
-Status: compatibility bridge removal in progress, updated 2026-12-14.
+Status: legacy singleton bridge removed; final device validation remains, updated 2026-12-14.
 
 ## Current implementation
 
-The SDK has independent utility targets and one supported engine target built exclusively around caller-owned playback and FX contexts. Both production consumers—FM-1 and CHOPPAH Boy—and all SDK regression/smoke/installed-consumer tests now use explicit contexts. The legacy compatibility target and wrappers are being removed.
+The SDK has independent utility targets and one supported engine target built exclusively around caller-owned playback and FX contexts. Both production consumers—FM-1 and CHOPPAH Boy—and all SDK regression/smoke/installed-consumer tests now use explicit contexts. The legacy singleton API, default state objects, facade translation units and duplicate CMake target have been removed.
 
 ### Playback decomposition
 
 The original monolithic playback implementation has been split into focused private modules:
 
-- `brk.c` (about 14 KB): public context control/configuration entry points and the optional legacy default context.
+- `brk.c` (about 12 KB): public context control/configuration entry points; no default context is compiled.
 - `brk_render.c` (about 30 KB): top-level sample render orchestration and break handoff.
 - `brk_voice.c` and `brk_voice_render.c`: voice/key lifecycle, slice triggering, snap/repeat behavior and voice DSP.
 - `brk_pad.c`: manual slice/role/drum triggers, DOUBLE actions and pad transitions.
@@ -38,8 +38,8 @@ FX mutable state is private and belongs to an explicit FX context. The per-effec
 
 - CHOPPAH Boy's native build uses caller-owned SDK contexts and has no FM-1 headers, sources, libraries or simulator dependency.
 - FM-1 migrated all app and UI playback/FX calls to `brk_*_ctx` / `brk_fx_*_ctx` in `fm1-break-choppah` PR #233. Its firmware source manifest excludes compatibility facade files and owns statically aligned playback/FX context storage.
-- CHOPPAH Boy already uses the context-only SDK build and has no FM-1 dependencies.
-- Neither production consumer requires the legacy singleton API. SDK PR #163 migrated the deterministic regression suite, C/C++ smoke tests, memory report and installed consumer to the context-only target; all nine CTest tests, ASan/UBSan and AArch64 CI passed.
+- CHOPPAH Boy's native build uses the latest SDK module set and explicit context APIs; it has no FM-1 dependencies (Boy PR #17).
+- Neither production consumer requires the legacy singleton API. SDK PR #163 migrated the deterministic regression suite, C/C++ smoke tests, memory report and installed consumer to explicit contexts. SDK PR #164 removed the duplicate target and compatibility bridge; all nine CTest tests, ASan/UBSan and AArch64 CI passed after removal.
 
 ### Verification status
 
@@ -70,13 +70,10 @@ This is a measured 704-byte reduction in `.data + .bss` with unchanged pool use.
 
 ## Remaining work
 
-### 1. Remove the compatibility bridge
+### 1. Finalize downstream build manifests
 
-- Remove legacy single-instance declarations from public headers.
-- Remove legacy wrapper implementations and the `brk_api.c` / `brk_fx_api.c` translation units.
-- Remove default playback/FX state objects from `brk.c` and `brk_fx.c`; no implicit active context may remain.
-- Remove the duplicate compatibility engine target; the context-only implementation becomes the sole `choppah::engine` target.
-- Update installed-package exports, CMake tests, examples and documentation.
+- Remove the obsolete `CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT` compile define from FM-1 and CHOPPAH Boy; the SDK no longer has a compatibility mode.
+- Keep both downstream SDK source manifests synchronized with the single `choppah::engine` source set.
 
 ### 2. Device, memory and ABI verification
 
@@ -100,8 +97,8 @@ The largest remaining cohesive render units are `brk_render.c`, `brk_layer_rende
 
 ## Execution order
 
-1. Remove the compatibility facades/default contexts and expose one context-only `choppah::engine` target.
-2. Remove obsolete consumer compile defines and run the full host, sanitizer, AArch64 and PI32V2 validation matrix.
+1. Remove obsolete consumer compile defines and keep firmware/native source manifests synchronized with the sole engine target.
+2. Run the full host, sanitizer, AArch64 and PI32V2 validation matrix; inspect final target ELF/map/symbols.
 3. Verify long-duration behavior on hardware and revisit remaining large render modules only if a cohesive independent ownership boundary is demonstrated.
 
 Memory figures above are source/host-layout evidence, not shipped-device measurements. PI32V2 ELF and linker-map evidence remains the release gate for actual device RAM/flash claims.
