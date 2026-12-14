@@ -10,6 +10,7 @@
 
 typedef struct brk_fx_context brk_fx_context_t;
 size_t brk_fx_context_size(void);
+size_t brk_fx_context_alignment(void);
 /* memory must be 8-byte aligned and at least brk_fx_context_size() bytes; returned state remains caller-owned */
 brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
 
