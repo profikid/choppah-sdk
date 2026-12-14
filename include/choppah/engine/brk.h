@@ -3,7 +3,7 @@
  * generator and mangled by performance pads. No platform code: it builds with plain gcc (tests/engine) as well as
  * for the FM-1 (an -O2 unit, fm1.toml o2) and the browser.
  *
- * Threads: the brk_* setters are called from the main loop (the UI), brk_render from the audio interrupt. Key
+ * Threads: the brk_*_ctx setters are called from the main loop (the UI), brk_engine_context_render from the audio interrupt. Key
  * presses go through a lock-free single-producer queue; parameters are single words written whole. */
 #pragma once
 #include <stdint.h>
@@ -329,12 +329,12 @@ void brk_padset_defaults(brk_padset_t *p);
                 /* writes random slices into the pattern (PRD A-11) */
 
 /* MIDI clock (PRD N-1, N-2). Out: while playing, the render marks MIDI's 24 ticks a beat (straight, whatever the
- * swing; the first on step 0): brk_clock_ticks, called after brk_render in the same context, gives the sample offsets
+ * swing; the first on step 0): brk_clock_ticks_ctx, called after brk_engine_context_render in the same context, gives the sample offsets
  * of the last render's. In: brk_sync, called from the render before brk_engine_context_render, says the outside clock's 24-PPQN
  * tick n24 (counted from Start) began age samples ago; a per-edge phase/frequency PLL disciplines the loop.
  * The external tempo estimate still comes from brk_tempo. */
 
-/* the steps begun in the last render (called after brk_render, in its context): their sample offsets, and each one's
+/* the steps begun in the last render (called after brk_engine_context_render, in its context): their sample offsets, and each one's
  * place in the bar (0..15, counted from the reset like the outside clock's, whatever the loop's length). The kick's
  * lane (kick.h) plays from these. */
 
