@@ -41,7 +41,21 @@ target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 # The engine target combines playback and FX; each exposes caller-owned context state.
 add_library(choppah_engine STATIC
     src/engine/brk.c
+    src/engine/brk_scheduler.c
+    src/engine/brk_scratch.c
+    src/engine/brk_generator.c
+    src/engine/brk_context.c
+    src/engine/brk_handoff.c
+    src/engine/brk_voice_render.c
+    src/engine/brk_layer_render.c
+    src/engine/brk_layer_api.c
+    src/engine/brk_api.c
+    src/engine/brk_defaults.c
     src/engine/brk_fx.c
+    src/engine/brk_fx_presets.c
+    src/engine/brk_fx_filter.c
+    src/engine/brk_fx_api.c
+    src/engine/brk_fx_defaults.c
 )
 add_library(choppah::engine ALIAS choppah_engine)
 set_target_properties(choppah_engine PROPERTIES EXPORT_NAME engine)
