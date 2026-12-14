@@ -25,7 +25,7 @@ void brk_engine_context_reset(brk_engine_context_t *ctx);
 /* Audio callback entry for this context. Mono float output, allocation-free and non-blocking. */
 void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n);
 
-/* Context-specific counterparts to the legacy brk_* functions. Use one context consistently for all calls.
+/* Playback control API. Use one context consistently for all calls.
  * Break PCM and layer ADPCM data remain caller-owned and must outlive their last render/handoff. Use one FX
  * context per playback context. The control API keeps the existing single-producer/main-loop contract. */
 void brk_ly_loop_ctx(brk_engine_context_t *ctx, uint32_t i, const uint8_t *adpcm, uint32_t len, uint32_t bars);
