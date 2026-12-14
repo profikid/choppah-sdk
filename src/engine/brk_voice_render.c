@@ -104,6 +104,8 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
         o->g_age = age;
     }
     x = voice_fx_run(o, x) * o->amp;     /* the slice's own effect and level, then the voice's fade */
+    if (!o->choke_bypass)
+        x *= ctx->timing.choke_amp;
     *acc += x;
     *ea += x * o->echo;
     *va += x * o->verb;
