@@ -376,3 +376,22 @@ extern brk_engine_context_t *const brk_default_context_ptr;
 int32_t brk_fold_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s);
 int32_t brk_follow_slice(const brk_break_t *b, uint32_t i);
 int32_t brk_generate_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t f);
+
+/* Shared playback envelope constants and private voice/key module interfaces. */
+#define FADE_IN 44.0f
+#define FADE_OUT 88.0f
+#define GATE_FADE 132.0f
+float brk_voice_step_len(const brk_engine_context_t *context);
+uint32_t brk_voice_loop_steps(const brk_break_t *break_data);
+void brk_voice_start(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice, int reverse, float at, float gain);
+void brk_voice_role_event(brk_engine_context_t *context, int32_t slice);
+void brk_voice_trigger(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice, int reverse);
+void brk_voice_key_refresh(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice);
+void brk_voice_key_begin(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice);
+void brk_voice_key_let_go(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data);
+void brk_voice_chromatic_start(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice, int32_t pitch);
+int brk_voice_half_of(const brk_break_t *break_data, int32_t slice);
+int brk_voice_suppressed(brk_engine_context_t *context);
+void brk_voice_roll_begin(brk_engine_context_t *context, const brk_break_t *break_data);
+void brk_voice_key_snapped(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data);
+void brk_voice_key_press(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice, int playing, float slice_length);
