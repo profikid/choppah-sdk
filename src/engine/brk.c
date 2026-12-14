@@ -249,6 +249,7 @@ static void key_begin(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b
     hi = k->lo + k->w > (float)b->len ? (float)b->len : k->lo + k->w;
     voice_start_in(ctx, k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
     n = &k->pv[*k->pc];
+    n->choke_bypass = 1u;               /* white-key slice hits are live over the muted break */
     n->lo = k->lo;
     if (rev) {                           /* backwards: round the window until the next repeat */
         n->hi = hi;
