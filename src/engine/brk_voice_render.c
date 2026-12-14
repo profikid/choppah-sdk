@@ -83,7 +83,7 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     if (!o->active)
         return;
     if (pf > 0.9999f && pf < 1.0001f)
-        x = hermite(ctx, b, o->pos);
+        x = brk_hermite(ctx, b, o->pos);
     else {
         float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
         float w0, w1, age;
