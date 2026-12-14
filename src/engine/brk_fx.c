@@ -75,23 +75,25 @@ static const float TREM_STEPS[BRK_TREM_DIVS] = {8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 4.
 /* a slot's own state: each slot has its own, so two of an effect never share (cleared when its effect changes) */
 typedef struct {
     uint8_t type;                        /* the effect this state is for */
-    svf_t f[2];                          /* FILTER */
-    float hz_s;                          /* FILTER: the cutoff, smoothed */
-    float ph, ph2;                       /* RING, FLANGER, TREMOLO: phases */
-    float hold[2], hph;                  /* CRUNCH: held samples, the rate's phase */
-    float lp[2];                         /* DRIVE: its tone */
-    float env, gr;                       /* PUNCH: the level followed, the gain */
+    float ph, ph2;                       /* RING, FLANGER, TREMOLO: phases (shared) */
     union {
-        float fl[2][FL_LEN];             /* FLANGER delay line */
-        svf_t eq[3][2];                  /* EQ: three bands; MULTIBAND: eq[0] high split */
-    };
-    uint32_t w;
-    float mb_env[3], mb_g[3];            /* MULTIBAND: each band's level followed, its gain */
-    uint32_t mb_n;                       /* (its gains are worked out every fourth sample) */
-    float hp[2];                         /* the extras' own: DRIVE's low cut (lp-subtracted), PUNCH's side-chain;
-                                          * BAND GATE: f[] its key band (left, right), env the band's level, gr the
-                                          * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
-    uint32_t rng;                        /* CRUNCH's dither */
+        struct {                         /* FILTER: two stages can run in cascade */
+            svf_t f[2], eq[2];
+            float hz_s;
+        } filter;
+        struct { float hph, hold[2], lp[2]; uint32_t rng; } crunch;
+        struct { float lp[2], hp[2]; } drive;
+        struct { float env, gr, hp[2]; } punch;
+        struct { float fl[2][FL_LEN]; uint32_t w; } flanger;
+        struct { svf_t eq[3][2]; } eq;
+        struct {
+            svf_t f[2], eq[2];
+            float mb_env[3], mb_g[3];
+            uint32_t mb_n;
+        } mbcomp;
+        struct { svf_t f[2]; float env, gr; uint32_t w, mb_n; } bgate;
+        struct { float lp[2]; } tremolo;
+    } fx;
 } slot_st_t;
 typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
 /* Per-slot modulator state. */
@@ -744,8 +746,12 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
         for (i = 0; i < sizeof *s; i++)
             z[i] = 0u;
         s->type = (uint8_t)t;
-        s->hz_s = 30.0f * c_exp2(p0 * 9.06f);
-        s->gr = 1.0f;
+        if (t == FXT_FILTER)
+            s->fx.filter.hz_s = 30.0f * c_exp2(p0 * 9.06f);
+        if (t == FXT_PUNCH)
+            s->fx.punch.gr = 1.0f;
+        if (t == FXT_BGATE)
+            s->fx.bgate.gr = 1.0f;
         if (t == FXT_REVERB && !block->reverb_taken)
             rv_clear(r);                  /* a reverb put in: its tail from silence (not one that is in use) */
     }
@@ -754,14 +760,14 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
     c->mix = brk_clampf(f->mix, 0.0f, 1.0f);
     switch (t) {
     case FXT_FILTER:                     /* the cutoff glides (no zipper noise, PRD A-41) */
-        s->hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->hz_s) * 0.3f;
-        c->c = brk_fx_svf_coef(brk_clampf(s->hz_s, 20.0f, 18000.0f), p1 * 0.95f);
+        s->fx.filter.hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->fx.filter.hz_s) * 0.3f;
+        c->c = brk_fx_svf_coef(brk_clampf(s->fx.filter.hz_s, 20.0f, 18000.0f), p1 * 0.95f);
         c->mode = (uint8_t)(p2 < 0.33f ? 0u : p2 < 0.67f ? 1u : 2u);
         /* extras: q[0] the drive (1: none), q[1] its make-up (a 0.7 peak stays 0.7), qi 24 dB; e[0] the right's */
         c->q[0] = 1.0f + 7.0f * x0 * x0;
         c->q[1] = 0.7f / soft(0.7f * c->q[0]);
         c->qi = (uint8_t)(x1 >= 0.5f);
-        c->e[0] = x2 > 0.005f ? brk_fx_svf_coef(brk_clampf(s->hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
+        c->e[0] = x2 > 0.005f ? brk_fx_svf_coef(brk_clampf(s->fx.filter.hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
         break;
     case FXT_CRUNCH:                     /* a: the levels (2^(bits-1)), b: the rate's step, g: the drive */
         c->a = c_exp2(16.0f - 14.0f * p0 - 1.0f);
@@ -891,7 +897,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
                 if (block->hits.role_bits[j] & m)
                     c->tg[c->ntg++] = block->hits.role_offset[j];
         }
-        s->mb_n = 0u;
+        s->fx.bgate.mb_n = 0u;
         break;
     }
     case FXT_TREMOLO: {                  /* a: the cycle's step (on the tempo), b: depth, g: pan */
@@ -925,7 +931,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             yr = soft(yr * c->q[0]) * c->q[1];
         }
         for (j = 0; j < n2; j++) {
-            svf_t *fs = j ? s->eq[0] : s->f;
+            svf_t *fs = j ? s->fx.filter.eq : s->fx.filter.f;
             float il = yl, ir = yr;
             float hl = svf_run(&fs[0], &c->c, il, &lp), lpl = lp;
             float hr = svf_run(&fs[1], &c->e[0], ir, &lp), lpr = lp;
@@ -943,56 +949,56 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         break;
     }
     case FXT_CRUNCH:                     /* sample and hold at the lower rate, then fewer bits */
-        s->hph += c->b;
-        if (s->hph >= 1.0f) {
-            float dz = c->q[1] > 0.0f ? c->q[1] * (brk_randf(&s->rng) - 0.5f) : 0.0f;   /* (the dither, in steps) */
-            s->hph -= 1.0f;
-            s->hold[0] = (float)(int32_t)(soft(yl * c->g) * c->a + dz) / c->a;
-            s->hold[1] = (float)(int32_t)(soft(yr * c->g) * c->a + dz) / c->a;
+        s->fx.crunch.hph += c->b;
+        if (s->fx.crunch.hph >= 1.0f) {
+            float dz = c->q[1] > 0.0f ? c->q[1] * (brk_randf(&s->fx.crunch.rng) - 0.5f) : 0.0f;   /* (the dither, in steps) */
+            s->fx.crunch.hph -= 1.0f;
+            s->fx.crunch.hold[0] = (float)(int32_t)(soft(yl * c->g) * c->a + dz) / c->a;
+            s->fx.crunch.hold[1] = (float)(int32_t)(soft(yr * c->g) * c->a + dz) / c->a;
         }
-        yl = s->hold[0];
-        yr = s->hold[1];
+        yl = s->fx.crunch.hold[0];
+        yr = s->fx.crunch.hold[1];
         if (c->q[0] < 1.0f) {            /* the tone: the steps' edges rounded */
-            s->lp[0] += (yl - s->lp[0]) * c->q[0];
-            s->lp[1] += (yr - s->lp[1]) * c->q[0];
-            yl = s->lp[0];
-            yr = s->lp[1];
+            s->fx.crunch.lp[0] += (yl - s->fx.crunch.lp[0]) * c->q[0];
+            s->fx.crunch.lp[1] += (yr - s->fx.crunch.lp[1]) * c->q[0];
+            yl = s->fx.crunch.lp[0];
+            yr = s->fx.crunch.lp[1];
         }
         break;
     case FXT_DRIVE:                      /* (the low cut,) gain into its curve, a tone filter, the level */
         if (c->q[1] > 0.0f) {
-            s->hp[0] += (yl - s->hp[0]) * c->q[1];
-            s->hp[1] += (yr - s->hp[1]) * c->q[1];
-            yl -= s->hp[0];
-            yr -= s->hp[1];
+            s->fx.drive.hp[0] += (yl - s->fx.drive.hp[0]) * c->q[1];
+            s->fx.drive.hp[1] += (yr - s->fx.drive.hp[1]) * c->q[1];
+            yl -= s->fx.drive.hp[0];
+            yr -= s->fx.drive.hp[1];
         }
-        s->lp[0] += (brk_drive_curve(c->qi, yl * c->g, c->q[0]) - s->lp[0]) * c->b;
-        s->lp[1] += (brk_drive_curve(c->qi, yr * c->g, c->q[0]) - s->lp[1]) * c->b;
-        yl = s->lp[0] * c->a;
-        yr = s->lp[1] * c->a;
+        s->fx.drive.lp[0] += (brk_drive_curve(c->qi, yl * c->g, c->q[0]) - s->fx.drive.lp[0]) * c->b;
+        s->fx.drive.lp[1] += (brk_drive_curve(c->qi, yr * c->g, c->q[0]) - s->fx.drive.lp[1]) * c->b;
+        yl = s->fx.drive.lp[0] * c->a;
+        yr = s->fx.drive.lp[1] * c->a;
         break;
     case FXT_PUNCH: {                    /* a peak compressor (its ratio above the threshold), made up to full scale;
                                           * the level it follows through the side-chain's high-pass */
         float pk, want, dl_ = yl, dr = yr;
         if (c->q[2] > 0.0f) {
-            s->hp[0] += (0.5f * (yl + yr) - s->hp[0]) * c->q[2];
-            dl_ = dr = 0.5f * (yl + yr) - s->hp[0];
+            s->fx.punch.hp[0] += (0.5f * (yl + yr) - s->fx.punch.hp[0]) * c->q[2];
+            dl_ = dr = 0.5f * (yl + yr) - s->fx.punch.hp[0];
         }
         pk = brk_absf(dl_) > brk_absf(dr) ? brk_absf(dl_) : brk_absf(dr);
-        s->env += (pk - s->env) * (pk > s->env ? c->b : c->g);
-        want = s->env > c->a ? (c->a + (s->env - c->a) * c->q[0]) / s->env : 1.0f;
-        s->gr += (want - s->gr) * 0.02f;
-        yl *= s->gr * c->q[1];
-        yr *= s->gr * c->q[1];
+        s->fx.punch.env += (pk - s->fx.punch.env) * (pk > s->fx.punch.env ? c->b : c->g);
+        want = s->fx.punch.env > c->a ? (c->a + (s->fx.punch.env - c->a) * c->q[0]) / s->fx.punch.env : 1.0f;
+        s->fx.punch.gr += (want - s->fx.punch.gr) * 0.02f;
+        yl *= s->fx.punch.gr * c->q[1];
+        yr *= s->fx.punch.gr * c->q[1];
         break;
     }
     case FXT_FLANGER: {                  /* 9 samples + the depth's sweep, the right a quarter turn behind */
         float dl = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph));
         float dr = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph + c->q[1]));
-        float rl = fl_read(s->fl[0], s->w, dl), rr = fl_read(s->fl[1], s->w, dr);
-        s->fl[0][s->w] = yl + rl * c->g;
-        s->fl[1][s->w] = yr + rr * c->g;
-        s->w = (s->w + 1u) % FL_LEN;
+        float rl = fl_read(s->fx.flanger.fl[0], s->fx.flanger.w, dl), rr = fl_read(s->fx.flanger.fl[1], s->fx.flanger.w, dr);
+        s->fx.flanger.fl[0][s->fx.flanger.w] = yl + rl * c->g;
+        s->fx.flanger.fl[1][s->fx.flanger.w] = yr + rr * c->g;
+        s->fx.flanger.w = (s->fx.flanger.w + 1u) % FL_LEN;
         yl = 0.5f * (yl + rl);
         yr = 0.5f * (yr + rr);
         s->ph += c->a;
@@ -1019,8 +1025,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
     }
     case FXT_EQ:                         /* (no mix: the bands are the sound) */
         for (i = 0; i < 3u; i++) {
-            yl = eq_run(&s->eq[i][0], &c->e[i], c->m[i], yl);
-            yr = eq_run(&s->eq[i][1], &c->e[i], c->m[i], yr);
+            yl = eq_run(&s->fx.eq.eq[i][0], &c->e[i], c->m[i], yl);
+            yr = eq_run(&s->fx.eq.eq[i][1], &c->e[i], c->m[i], yr);
         }
         *xl = yl * c->q[0];
         *xr = yr * c->q[0];
@@ -1031,29 +1037,29 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
                                           * followed (left and right together), pressed, made up, summed */
         float bl[3], br[3], hp, lpl, lpr;
         uint32_t b;
-        svf_run(&s->f[0], &c->c, yl, &lpl);
-        svf_run(&s->f[1], &c->c, yr, &lpr);
+        svf_run(&s->fx.mbcomp.f[0], &c->c, yl, &lpl);
+        svf_run(&s->fx.mbcomp.f[1], &c->c, yr, &lpr);
         bl[0] = lpl;
         br[0] = lpr;
-        bl[2] = svf_run(&s->eq[0][0], &c->e[0], yl, &hp);
-        br[2] = svf_run(&s->eq[0][1], &c->e[0], yr, &hp);
+        bl[2] = svf_run(&s->fx.mbcomp.eq[0][0], &c->e[0], yl, &hp);
+        br[2] = svf_run(&s->fx.mbcomp.eq[0][1], &c->e[0], yr, &hp);
         bl[1] = yl - bl[0] - bl[2];
         br[1] = yr - br[0] - br[2];
         yl = yr = 0.0f;
         for (b = 0; b < 3u; b++) {
             float pk = brk_absf(bl[b]) > brk_absf(br[b]) ? brk_absf(bl[b]) : brk_absf(br[b]);
-            s->mb_env[b] += (pk - s->mb_env[b]) * (pk > s->mb_env[b] ? c->mb_att[b] : c->mb_rel[b]);
-            if (!(s->mb_n & 3u)) {       /* the gain: the reduction over the threshold through the knee, in octaves */
-                float over = s->mb_env[b] > 1e-6f ? brk_log2f(s->mb_env[b]) - c->m[b][0] : -20.0f;
+            s->fx.mbcomp.mb_env[b] += (pk - s->fx.mbcomp.mb_env[b]) * (pk > s->fx.mbcomp.mb_env[b] ? c->mb_att[b] : c->mb_rel[b]);
+            if (!(s->fx.mbcomp.mb_n & 3u)) {       /* the gain: the reduction over the threshold through the knee, in octaves */
+                float over = s->fx.mbcomp.mb_env[b] > 1e-6f ? brk_log2f(s->fx.mbcomp.mb_env[b]) - c->m[b][0] : -20.0f;
                 float red = c->m[b][1] > 0.0f ? brk_mb_reduce(over, c->m[b][1], c->mb_w) : 0.0f;
-                s->mb_g[b] = red > 0.0f ? brk_exp2f(-red) : 1.0f;
+                s->fx.mbcomp.mb_g[b] = red > 0.0f ? brk_exp2f(-red) : 1.0f;
             }
             if (c->mb_solo && c->mb_solo != b + 1u)
                 continue;                /* (soloed: that band alone) */
-            yl += bl[b] * s->mb_g[b] * c->m[b][2];
-            yr += br[b] * s->mb_g[b] * c->m[b][2];
+            yl += bl[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
+            yr += br[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
         }
-        s->mb_n++;
+        s->fx.mbcomp.mb_n++;
         if (c->mb_solo) {                /* a band alone: heard as it is, no dry under it */
             *xl = yl;
             *xr = yr;
@@ -1111,10 +1117,10 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
         float m = 0.5f + 0.5f * brk_mod_wave(SH[c->qi & 3u], s->ph), gl, gr;
         gl = 1.0f - c->b * m;
         gr = 1.0f - c->b * (c->g * (1.0f - m) + (1.0f - c->g) * m);
-        s->lp[0] += (gl - s->lp[0]) * c->q[0];
-        s->lp[1] += (gr - s->lp[1]) * c->q[0];
-        yl *= s->lp[0];
-        yr *= s->lp[1];
+        s->fx.tremolo.lp[0] += (gl - s->fx.tremolo.lp[0]) * c->q[0];
+        s->fx.tremolo.lp[1] += (gr - s->fx.tremolo.lp[1]) * c->q[0];
+        yl *= s->fx.tremolo.lp[0];
+        yr *= s->fx.tremolo.lp[1];
         s->ph += c->a;
         if (s->ph >= 1.0f)
             s->ph -= 1.0f;
@@ -1123,35 +1129,35 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
     case FXT_BGATE: {                    /* split at the key band (hp + band + lp = the sound, Simper's SVF), the band
                                           * heard; the gate opens and closes on it (or on the hits), smoothly, and
                                           * closes what it gates down to its floor */
-        float ll, lr, hl = svf_run(&s->f[0], &c->c, yl, &ll), hr = svf_run(&s->f[1], &c->c, yr, &lr);
+        float ll, lr, hl = svf_run(&s->fx.bgate.f[0], &c->c, yl, &ll), hr = svf_run(&s->fx.bgate.f[1], &c->c, yr, &lr);
         float bl = yl - hl - ll, br = yr - hr - lr, want, g;
         uint32_t trig = c->qi & 3u;
         if (trig < BG_STEP) {            /* LEVEL, DUCK: the band's peak followed (~15 ms back); open over the
                                           * threshold, held 10 ms past it, shut once it is 3 dB under */
             float pk = brk_absf(bl) > brk_absf(br) ? brk_absf(bl) : brk_absf(br);
-            s->env += (pk - s->env) * (pk > s->env ? 0.5f : 0.0015f);
-            if (s->env > c->a)
-                s->w = 441u;
-            else if (s->w && s->env < c->g)
-                s->w--;
-            want = s->w ? 1.0f : 0.0f;
+            s->fx.bgate.env += (pk - s->fx.bgate.env) * (pk > s->fx.bgate.env ? 0.5f : 0.0015f);
+            if (s->fx.bgate.env > c->a)
+                s->fx.bgate.w = 441u;
+            else if (s->fx.bgate.w && s->fx.bgate.env < c->g)
+                s->fx.bgate.w--;
+            want = s->fx.bgate.w ? 1.0f : 0.0f;
             if (trig == BG_DUCK)
                 want = 1.0f - want;
         } else {                         /* STEP, SLICE: each hit opens it for 5 ms, then it lets go */
-            while (s->mb_n < c->ntg && c->tg[s->mb_n] <= block->sample_index) {
-                s->mb_n++;
-                s->w = 221u;
+            while (s->fx.mbcomp.mb_n < c->ntg && c->tg[s->fx.mbcomp.mb_n] <= block->sample_index) {
+                s->fx.mbcomp.mb_n++;
+                s->fx.bgate.w = 221u;
             }
-            want = s->w ? 1.0f : 0.0f;
-            if (s->w)
-                s->w--;
+            want = s->fx.bgate.w ? 1.0f : 0.0f;
+            if (s->fx.bgate.w)
+                s->fx.bgate.w--;
         }
-        s->gr += (want - s->gr) * (want > s->gr ? c->q[0] : c->q[1]);
-        if (s->gr < 1e-5f)               /* (shut: no denormals creeping into the sum, they are slow) */
-            s->gr = 0.0f;
-        if (s->env < 1e-6f)
-            s->env = 0.0f;
-        g = c->b + (1.0f - c->b) * s->gr * s->gr;   /* (the square: it eases into the floor, no click at the end) */
+        s->fx.bgate.gr += (want - s->fx.bgate.gr) * (want > s->fx.bgate.gr ? c->q[0] : c->q[1]);
+        if (s->fx.bgate.gr < 1e-5f)               /* (shut: no denormals creeping into the sum, they are slow) */
+            s->fx.bgate.gr = 0.0f;
+        if (s->fx.bgate.env < 1e-6f)
+            s->fx.bgate.env = 0.0f;
+        g = c->b + (1.0f - c->b) * s->fx.bgate.gr * s->fx.bgate.gr;   /* (the square: it eases into the floor, no click at the end) */
         switch (c->qi >> 2) {
         case BG_ALL: yl *= g; yr *= g; break;
         case BG_BAND: yl = hl + ll + bl * g; yr = hr + lr + br * g; break;
