@@ -358,6 +358,7 @@ void brk_layer_status(brk_engine_context_t *ctx);
 int brk_layer_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note);
 
 float brk_hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos);
+void brk_scratch_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va);
 void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va);
 
 void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi);
