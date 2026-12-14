@@ -126,7 +126,8 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 - [x] Extract stateless FX slot, chain, per-slot modulation, and multiband-compressor defaults into `src/engine/brk_fx_defaults.c`.
 - [x] Move the 26 legacy single-instance FX wrappers into `src/engine/brk_fx_api.c`; retain the default FX context in the DSP owner and expose only a private read-only handle.
 - [x] Move the 70 legacy playback wrappers into `src/engine/brk_api.c`; retain default-context ownership in `brk.c` and use a private read-only handle.
-- [x] Extract block-rate SVF/EQ coefficient design into `src/engine/brk_fx_filter.c`; keep per-sample `svf_run`/`eq_run` kernels in the engine translation unit to preserve target-specific inlining and placement.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
+- [x] Extract block-rate SVF/EQ coefficient design into `src/engine/brk_fx_filter.c`; keep per-sample `svf_run`/`eq_run` kernels in the engine translation unit to preserve target-specific inlining and placement.
+- [x] Move built-in DUB preset data and decoding into `src/engine/brk_fx_presets.c`.\n- [x] Reconcile the branch with the latest `main` while preserving the modularization commits.\n- [ ] Extract playback and FX state into private internal headers.\n- [ ] Split DSP and playback subsystems into translation units after dependency analysis.\n- [ ] Complete host, installed-consumer, sanitizer, and device-target validation.\n\n## Migration sequence
 
 1. **Characterize baseline**: capture existing tests, compiler configurations, exported symbols,
    public header compatibility, and target-specific linker/section constraints.
