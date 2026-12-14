@@ -496,7 +496,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
 }void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
     if (ctx && out)
-        brk_render_ctx(ctx, out, n);
+        brk_render_context(ctx, out, n);
 }
 
 /* -------------------------------------------------------------- main loop --- *//* boot (and the tests): everything back to the start, the render's state too (call it with no render running) */BRK_COLD void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p) { ctx->control.padset = *p; }BRK_COLD void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f)
