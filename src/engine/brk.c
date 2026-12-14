@@ -623,30 +623,9 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {
         s = rnd_roll(ctx, b, &rev);           /* a random slice (by the MODE), a random pitch for it */
     } else {
-        int32_t f;
-        if (!p->on)
+        s = brk_scheduler_pattern_hit(ctx, b, p, &rev);
+        if (s < 0)
             return;
-        if (p->prob < 100u && brk_randf(&ctx->scheduler.rng) * 100.0f >= (float)p->prob)
-            return;
-        f = brk_follow_slice(b, (uint32_t)ctx->scheduler.step);
-        if (p->slice >= 0)
-            s = p->slice;
-        else if (f >= 0)
-            s = brk_generate_slice(ctx, b, f);
-        else
-            return;
-        s = brk_fold_slice(ctx, b, s);
-        if (p->flags & STEP_REVERSE)
-            rev ^= 1;
-        ctx->repeat.step_pitch = (float)p->pitch;
-        if (p->ratchet > 1u) {           /* the ctx->scheduler.step's ratchet: the rest of the hits inside the ctx->scheduler.step */
-            ctx->repeat.ratchet_count = p->ratchet - 1u;
-            ctx->repeat.ratchet_len = (float)ctx->repeat.step_length / (float)p->ratchet;
-            ctx->repeat.ratchet_left = ctx->repeat.ratchet_len;
-            ctx->repeat.ratchet_slice = s;
-            ctx->repeat.ratchet_reverse = rev;
-            ctx->repeat.ratchet_pitch = ctx->repeat.step_pitch;
-        }
     }
     ctx->voice.lanes[0].pitch = 0.0f;                    /* the loop's own sound now, not a key's */
     {
