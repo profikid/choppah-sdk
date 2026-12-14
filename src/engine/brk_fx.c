@@ -48,7 +48,6 @@ static const float TREM_STEPS[BRK_TREM_DIVS] = {8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 4.
 
 
 /* Per-slot modulator state is part of fx_slot_state_pool_t. */
-static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
 const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16",
                                                     "1/4T", "1/8T"};
 const char *const BRK_MOD_SHAPE_NAME[BRK_MOD_SHAPES] = {"SINE", "TRIANGLE", "SAW", "RAMP", "SQUARE", "S&H", "ENV"};
@@ -272,7 +271,7 @@ static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->render.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
 }
-BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x)
+BRK_COLD void brk_fx_modulation_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x, brk_fxslot_t *f)
 {
     fx_slot_state_pool_t *pool = runtime->slots;
     brk_fxslot_t *f = slot_of(pool, k);
@@ -958,7 +957,7 @@ static void fx_process_state(fx_engine_state_t *ctx, const float *in, const floa
         }
         f = slot_of(pool, k);
         fxx_get(pool, k, f->type < BRK_NFXT ? f->type : FXT_EMPTY, &xx);
-        mod_block(&runtime, k, n, xx.x);
+        brk_fx_modulation_block(&runtime, k, n, xx.x, f);
         slot_block(&runtime, &block, k, xx.x);
     }
     if (runtime.load->overload && (!runtime.load->level || runtime.load->blocks_remaining < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
