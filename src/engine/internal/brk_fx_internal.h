@@ -209,3 +209,13 @@ void brk_fx_delay_settings(dl_c_t *config, const brk_dub_params_t *params,
 
 void brk_fx_modulation_block(fx_runtime_context_t *runtime, uint32_t slot, uint32_t frames,
                                const float *settings, brk_fxslot_t *render_slot);
+
+typedef struct {
+    fx_hit_state_t hits;
+    uint32_t sample_index;
+    uint8_t reverb_taken;
+    float cur_throw, cur_verb;
+} fx_block_state_t;
+
+void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_state_t *block,
+                              uint32_t slot, const float *extra, const brk_fxslot_t *render_slot);
