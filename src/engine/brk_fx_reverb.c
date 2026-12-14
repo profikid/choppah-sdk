@@ -21,15 +21,11 @@
  * tank of two cross-fed halves (a modulated allpass, a delay, damping, an allpass, a delay each) read at fourteen taps
  * for left and right. It runs at 22.05 kHz (every other sample; the tail needs no more) on 16-bit lines, ~35 KB, its
  * lengths Dattorro's at 29.76 kHz scaled. One in the chain: the first REVERB slot has it */
-#define BRK_RV(n) ((uint32_t)(((uint32_t)(n) * 22050u + 14880u) / 29761u))
-#define BRK_RV_EXC 12u                       /* the tank's modulation: up to 12 samples */
-#define BRK_RV_PRE 1324u                     /* 60 ms */
 #define RV_Q 8192.0f                     /* a line's 1.0 (headroom to 4.0) */
 enum { RV_LPRE, RV_LAP1, RV_LAP2, RV_LAP3, RV_LAP4, RV_LMAP1, RV_LDL1, RV_LAP5, RV_LDL2, RV_LMAP2, RV_LDL3, RV_LAP6,
        RV_LDL4, RV_NL };
 static const uint16_t RV_LEN[RV_NL] = {BRK_RV_PRE, BRK_RV(142), BRK_RV(107), BRK_RV(379), BRK_RV(277), BRK_RV(672) + BRK_RV_EXC + 2u, BRK_RV(4453),
                                        BRK_RV(1800), BRK_RV(3720), BRK_RV(908) + BRK_RV_EXC + 2u, BRK_RV(4217), BRK_RV(2656), BRK_RV(3163)};
-#define BRK_RV_MEM (BRK_RV_PRE + BRK_RV(142) + BRK_RV(107) + BRK_RV(379) + BRK_RV(277) + BRK_RV(672) + BRK_RV(4453) + BRK_RV(1800) + BRK_RV(3720) + \
                 BRK_RV(908) + BRK_RV(4217) + BRK_RV(2656) + BRK_RV(3163) + 2u * (BRK_RV_EXC + 2u))
 
 
