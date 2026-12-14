@@ -287,7 +287,7 @@ void brk_key_snapped(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b)
     k->pending_wait = -1.0f;
     k->n = 0u;
     brk_key_begin(ctx, k, b, s);
-    k->left = k->steps * step_len(ctx);
+    k->left = k->steps * brk_step_len(ctx);
     if ((ctx->scheduler.held_mask >> s) & 1u)
         k->slice = s;
     else
@@ -314,7 +314,7 @@ static void key_snap(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b,
     if (snap >= 0.999f && target - (float)(uint32_t)(target + 0.001f) < 0.002f)
         k->pending_at = (uint32_t)(target + 0.5f);   /* a whole default_context.scheduler.step: brk_on_step begins it */
     else
-        k->pending_wait = (target - pos) * step_len(ctx);
+        k->pending_wait = (target - pos) * brk_step_len(ctx);
 }
 
 /* a key down on lane k: playing, at its snap point; stopped (free play), now, looping while held */
