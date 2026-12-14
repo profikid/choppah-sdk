@@ -84,3 +84,79 @@ void brk_pad_double_hit(brk_engine_context_t *ctx, const brk_break_t *b)
     brk_voice_trigger(ctx, b, brk_fold_slice(ctx, b, s), rev);
     ctx->repeat.step_pitch = (float)p->pitch;
 }
+
+/* Shared pad roll divisions used by pad transitions and the render loop. */
+const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
+                                             3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
+
+void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t now, float sl)
+{
+    uint32_t on = now & ~ctx->scheduler.pads_now, off = ctx->scheduler.pads_now & ~now;
+    voice_t *c = &ctx->voice.voices[ctx->voice.current];
+    uint32_t rolls = now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32), k;
+    ctx->scheduler.pads_now = now;
+    for (k = 0; k < 3u; k++)             /* the roll pad pressed last sets the rate */
+        if ((on >> k) & 1u)
+            ctx->repeat.roll_pad = (int32_t)k;
+    if (ctx->repeat.roll_pad < 0 || !((rolls >> ctx->repeat.roll_pad) & 1u))
+        for (ctx->repeat.roll_pad = -1, k = 0; k < 3u; k++)
+            if ((rolls >> k) & 1u)
+                ctx->repeat.roll_pad = (int32_t)k;
+    if (rolls) {
+        ctx->repeat.roll_len = BRK_ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
+        if (ctx->repeat.roll_slice < 0 && !ctx->repeat.roll_arm) {
+            if (ctx->control.playing)
+                ctx->repeat.roll_arm = 1u;           /* on the grid: from the next ctx->scheduler.step */
+            else if (c->active) {        /* free play: from the slice's start, now */
+                brk_voice_roll_begin(ctx, b);
+                ctx->repeat.roll_left = 0.0f;
+            }
+        }
+    } else {
+        ctx->repeat.roll_slice = -1;
+        ctx->repeat.roll_arm = 0u;
+    }
+    if (on & 1u << PAD_REVERSE && c->active) {   /* reverse flips the voice playing now */
+        c->dir = -1.0f;
+        c->lo = (float)b->slice[c->slice];
+    }
+    if (off & 1u << PAD_REVERSE && c->active) {
+        c->dir = 1.0f;
+        c->hi = (float)b->len;
+    }
+    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next ctx->scheduler.step (stopped: SPEED's
+                                          * speed alone) */
+        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0);
+        ctx->dbl.arm = (uint8_t)(ctx->modifier.half_double_latched && ctx->control.playing);
+    }
+    if (off & 1u << PAD_HALF)
+        ctx->dbl.arm = ctx->dbl.on = 0u, ctx->dbl.remaining = 0u;
+    if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next ctx->scheduler.step (it counted on) */
+        ctx->glitch.on = 0u;
+    if (on & 1u << PAD_TAPESTOP && ctx->control.padset.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
+        if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
+            brk_voice_start(ctx, b, ctx->scheduler.last_slice >= 0 && (uint32_t)ctx->scheduler.last_slice < b->nslices ? ctx->scheduler.last_slice : 0, 0, -1.0f, 1.0f);
+            c = &ctx->voice.voices[ctx->voice.current];
+        }
+        c->lo = 0.0f;
+        c->hi = (float)b->len;
+        c->dir = 1.0f;
+        c->loop = 0;
+        c->wrap = 1u;
+        c->gate_left = -1.0f;
+        ctx->scratch.on = 1u;
+        ctx->scratch.initializing = 1u;
+        ctx->scratch.jog_origin = ctx->control.jog;
+        ctx->scratch.target = ctx->scratch.position = ctx->scratch.record_position = 0.0f;
+        ctx->modifier.tape_speed = 1.0f;
+    }
+    if (off & 1u << PAD_TAPESTOP && ctx->scratch.on) {   /* let go: it spins back up; stopped, it fades away */
+        ctx->scratch.on = 2u;
+        if (!ctx->control.playing && c->active) {
+            c->amp_to = 0.0f;
+            c->amp_step = c->amp / FADE_OUT + 1e-6f;
+        }
+    }
+}
+
+
