@@ -423,6 +423,7 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
             float pk = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
             float want = pk * q->runtime->master->limiter_gain > 0.95f ? 0.95f / pk : 1.0f;
             q->runtime->master->limiter_gain += (want - q->runtime->master->limiter_gain) * (want < q->runtime->master->limiter_gain ? 0.5f : 0.0002f);
+            /* q->sp's sample i is already consumed: the left output may alias the break input. */
             l[i] = knee(xl * q->runtime->master->limiter_gain);
             r[i] = knee(xr * q->runtime->master->limiter_gain);
         }
