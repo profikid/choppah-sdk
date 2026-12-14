@@ -148,6 +148,7 @@ static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, cons
     *pc ^= 1;
     n = &pv[*pc];
     n->slice = s;
+    n->choke_bypass = 0u;
     n->lo = (float)b->slice[s];
     /* playing, a slice runs on into the next until the next trigger; stopped (free play) it stops at its end */
     n->hi = (float)(ctx->control.playing ? b->len : b->slice[s + 1]);
@@ -248,6 +249,7 @@ static void key_begin(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b
     hi = k->lo + k->w > (float)b->len ? (float)b->len : k->lo + k->w;
     voice_start_in(ctx, k->pv, k->pc, b, s, rev, rev ? hi - 1.0f : k->lo, k->vel);
     n = &k->pv[*k->pc];
+    n->choke_bypass = 1u;               /* white-key slice hits are live over the muted break */
     n->lo = k->lo;
     if (rev) {                           /* backwards: round the window until the next repeat */
         n->hi = hi;
@@ -323,10 +325,12 @@ static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t
 
 static int suppressed(brk_engine_context_t *ctx)              /* pads that own the voice: the sequencer counts on but stays quiet */
 {
+    int tapestop_owns_voice = (ctx->scheduler.pads_now & (1u << PAD_TAPESTOP)) != 0u &&
+                              ctx->control.padset.stop_mode != STOP_CHOKE;
     if (ctx->repeat.roll_arm)
-        return DBL_HELD(ctx) || (ctx->scheduler.pads_now & 1u << PAD_TAPESTOP) != 0u;
-    return DBL_HELD(ctx) || (ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 |
-                                      1u << PAD_TAPESTOP)) != 0u;
+        return DBL_HELD(ctx) || tapestop_owns_voice;
+    return DBL_HELD(ctx) || tapestop_owns_voice ||
+           (ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32)) != 0u;
 }
 
 static void roll_begin(brk_engine_context_t *ctx, const brk_break_t *b)   /* the roll repeats the slice sounding, from its start */
@@ -1024,7 +1028,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
             }
         }
         /* tape stop: stop_beats down to nothing, spin_steps back up */
-        if ((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u && ctx->control.padset.stop_mode != STOP_SCRATCH) {
+        if ((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u && ctx->control.padset.stop_mode == STOP_TAPE) { /* CHOKE leaves transport and read heads untouched. */
             ctx->modifier.tape_speed -= 1.0f / (brk_clampf(ctx->control.padset.stop_beats, 0.25f, 4.0f) * 4.0f * sl);
             if (ctx->modifier.tape_speed < 0.0f)
                 ctx->modifier.tape_speed = 0.0f;
@@ -1095,6 +1099,9 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         ctx->timing.gate_amp += (g - ctx->timing.gate_amp) * 0.02f;
         ctx->lifecycle.mute_gain += ((ctx->lifecycle.mute_request ? 0.0f : 1.0f) - ctx->lifecycle.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
+        ctx->timing.choke_amp += (((((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u) &&
+                                    ctx->control.padset.stop_mode == STOP_CHOKE) ? 0.0f : 1.0f) -
+                                  ctx->timing.choke_amp) * 0.02f;
         {
             float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
