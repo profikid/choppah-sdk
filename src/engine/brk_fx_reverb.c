@@ -26,9 +26,6 @@ enum { RV_LPRE, RV_LAP1, RV_LAP2, RV_LAP3, RV_LAP4, RV_LMAP1, RV_LDL1, RV_LAP5, 
        RV_LDL4, RV_NL };
 static const uint16_t RV_LEN[RV_NL] = {BRK_RV_PRE, BRK_RV(142), BRK_RV(107), BRK_RV(379), BRK_RV(277), BRK_RV(672) + BRK_RV_EXC + 2u, BRK_RV(4453),
                                        BRK_RV(1800), BRK_RV(3720), BRK_RV(908) + BRK_RV_EXC + 2u, BRK_RV(4217), BRK_RV(2656), BRK_RV(3163)};
-                BRK_RV(908) + BRK_RV(4217) + BRK_RV(2656) + BRK_RV(3163) + 2u * (BRK_RV_EXC + 2u))
-
-
 
 BRK_COLD void brk_fx_reverb_clear(reverb_state_t *r)
 {
@@ -120,8 +117,4 @@ BRK_AUDIO_RAM void brk_fx_reverb_tick(reverb_state_t *r, float x, float decay, f
     *yr = 0.6f * (rv_tap(r, RV_LDL1, BRK_RV(353)) + rv_tap(r, RV_LDL1, BRK_RV(3627)) - rv_tap(r, RV_LAP5, BRK_RV(1228)) +
                   rv_tap(r, RV_LDL2, BRK_RV(2673)) - rv_tap(r, RV_LDL3, BRK_RV(2111)) - rv_tap(r, RV_LAP6, BRK_RV(335)) -
                   rv_tap(r, RV_LDL4, BRK_RV(121)));
-}typedef struct {
-    float time, fb, tone, mix, input, output, drive, width, mod_rate, mod_depth, feedback_pan, duck;
-    svf_c filter;
-    uint8_t filter_mode, freeze, safe, capped;
-} dl_c_t;
+}
