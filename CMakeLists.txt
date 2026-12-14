@@ -110,6 +110,11 @@ if(BUILD_TESTING)
     target_link_libraries(choppah_sdk_context_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_context_smoke COMMAND choppah_sdk_context_smoke)
 
+    # Public, runnable example: compile and execute the paired-context integration shown in docs.
+    add_executable(choppah_sdk_context_example examples/context_smoke.c)
+    target_link_libraries(choppah_sdk_context_example PRIVATE choppah::engine)
+    add_test(NAME choppah_sdk_context_example COMMAND choppah_sdk_context_example)
+
     add_executable(choppah_sdk_c_smoke tests/c_smoke.c)
     target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
