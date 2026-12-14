@@ -363,6 +363,7 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
 
 void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi);
 void brk_scheduler_begin_step(brk_engine_context_t *ctx, const brk_break_t *b);
+int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *b, const brk_step_t *step, int *reverse);
 
 /* Read-only handle to the legacy default playback context, owned by brk.c. */
 
