@@ -480,7 +480,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
         if (e.slice < 0 || (uint32_t)e.slice >= b->nslices || e.slice >= 32)
             continue;
         if (e.down) {                    /* playing: quantised, the next snap point; stopped: now */
-            lane_t *k = lane_for(ctx, b, e.slice);
+            lane_t *k = brk_voice_lane_for(ctx, b, e.slice);
             ctx->scheduler.held_mask |= 1u << e.slice;
             k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);   /* (its velocity, squared: 8 of 16 is -12 dB) */
             brk_voice_key_press(ctx, k, b, e.slice, playing, sl);
