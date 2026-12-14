@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-/* CHOPPAH's break engine: a loop cut into slices, played in time by a 16th-note sequencer, rearranged by a
- * generator and mangled by performance pads. No platform code: it builds with plain gcc (tests/engine) as well as
- * for the FM-1 (an -O2 unit, fm1.toml o2) and the browser.
+/* CHOPPAH's break engine: shared playback data types, settings and stateless helpers for a loop cut into slices.
+ * No platform code: the engine builds with plain host and target C toolchains.
  *
- * Threads: the brk_* setters are called from the main loop (the UI), brk_render from the audio interrupt. Key
- * presses go through a lock-free single-producer queue; parameters are single words written whole. */
+ * This header does not declare the stateful playback runtime API. New integrations must include brk_context.h and
+ * use its caller-owned brk_engine_context_t plus brk_*_ctx functions. FX runtime calls use brk_fx.h and brk_fx_*_ctx.
+ * Some explanatory comments below use the shorter conceptual function names; do not treat those names as callable
+ * default-instance APIs. */
 #pragma once
 #include <stdint.h>
 
