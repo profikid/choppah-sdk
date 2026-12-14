@@ -406,3 +406,5 @@ void brk_pad_double_hit(brk_engine_context_t *context, const brk_break_t *break_
 int brk_modifier_glitch_free(brk_engine_context_t *context);
 int32_t brk_modifier_random_roll(brk_engine_context_t *context, const brk_break_t *break_data, int *reverse);
 void brk_modifier_glitch_start(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t config, uint32_t grid_steps);
+
+void brk_scheduler_on_step(brk_engine_context_t *context, const brk_break_t *break_data);
