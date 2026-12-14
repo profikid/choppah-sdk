@@ -408,3 +408,8 @@ int32_t brk_modifier_random_roll(brk_engine_context_t *context, const brk_break_
 void brk_modifier_glitch_start(brk_engine_context_t *context, const brk_break_t *break_data, uint32_t config, uint32_t grid_steps);
 
 void brk_scheduler_on_step(brk_engine_context_t *context, const brk_break_t *break_data);
+
+
+void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
+                           uint32_t pads, float step_samples);
+extern const float BRK_ROLL_STEPS[BRK_ROLL_DIVS];
