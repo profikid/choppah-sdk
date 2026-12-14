@@ -33,6 +33,19 @@ void brk_fx_reverb_clear(reverb_state_t *state);
 void brk_fx_reverb_tick(reverb_state_t *state, float input, float decay, float damp,
                         uint32_t pre_delay, float *left, float *right);
 
+BRK_INL float soft(float x) { return x / (1.0f + brk_absf(x)); }
+BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp)
+{
+    float v3 = x - s->ic2;
+    float v1 = c->a1 * s->ic1 + c->a2 * v3;
+    float v2 = s->ic2 + c->a2 * s->ic1 + c->a3 * v3;
+    s->ic1 = 2.0f * v1 - s->ic1;
+    s->ic2 = 2.0f * v2 - s->ic2;
+    *lp = v2;
+    return x - c->k * v1 - v2;
+}
+
+
 /* Private FX state model. Shared by the engine dispatcher and extracted FX modules. */
 #define FL_LEN 256u
 typedef struct {
@@ -188,3 +201,8 @@ typedef struct brk_fx_context {
     dub_pool_t dub;
     fx_route_state_t route;
 } fx_engine_state_t;
+
+void brk_fx_delay_run(const dl_c_t *config, dl_state_t *state, int16_t *buffer,
+                      uint32_t frames, float input, float *left, float *right);
+void brk_fx_delay_settings(dl_c_t *config, const brk_dub_params_t *params,
+                           uint32_t frames, float bpm);
