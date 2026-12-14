@@ -349,6 +349,8 @@ void brk_fx_sources_ctx(brk_fx_context_t *ctx, const float *fills, const float *
 void brk_fx_route_ctx(brk_fx_context_t *ctx, const uint8_t *at, const float *wet, uint32_t dj, float pads, float out);
 void brk_fx_set_mbc_ctx(brk_fx_context_t *ctx, uint32_t slot, const brk_mbc_t *m);
 void brk_fx_mb_meter_ctx(brk_fx_context_t *ctx, uint32_t slot, float *gr, float *lvl);
+/* `l` may alias `in`: each input sample is consumed before the matching left output sample is written.
+ * Keep `r` separate and never alias the two output buffers to one another. */
 void brk_fx_process_ctx(brk_fx_context_t *ctx, const float *in, const float *thru, const float *echo,
                         const float *verb, const float *post, float *l, float *r, uint32_t n, uint32_t pads);
 
