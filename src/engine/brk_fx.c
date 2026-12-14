@@ -1059,7 +1059,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             yl += bl[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
             yr += br[b] * s->fx.mbcomp.mb_g[b] * c->m[b][2];
         }
-        s->fx.mbcomp.mb_n++;
+        s->fx.bgate.mb_n++;
         if (c->mb_solo) {                /* a band alone: heard as it is, no dry under it */
             *xl = yl;
             *xr = yr;
@@ -1144,8 +1144,8 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             if (trig == BG_DUCK)
                 want = 1.0f - want;
         } else {                         /* STEP, SLICE: each hit opens it for 5 ms, then it lets go */
-            while (s->fx.mbcomp.mb_n < c->ntg && c->tg[s->fx.mbcomp.mb_n] <= block->sample_index) {
-                s->fx.mbcomp.mb_n++;
+            while (s->fx.bgate.mb_n < c->ntg && c->tg[s->fx.bgate.mb_n] <= block->sample_index) {
+                s->fx.bgate.mb_n++;
                 s->fx.bgate.w = 221u;
             }
             want = s->fx.bgate.w ? 1.0f : 0.0f;
