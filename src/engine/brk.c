@@ -1248,42 +1248,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->handoff.cut_active_dest = 0;
     ctx->handoff.cut_active_shot = -1;
     ctx->handoff.cut_complete = 0u;
-}BRK_COLD void brk_mute_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.mute_request = on; }BRK_COLD void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples) { ctx->lifecycle.change_lead = samples; }BRK_COLD void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
-{
-    ctx->handoff.window_break = 0;
-    ctx->handoff.window_lo = lo;
-    ctx->handoff.window_hi = hi;
-    ctx->handoff.window_head = head;
-    ctx->handoff.window_break = b;
-}BRK_COLD void brk_rebase_ctx(brk_engine_context_t *ctx, const brk_break_t *from, const brk_break_t *to)
-{
-    ctx->handoff.rebase_to = to;
-    ctx->handoff.rebase_from = from;                    /* (last: the render takes both) */
-}BRK_COLD void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi)
-{
-    if (k >= 2u)
-        return;
-    ctx->handoff.guard_break[k] = 0;                       /* (the range first, the break last: never half of it) */
-    ctx->handoff.guard_lo[k] = lo;
-    ctx->handoff.guard_hi[k] = hi;
-    ctx->handoff.guard_break[k] = b;
-}BRK_COLD void brk_swap_break_ctx(brk_engine_context_t *ctx, const brk_break_t *b)
-{
-    ctx->handoff.cut_request = 0u;
-    ctx->handoff.cut_request_dest = 0;
-    ctx->handoff.cut_active_dest = 0;
-    ctx->handoff.cut_active_shot = -1;
-    ctx->handoff.cut_complete = 0u;
-    ctx->lifecycle.pending_swap = b;
-}BRK_COLD int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, const brk_break_t *b)
-{
-    if (!b || shot >= BRK_LY_SHOTS || !ctx->layer.shot_sources[shot].d || ctx->layer.shot_sources[shot].len < 2u ||
-        !(ctx->layer.shot_config[shot] >> 25 & 1u) || ((ctx->layer.shot_config[shot] >> 18 & 3u) != SHM_ONE) || ctx->handoff.cut_request || ctx->handoff.cut_active_dest)
-        return 0;
-    ctx->handoff.cut_request_dest = b;
-    ctx->handoff.cut_request = shot + 1u;               /* publish last: the render sees the pointer and request together */
-    return 1;
-}int brk_cut_busy_ctx(brk_engine_context_t *ctx) { return ctx->handoff.cut_request != 0u || ctx->handoff.cut_active_dest != 0; }/* the render: the break waiting takes over, its voices start clean and it sounds again */
+}/* the render: the break waiting takes over, its voices start clean and it sounds again */
 static const brk_break_t *swap_now(brk_engine_context_t *ctx)
 {
     ctx->lifecycle.current_break = ctx->lifecycle.pending_swap;
