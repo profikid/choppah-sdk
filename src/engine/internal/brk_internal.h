@@ -413,3 +413,7 @@ void brk_scheduler_on_step(brk_engine_context_t *context, const brk_break_t *bre
 void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
                            uint32_t pads, float step_samples);
 extern const float BRK_ROLL_STEPS[BRK_ROLL_DIVS];
+
+
+/* Private top-level sample render entry point, called by the public process API. */
+void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t samples);
