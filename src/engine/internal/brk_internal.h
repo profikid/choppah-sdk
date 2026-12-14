@@ -348,6 +348,12 @@ struct brk_engine_context {
 
 
 
+void brk_layer_block(brk_engine_context_t *ctx, int playing);
+void brk_layer_step(brk_engine_context_t *ctx, uint32_t st);
+float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float half, float tape_speed);
+void brk_layer_status(brk_engine_context_t *ctx);
+int brk_layer_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note);
+
 /* Read-only handle to the legacy default playback context, owned by brk.c. */
 
 extern brk_engine_context_t *const brk_default_context_ptr;
