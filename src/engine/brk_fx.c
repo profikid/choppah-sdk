@@ -173,6 +173,12 @@ BRK_COLD static void fxx_get(fx_slot_state_pool_t *pool, uint32_t k, uint32_t t,
         brk_fxx_defaults(out, (int)t);
 }
 
+typedef struct {
+    float time, fb, tone, mix, input, output, drive, width, mod_rate, mod_depth, feedback_pan, duck;
+    svf_c filter;
+    uint8_t filter_mode, freeze, safe, capped;
+} dl_c_t;
+
 typedef struct { dl_state_t s; dl_c_t c; int16_t *buf; uint32_t n; } dub_t;   /* n: the line's frames of two */
 typedef struct {
     dub_t *lines;
