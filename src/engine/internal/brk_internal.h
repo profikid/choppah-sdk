@@ -397,3 +397,12 @@ void brk_voice_key_snapped(brk_engine_context_t *context, lane_t *lane, const br
 void brk_voice_key_press(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice, int playing, float slice_length);
 
 lane_t *brk_voice_lane_for(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice);
+
+
+/* Grid, role, DOUBLE/GLITCH and pad transition state machine. */
+extern const float BRK_ROLL_STEPS[BRK_ROLL_DIVS];
+void brk_role_hit(brk_engine_context_t *ctx, const brk_break_t *break_info, uint32_t role);
+void brk_dbl_hit(brk_engine_context_t *ctx, const brk_break_t *break_info);
+void brk_on_step(brk_engine_context_t *ctx, const brk_break_t *break_info);
+void brk_pads_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
+                      uint32_t pads, float step_samples);
