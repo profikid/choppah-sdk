@@ -8,15 +8,16 @@
 #include <stdint.h>
 #include <stddef.h>
 
-typedef struct brk_fx_context brk_fx_context_t;
-size_t brk_fx_context_size(void);
-size_t brk_fx_context_alignment(void);
-/* memory must be 8-byte aligned and at least brk_fx_context_size() bytes; returned state remains caller-owned */
-brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
-
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef struct brk_fx_context brk_fx_context_t;
+size_t brk_fx_context_size(void);
+size_t brk_fx_context_alignment(void);
+/* memory must be aligned to brk_fx_context_alignment() and at least brk_fx_context_size() bytes. */
+brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
+
 #include "choppah/engine/brk_math.h"
 
 #define BRK_FX_SLOTS 6u
