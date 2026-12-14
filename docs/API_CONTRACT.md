@@ -1,17 +1,26 @@
-# API contract — preview 0.3.x
+# API contract — context-only runtime
 
 This document describes the current public contract. Installed headers remain authoritative for exact declarations, ranges and call semantics.
 
-## Stability level
+## Stability and freeze policy
 
-The SDK is a **0.3.x preview**. Source/API adjustments may occur before 1.0. No stable ABI, binary compatibility or semantic compatibility guarantee is made for preview consumers. Pin an immutable commit or release tag and validate upgrades.
+The public runtime API is **frozen at the explicit caller-owned playback/FX context boundary**. This is a deliberate architectural/API freeze after migration of the supported consumers. It is not a promise of a stable binary ABI, nor does it mean the engine implementation or consuming products are feature-frozen.
+
+- New integrations must use caller-owned playback and FX contexts and the `*_ctx` stateful API.
+- The removed legacy singleton/default-instance functions, compatibility facades and implicit active-context state must not be reintroduced.
+- Do not reopen broad API redesigns, compatibility layers or architectural decomposition without a concrete correctness, memory, performance or portability case and explicit maintainer approval.
+- Bug fixes, internal refactors, tests, documentation and measured performance/memory improvements remain welcome when they preserve the public contract.
+- Additive public API changes require a concrete consumer need, documentation, tests and explicit maintainer approval. Breaking changes require a separately agreed migration/versioning plan.
+- Consumers pin an immutable SDK commit or release tag and validate upgrades. No stable binary ABI guarantee is implied by this freeze.
+
+See [API freeze policy](API_FREEZE_POLICY.md) for the maintainer and consumer rules.
 
 ## Runtime model
 
 - Playback exposes an opaque caller-owned `brk_engine_context_t` through `brk_context.h`. Query size/alignment, provide storage, initialize/reset it, render it, and use the context-specific `brk_*_ctx` control/event/layer APIs.
 - FX exposes an opaque caller-owned `brk_fx_context_t` through `brk_fx.h`. Query its size, provide 8-byte-aligned storage, initialize it, and use the `brk_fx_*_ctx` family.
 - Pair one FX context with one playback context. Do not share mutable FX contexts, send buffers, pad-slot state or DUB delay memory between playback instances.
-- Existing non-context `brk_*` and `brk_fx_*` entry points remain compatibility wrappers over default instances.
+- There are no legacy default instances, singleton wrappers or implicit active-context calls.
 - The base render rate is fixed at 44,100 Hz (`BRK_SR`). Playback renders mono floating-point break audio; the FX chain outputs stereo floating-point audio.
 - The SDK is a C99 library. Public headers provide C++ linkage guards; this does not constitute a stable C++ ABI.
 
@@ -79,4 +88,4 @@ Before declaring a stable 1.0 contract, the project must decide and document:
 5. source/ABI compatibility policy and automated API compatibility checks;
 6. device-independent regression fixtures for musical behaviour and long-run playback+FX integration.
 
-Until those gates are met, consumers should pin preview versions and avoid depending on undocumented implementation details.
+The API freeze does not waive these readiness gates. Until they are met, consumers should pin preview versions and avoid depending on undocumented implementation details.

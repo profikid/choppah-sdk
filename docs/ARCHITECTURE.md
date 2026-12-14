@@ -4,7 +4,7 @@
 
 CHOPPAH SDK is the portable C99 audio engine shared by device applications. It owns break playback, musical processing and FX; each device application owns the services around it.
 
-The runtime has two explicit state domains: caller-owned playback contexts and caller-owned FX contexts. An adapter pairs one of each to form an instrument instance. The legacy APIs remain wrappers over one default playback and one default FX instance for existing consumers.
+The runtime has two explicit state domains: caller-owned playback contexts and caller-owned FX contexts. An adapter pairs one of each to form an instrument instance. This context-only boundary is the frozen public runtime architecture.
 
 ## Layer model
 
@@ -47,7 +47,7 @@ These targets are exported by the installed `ChoppahSDK` CMake package. A consum
 
 ## Context boundary
 
-Playback and FX contexts are opaque and caller-owned. Their memory size/alignment and initialization are queried through the public API; no heap allocation occurs in render. The FX context has its own storage and external pad/DUB work-memory requirements. Every stateful call takes its context explicitly. The SDK contains no default engine instance, compatibility singleton, or implicit active-context pointer.
+Playback and FX contexts are opaque and caller-owned. Their memory size/alignment and initialization are queried through the public API; no heap allocation occurs in render. The FX context has its own storage and external pad/DUB work-memory requirements. Every stateful call takes its context explicitly. The SDK contains no default engine instance, compatibility singleton, wrapper or implicit active-context pointer.
 
 The two context domains are not automatically bound together. The adapter owns the one-to-one pairing, tempo propagation, send-buffer wiring, FX event transfer and stereo output. See [Playback contexts](PLAYBACK_CONTEXTS.md).
 
@@ -63,4 +63,6 @@ Keep device-specific code out of the SDK:
 
 ## Evolution
 
-Preview releases may adjust APIs. Consumers must pin a version or immutable commit and test upgrades. A stable 1.x ABI is not promised until the context/lifecycle, memory sizing, threading and compatibility gates described in [API contract](API_CONTRACT.md) are resolved.
+The public context API is frozen. Maintain the current boundary rather than restarting broad decomposition or introducing abstraction layers for their own sake. Internal refactors, correctness fixes, tests, documentation and evidence-backed memory/performance improvements are allowed when they preserve behaviour and the public contract. Additive public API changes need a concrete consumer requirement and maintainer approval; breaking changes need an explicitly agreed migration plan.
+
+The freeze applies to the SDK public API and architecture, not to product development. CHOPPAH firmware, CHOPPAH Boy and Hub remain active and can continue shipping features independently. Their device-specific work belongs in their respective repositories and adapters.

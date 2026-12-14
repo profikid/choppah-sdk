@@ -1,8 +1,8 @@
 # Playback and FX contexts
 
-The SDK's preferred runtime API is caller-owned and context-specific. One playback context owns transport, voices, keys, pads, pattern, layer runtime and event queues. One FX context owns its effect chain, routing, reverb and FX runtime. A device adapter pairs one FX context with each playback context.
+The SDK runtime is context-only. One playback context owns transport, voices, keys, pads, pattern, layer runtime and event queues. One FX context owns its effect chain, routing, reverb and FX runtime. A device adapter pairs one of each to form an instrument instance.
 
-The legacy `brk_*` and `brk_fx_*` calls remain compatibility wrappers over default instances. Do not mix default-instance calls with context-specific calls for the same instrument.
+There are no legacy default instances or compatibility wrappers. Every stateful runtime call must use the explicit context belonging to that instrument.
 
 ## 1. Allocate and initialize playback state
 
