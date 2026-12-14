@@ -6,8 +6,8 @@ This guide explains where to look and how to consume the public modules. Public 
 
 | Header | CMake target | Use it for | Notes |
 | --- | --- | --- | --- |
-| `brk.h` | `choppah::engine` | Break descriptors, settings/status types and legacy playback facade | Legacy calls target the default playback context. |
-| `brk_context.h` | `choppah::engine` | Caller-owned playback context size/alignment/init/reset/render and context-specific controls/events/layers | Preferred API for new integrations. |
+| `brk.h` | `choppah::engine` | Shared break descriptors, settings/status types and engine declarations | Do not use legacy singleton/default-instance entry points; stateful runtime calls use `brk_context.h` and explicit contexts. |
+| `brk_context.h` | `choppah::engine` | Caller-owned playback context size/alignment/init/reset/render and context-specific controls/events/layers | Required API for new integrations and all stateful playback operations. |
 | `brk_fx.h` | `choppah::engine` | FX types, caller-owned FX context, chain/pad configuration, external work buffers, routing and meters | Pair one FX context with each playback context. |
 | `brk_math.h` | `choppah::math` | Shared math and DSP primitives | Standalone utility target. |
 | `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and Slice Map analysis | Depends on `choppah::math`; not an audio backend. |
