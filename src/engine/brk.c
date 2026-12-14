@@ -6,49 +6,14 @@
 #include <string.h>
 #include "choppah/engine/adpcm.h"
 #include "choppah/engine/brk_math.h"
+#include "internal/brk_internal.h"
 
 #define FADE_IN 44.0f                    /* samples: 1 ms in, 2 ms out on every cut (PRD A-6) */
 #define FADE_OUT 88.0f
 #define GATE_FADE 132.0f                 /* samples: a gated slice's 3 ms fade */
-#define QLEN 32u                         /* key events between two renders */
 
 /* ---------------------------------------------------------------- shared --- */
-/* written by the main loop, read by the render (single words) */
-typedef struct {
-    const brk_break_t * volatile current_break;
-    const brk_break_t * volatile pending_swap;
-    volatile int mute_request;
-    float mute_gain;
-    volatile uint32_t change_lead;
-    uint32_t change_silent_render;
-    brk_status_t status;
-    volatile uint32_t overlay_enable;
-    brk_ly_status_t layer_status;
-    volatile uint32_t render_count;
-} brk_lifecycle_state_t;
-typedef struct {
-    volatile float tempo, pitch, swing;
-    volatile int playing;
-    volatile uint32_t pads, reset;
-    volatile int keep;
-    volatile float gate, snap, grain;
-    brk_gen_t generator;
-    brk_padset_t padset;
-    brk_step_t pattern[BRK_MAX_STEPS];
-    volatile uint32_t keys[BRK_KEYS], slice_fx[BRK_KEYS];
-    volatile int32_t jog;
-    volatile uint32_t cut;
-    volatile int half_mode;
-    volatile int8_t half_pitch;
-    volatile uint32_t random_config, glitch_config;
-    volatile int half_request;
-    volatile uint32_t phrase;
-} brk_control_state_t;
-typedef union { uint32_t w; brk_slicefx_t f; } slxword_t;
-const char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};
-typedef union { uint32_t w; brk_keyset_t k; } keyword_t;
-
-/* Keep the first eight IDs: settings and CHPK packs already store them. New rates are appended. */
+/* written by the main loop, read by the render (single words) */nst char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};/* Keep the first eight IDs: settings and CHPK packs already store them. New rates are appended. */
 const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS] = {"1/4", "1/8", "1/16", "1/32", "1/64", "1/8T", "1/16T", "1/32T",
                                                        "3/16", "3/8", "1/2", "1/4T"};
 const char *const BRK_GATE_DIV_NAME[BRK_GATE_DIVS] = {"1/8", "1/16", "1/32"};
@@ -57,246 +22,24 @@ static const float ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4
 static const float GATE_STEPS[BRK_GATE_DIVS] = {2.0f, 1.0f, 0.5f};
 const float BRK_KEY_SLICES[BRK_KEY_LENS] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 1.5f, 3.0f};
 const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u, 7u};
-const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};
-
-typedef struct { int8_t slice; uint8_t down; uint8_t vel; } kev_t;   /* vel: 1..16 (16 full) */
-typedef struct { uint8_t key; int8_t pitch; uint8_t down; } chrom_ev_t;
-
-/* ----------------------------------------------------------------- render --- */
-typedef struct {
-    float pos, dir;                      /* dir +1 / -1 */
-    float lo, hi;                        /* bounds: it stops (or loops) there */
-    float amp, amp_to, amp_step;
-    int32_t slice;
-    uint8_t active, loop;
-    uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
-    float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
-    float gate_left;                     /* the gate: the break's samples left before it fades (< 0: no gate) */
-    /* the slice's own effect (brk_slicefx), set as it starts */
-    uint8_t fxt;
-    float lvl, echo, verb;               /* its level; its throws */
-    float f1, f2, fa1, fa2, fa3, fk;     /* LO-PASS / HI-PASS: a TPT state-variable filter */
-    float fq, fstep, fph, fhold;         /* CRUNCH: levels, the rate's default_context.scheduler.step, phase, held; RING: fstep, fph, fq = mix */
-    float fg;                            /* DRIVE: gain */
-} voice_t;
-
-typedef struct {
-    int32_t step, last_slice;
-    uint32_t bar, held_mask, reset_seen, pads_now, rng;
-} brk_scheduler_state_t;
-typedef struct {
-    float tape_speed;
-    uint8_t half_double_latched;
-} brk_modifier_state_t;
-typedef struct {
-    float to_next;                       /* samples to the next default_context.scheduler.step */
-    float sync_rate;                      /* the MIDI PLL's small frequency correction */
-    float gate_amp;
-    float step_age;
-    int was_playing;                      /* the transport at the last render: a stop fades the break out */
-} brk_timing_state_t;
-/* Beat-repeat, ratchet and gate-cycle runtime. */
-typedef struct {
-    float roll_len, roll_left, roll_pos;
-    int32_t roll_slice;
-    uint8_t roll_arm;
-    int32_t roll_pad;
-    uint32_t roll_count;
-    float roll_gain;
-    float gate_pos;
-    float ratchet_len, ratchet_left;
-    uint32_t ratchet_count;
-    int32_t ratchet_slice;
-    int ratchet_reverse;
-    float ratchet_pitch, step_pitch;
-    uint32_t step_length;
-} brk_repeat_state_t;
-/* DOUBLE (1.10): the loop read R times as fast on the grid. The default_context.scheduler.step's own hit, then R-1 more inside it, each the
- * slice the loop (or the pattern) has at the virtual default_context.scheduler.step `dbl_vs`: twice as many steps in the same time */
-typedef struct {
-    uint8_t arm, on;
-    uint32_t remaining, virtual_step;
-    float hit_length, hit_left;
-} brk_double_state_t;
-/* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (default_context.control.jog, a count) are where the hand
+const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};   /* vel: 1..16 (16 full) *//* ----------------------------------------------------------------- render --- */eat-repeat, ratchet and gate-cycle runtime. *//* DOUBLE (1.10): the loop read R times as fast on the grid. The default_context.scheduler.step's own hit, then R-1 more inside it, each the
+ * slice the loop (or the pattern) has at the virtual default_context.scheduler.step `dbl_vs`: twice as many steps in the same time *//* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (default_context.control.jog, a count) are where the hand
  * wants the record; it follows through two one-poles (no steps: the knob clicks, the record glides), plus what is
  * left of its own spin (scratch velocity: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
  * that speed, either way round the break, quiet as the record crawls (a stopped record is silent) and cut by the
- * fader (default_context.control.cut: the other black keys held) */
-typedef struct {
-    int32_t jog_origin;
-    float target, position, velocity, gain, record_position, speed;
-    uint8_t on, initializing;
-} brk_scratch_state_t;
-/* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
-#define DBL_HELD(ctx) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_double_latched)
-/* GLITCH (1.10): the part playing, its treatment, and the treatments' state */
-typedef struct {
-    uint32_t last_roll;
-    int8_t grid_slice, selected_slice, pitch, last_slice;
-    uint8_t twist;
-} brk_random_state_t;
-typedef struct {
-    uint8_t on, kind, part, chromatic_active;
-    int8_t chromatic_key;
-    float age, length, repeat_interval, repeat_left, position, held_sample;
-    int32_t slice;
-    uint32_t crush_counter;
-} brk_glitch_state_t;
-/* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
+ * fader (default_context.control.cut: the other black keys held) *//* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
+/* GLITCH (1.10): the part playing, its treatment, and the treatments' state */* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
  * (the sequencer quiet meanwhile), restarting every steps 16ths. Lane 1, the layer (PRD S-032): with a split
  * (brk_split), a key held in the half lane 0's key isn't in loops on voices of its own, on top; one a half, the last
- * key pressed in a half winning */
-typedef struct {
-    voice_t *pv;                         /* its two voices */
-    int *pc;                             /* which of them plays */
-    int32_t slice;                       /* the key looping, -1 none */
-    int32_t pending;                     /* a key pressed while playing, waiting for its snap point (BRK_NO_SLICE) */
-    uint32_t pending_at;                 /* the snap: the default_context.scheduler.step (counted from the reset) it begins on */
-    float pending_wait;                  /* or, less than a default_context.scheduler.step apart, the samples until it does (< 0: a default_context.scheduler.step) */
-    brk_keyset_t set;                    /* its settings, as the repeat playing began */
-    float steps;                         /* its length in 16ths of the tempo */
-    float left;                          /* samples to the next repeat */
-    float lo, w;                         /* its window in the break's samples */
-    float pitch;                         /* semitones, while its sound plays */
-    uint32_t n;                          /* repeats since the key went down */
-    float vel;                           /* its hit's level (the velocity it was played at), 0..1 */
-} lane_t;
-/* The key lanes point into this same voice graph. Keep voice arrays, active indices, lane pointers and
- * per-render send buffers in one owner so an eventual playback context cannot split their lifetimes. */
-typedef struct {
-    voice_t voices[2];
-    int current;
-    voice_t layer_voices[2];
-    int layer_current;
-    lane_t lanes[2];
-    float *send_echo, *send_verb;
-} brk_voice_state_t;
-#define K0 (&default_context.voice.lanes[0])
+ * key pressed in a half winning *//* The key lanes point into this same voice graph. Keep voice arrays, active indices, lane pointers and
+ * per-render send buffers in one owner so an eventual playback context cannot split their lifetimes. */#define K0 (&default_context.voice.lanes[0])
 #define K1 (&default_context.voice.lanes[1])
-/* the split (PRD S-030): brk_break_t.split */
-typedef struct {
-    int active_half;
-    uint32_t phrase_bar;
-} brk_split_state_t;
-/* MIDI clock */
-#define CLK_MAX 32u
-#define EV_MAX 8u
-typedef struct {
-    kev_t keys[QLEN];
-    volatile uint32_t key_write, key_read;
-    chrom_ev_t chromatic[QLEN];
-    volatile uint32_t chromatic_write, chromatic_read;
-    volatile int chromatic_sample;
-    uint16_t clock_offsets[CLK_MAX];
-    uint32_t clock_count;
-    float clock_left;
-    uint32_t clock_phase;
-    uint16_t step_offsets[EV_MAX];
-    uint8_t step_indices[EV_MAX];
-    uint32_t step_count;
-    uint16_t role_offsets[EV_MAX];
-    uint8_t role_bits[EV_MAX];
-    uint32_t role_count, block_sample;
-    uint32_t steps_total;
-} brk_event_state_t;
+/* the split (PRD S-030): brk_break_t.split *//* MIDI clock */
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
  * jump starts from the mark before it (every OV_CK, all the loops' marks in default_context.layer.checkpoints) */
-#define OVB 64u
-#define OV_CK 4096u
-#define LY_NCK 192u                      /* (786,432 samples of loops: more than the flash holds) */
-#define LY_FADE (1.0f / 220.0f)          /* 5 ms */
-#define LY_NONE 0xFFFFFFFFu
-typedef struct {
-    adpcm_state_t st;                    /* after the two blocks in buf */
-    uint32_t b0;                         /* buf[0] is sample b0 (LY_NONE: nothing yet) */
-    int16_t buf[2u * OVB];
-} ly_dec_t;
-typedef struct {
-    const uint8_t *d;
-    uint32_t len, bars, ck0;             /* ck0: its first mark in default_context.layer.checkpoints */
-} ly_src_t;
-typedef struct {
-    float pos, amp, lp;                  /* its place (samples), its fade, its filter */
-    uint32_t age;                        /* when it came on (renders): the oldest gives up its voice */
-    uint8_t on, pend, pon, pq, restart; /* on; a change waiting (pon at quantise pq); restart at default_context.scheduler.bar 1 */
-    int8_t vox;                          /* its voice, or -1 */
-} ly_loop_t;
-typedef struct { uint8_t chromatic, root, attack, decay, sustain, release; } ly_sinst_t;
-typedef struct {
-    float pos, inc, amp, env, dk, env_a, env_d, env_r;
-    uint32_t age;
-    int8_t shot;                         /* -1: free */
-    uint8_t held, rel, cut, chromatic, env_stage, root, note, sustain;
-    ly_dec_t dec;
-} ly_shot_t;
-#define SQ_LEN 16u
-typedef struct {
-    ly_src_t source[BRK_LY_LOOPS];
-    adpcm_state_t checkpoints[LY_NCK];
-    volatile uint32_t generation, stop, loop_config[BRK_LY_LOOPS], loop_want[BRK_LY_LOOPS], loop_restart[BRK_LY_LOOPS], shot_config[BRK_LY_SHOTS];
-    volatile uint32_t voice_config;
-    volatile float loop_gain, shot_gain;
-    uint32_t generation_seen, loop_want_seen[BRK_LY_LOOPS], loop_restart_seen[BRK_LY_LOOPS];
-    ly_loop_t loops[BRK_LY_LOOPS];
-    ly_dec_t loop_decoders[BRK_LY_LV];
-    int8_t loop_voice_map[BRK_LY_LV];
-    struct { const uint8_t *d; uint32_t len, rate, bpm_x100; } shot_sources[BRK_LY_SHOTS];
-    ly_shot_t shots[BRK_LY_SV];
-    volatile ly_sinst_t instruments[BRK_LY_SHOTS];
-    struct { int8_t shot; uint8_t q, note; } pending_shots[BRK_LY_SV];
-    volatile uint16_t shot_queue[SQ_LEN];
-    volatile uint32_t shot_queue_write, shot_queue_read;
-    float cut, loop_level, shot_level, *overlay_output, *shot_output, overlay_sample;
-} brk_layer_state_t;
-/* Break handoff and sample-guard publication. These fields share one ownership domain:
- * control publishes pending ranges/requests; the render snapshots guards and completes handoffs. */
-typedef struct {
-    const brk_break_t * volatile cut_request_dest;
-    volatile uint32_t cut_request;
-    const brk_break_t * volatile cut_active_dest;
-    int32_t cut_active_shot;
-    uint8_t cut_complete;
-    const brk_break_t * volatile guard_break[2];
-    volatile uint32_t guard_lo[2], guard_hi[2];
-    const brk_break_t *guard_snapshot_break[2];
-    int32_t guard_snapshot_lo[2], guard_snapshot_hi[2];
-    const brk_break_t * volatile window_break, * volatile window_head;
-    volatile uint32_t window_lo, window_hi;
-    const brk_break_t *window_snapshot_break, *window_snapshot_head;
-    int32_t window_snapshot_lo, window_snapshot_hi;
-    const brk_break_t * volatile rebase_from, * volatile rebase_to;
-} brk_handoff_state_t;
-/* the Slice Map: the roles, the drum lanes, the role hits */
-typedef struct {
-    uint8_t roles[BRK_MAX_SLICES];       /* slice i's role bits (the Slice Map) */
-    volatile uint16_t drum_lanes[3];     /* kick, snare, hat */
-    volatile uint32_t hit_requests[N_ROLES];
-    uint32_t hit_seen[N_ROLES];
-    uint8_t miss;                        /* bit r: role r found no slice (a drum lane or a role hit silent) */
-} brk_role_state_t;
-
-struct brk_engine_context {
-    brk_lifecycle_state_t lifecycle;
-    brk_control_state_t control;
-    brk_scheduler_state_t scheduler;
-    brk_modifier_state_t modifier;
-    brk_timing_state_t timing;
-    brk_repeat_state_t repeat;
-    brk_double_state_t dbl;
-    brk_scratch_state_t scratch;
-    brk_random_state_t random;
-    brk_glitch_state_t glitch;
-    brk_voice_state_t voice;
-    brk_split_state_t split;
-    brk_event_state_t event;
-    brk_layer_state_t layer;
-    brk_handoff_state_t handoff;
-    brk_role_state_t role;
-};
-
-/* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
+ine SQ_LEN 16u/* Break handoff and sample-guard publication. These fields share one ownership domain:
+ * control publishes pending ranges/requests; the render snapshots guards and completes handoffs. *//* the Slice Map: the roles, the drum lanes, the role hits *//* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
 #define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
     .lifecycle = {.mute_gain = 1.0f}, \
     .control = { \
