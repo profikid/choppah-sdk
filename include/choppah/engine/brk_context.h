@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* Opaque, caller-owned playback state. The legacy brk_* API still targets its default instance. */
+/* Opaque, caller-owned playback state. New integrations use this context and the brk_*_ctx API exclusively. */
 typedef struct brk_engine_context brk_engine_context_t;
 
 /* Allocate at least size bytes with the reported alignment. Init returns NULL on bad size/alignment.
