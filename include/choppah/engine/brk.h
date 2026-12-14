@@ -73,8 +73,7 @@ typedef struct {
                                           * 100) */
     uint8_t dbl_rate;                    /* DOUBLE's rate: 0 2X, 1 3X, 2 4X (BRK_DBL_RATES; a reserved byte before 1.10:
                                           * 0, 2X) */
-    uint8_t stop_mode;                   /* TAPE STOP's MODE: STOP_TAPE the tape stop, STOP_SCRATCH the record under
-                                          * your hand (ALGORITHM moves it, the other black keys cut); reserved, 0, before */
+    uint8_t stop_mode;                   /* TAPE STOP: TAPE slows the break, SCRATCH moves the record, CHOKE mutes only the break bus */
     float roll_decay;                    /* -0.9..0.9: > 0 each repeat this much quieter, < 0 louder (a swell up to
                                           * full) */
     float roll_pitch;                    /* -12..+12 semitones a repeat (the sum held to +-36) */
@@ -90,7 +89,7 @@ typedef struct {
 extern const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS];
 enum { DBL_CHOP, DBL_SPEED, BRK_DBL_MODES };
 #define BRK_DBL_RATES 3u                 /* 2X 3X 4X */
-enum { STOP_TAPE, STOP_SCRATCH, BRK_STOP_MODES };
+enum { STOP_TAPE, STOP_SCRATCH, STOP_CHOKE, BRK_STOP_MODES };
 /* RANDOM's MODE (1.10): SHUFFLE any slice, DRIFT a few slices from where the loop is (RANGE), TWIST any slice and,
  * some of the time (TWIST %), a twist on it: reversed, the last rolled slice again, or two hits in the step */
 enum { RND_SHUFFLE, RND_DRIFT, RND_TWIST, BRK_RND_MODES };
