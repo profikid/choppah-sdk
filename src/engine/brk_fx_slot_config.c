@@ -33,8 +33,12 @@ BRK_COLD void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_s
         for (i = 0; i < sizeof *s; i++)
             z[i] = 0u;
         s->type = (uint8_t)t;
-        s->hz_s = 30.0f * c_exp2(p0 * 9.06f);
-        s->gr = 1.0f;
+        if (t == FXT_FILTER)
+            s->fx.filter.hz_s = 30.0f * c_exp2(p0 * 9.06f);
+        if (t == FXT_PUNCH)
+            s->fx.punch.gr = 1.0f;
+        if (t == FXT_BGATE)
+            s->fx.bgate.gr = 1.0f;
         if (t == FXT_REVERB && !block->reverb_taken)
             brk_fx_reverb_clear(r);                  /* a reverb put in: its tail from silence (not one that is in use) */
     }
@@ -43,14 +47,14 @@ BRK_COLD void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_s
     c->mix = brk_clampf(f->mix, 0.0f, 1.0f);
     switch (t) {
     case FXT_FILTER:                     /* the cutoff glides (no zipper noise, PRD A-41) */
-        s->hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->hz_s) * 0.3f;
-        c->c = brk_fx_svf_coef(brk_clampf(s->hz_s, 20.0f, 18000.0f), p1 * 0.95f);
+        s->fx.filter.hz_s += (30.0f * c_exp2(p0 * 9.06f) - s->fx.filter.hz_s) * 0.3f;
+        c->c = brk_fx_svf_coef(brk_clampf(s->fx.filter.hz_s, 20.0f, 18000.0f), p1 * 0.95f);
         c->mode = (uint8_t)(p2 < 0.33f ? 0u : p2 < 0.67f ? 1u : 2u);
         /* extras: q[0] the drive (1: none), q[1] its make-up (a 0.7 peak stays 0.7), qi 24 dB; e[0] the right's */
         c->q[0] = 1.0f + 7.0f * x0 * x0;
         c->q[1] = 0.7f / soft(0.7f * c->q[0]);
         c->qi = (uint8_t)(x1 >= 0.5f);
-        c->e[0] = x2 > 0.005f ? brk_fx_svf_coef(brk_clampf(s->hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
+        c->e[0] = x2 > 0.005f ? brk_fx_svf_coef(brk_clampf(s->fx.filter.hz_s * c_exp2(2.0f * x2), 20.0f, 18000.0f), p1 * 0.95f) : c->c;
         break;
     case FXT_CRUNCH:                     /* a: the levels (2^(bits-1)), b: the rate's step, g: the drive */
         c->a = c_exp2(16.0f - 14.0f * p0 - 1.0f);
@@ -180,7 +184,7 @@ BRK_COLD void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_s
                 if (block->hits.role_bits[j] & m)
                     c->tg[c->ntg++] = block->hits.role_offset[j];
         }
-        s->mb_n = 0u;
+        s->fx.bgate.mb_n = 0u;
         break;
     }
     case FXT_TREMOLO: {                  /* a: the cycle's step (on the tempo), b: depth, g: pan */

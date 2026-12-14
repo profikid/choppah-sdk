@@ -28,7 +28,7 @@ extern "C" {
  * first. One REVERB and one DELAY in all: a pad's passes the sound on when the chain has its own */
 #define BRK_PAD_V 4u
 #define BRK_FX_ALL (BRK_FX_SLOTS + BRK_PAD_V)
-#define BRK_PAD_ST_BYTES 2152u           /* a slot's state (sizeof slot_st_t, a multiple of 8): brk_fx_pad_buffer wants
+#define BRK_PAD_ST_BYTES 2064u           /* a slot's state (sizeof slot_st_t, a multiple of 8): brk_fx_pad_buffer wants
                                           * BRK_FX_POOL_ST of these (slots 5 and 6, the pads' voices) */
 /* the library. Each effect's three settings are 0..1 (p[0..2]; brk_fx.c maps them), then its mix:
  *   FILTER   cutoff (30 Hz..16 kHz), resonance, mode (low-pass / band-pass / high-pass)
