@@ -3,7 +3,7 @@ project(choppah_sdk_external_consumer LANGUAGES C)
 find_package(ChoppahSDK CONFIG REQUIRED)
 
 add_executable(choppah_external_consumer main.c)
-target_link_libraries(choppah_external_consumer PRIVATE choppah::engine)
+target_link_libraries(choppah_external_consumer PRIVATE choppah::engine_context_only)
 
 add_executable(choppah_external_adpcm ../components/adpcm.c)
 target_link_libraries(choppah_external_adpcm PRIVATE choppah::adpcm)
