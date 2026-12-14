@@ -13,7 +13,9 @@
 #define GATE_FADE 132.0f                 /* samples: a gated slice's 3 ms fade */
 
 /* ---------------------------------------------------------------- shared --- */
-/* written by the main loop, read by the render (single words) */nst char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};/* Keep the first eight IDs: settings and CHPK packs already store them. New rates are appended. */
+const char *const BRK_SLX_NAME[BRK_SLX] = {"OFF", "LO-PASS", "HI-PASS", "CRUNCH", "DRIVE", "RING MOD", "ECHO", "VERB"};
+
+/* Keep the first eight IDs: settings and CHPK packs already store them. New rates are appended. */
 const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS] = {"1/4", "1/8", "1/16", "1/32", "1/64", "1/8T", "1/16T", "1/32T",
                                                        "3/16", "3/8", "1/2", "1/4T"};
 const char *const BRK_GATE_DIV_NAME[BRK_GATE_DIVS] = {"1/8", "1/16", "1/32"};
@@ -22,24 +24,16 @@ static const float ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4
 static const float GATE_STEPS[BRK_GATE_DIVS] = {2.0f, 1.0f, 0.5f};
 const float BRK_KEY_SLICES[BRK_KEY_LENS] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 1.5f, 3.0f};
 const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u, 7u};
-const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};   /* vel: 1..16 (16 full) *//* ----------------------------------------------------------------- render --- */eat-repeat, ratchet and gate-cycle runtime. *//* DOUBLE (1.10): the loop read R times as fast on the grid. The default_context.scheduler.step's own hit, then R-1 more inside it, each the
- * slice the loop (or the pattern) has at the virtual default_context.scheduler.step `dbl_vs`: twice as many steps in the same time *//* SCRATCH (1.10, TAPE STOP's MODE): the hand on the record. ALGORITHM's detents (default_context.control.jog, a count) are where the hand
- * wants the record; it follows through two one-poles (no steps: the knob clicks, the record glides), plus what is
- * left of its own spin (scratch velocity: stopped by the hand in ~25 ms, back to speed when let go). The loop's voices read at
- * that speed, either way round the break, quiet as the record crawls (a stopped record is silent) and cut by the
- * fader (default_context.control.cut: the other black keys held) *//* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
-/* GLITCH (1.10): the part playing, its treatment, and the treatments' state */* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
- * (the sequencer quiet meanwhile), restarting every steps 16ths. Lane 1, the layer (PRD S-032): with a split
- * (brk_split), a key held in the half lane 0's key isn't in loops on voices of its own, on top; one a half, the last
- * key pressed in a half winning *//* The key lanes point into this same voice graph. Keep voice arrays, active indices, lane pointers and
- * per-render send buffers in one owner so an eventual playback context cannot split their lifetimes. */#define K0 (&default_context.voice.lanes[0])
+const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};   /* vel: 1..16 (16 full) */
+/* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
+#define K0 (&default_context.voice.lanes[0])
 #define K1 (&default_context.voice.lanes[1])
-/* the split (PRD S-030): brk_break_t.split *//* MIDI clock */
+/* MIDI clock */
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
  * jump starts from the mark before it (every OV_CK, all the loops' marks in default_context.layer.checkpoints) */
-ine SQ_LEN 16u/* Break handoff and sample-guard publication. These fields share one ownership domain:
- * control publishes pending ranges/requests; the render snapshots guards and completes handoffs. *//* the Slice Map: the roles, the drum lanes, the role hits *//* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
+
+/* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
 #define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
     .lifecycle = {.mute_gain = 1.0f}, \
     .control = { \
