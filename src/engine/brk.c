@@ -846,12 +846,11 @@ static void pads_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32
             c->amp_step = c->amp / FADE_OUT + 1e-6f;
         }
     }
-}/* one sample of a voice: inc its speed, pf the pitch to read it at (1: as it runs). KEEP LENGTH with a pitch: two
- * grains half a cycle apart, each a triangle (the two sum to one), each reading pf times as fast from where the voice
- * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */static const brk_break_t *swap_now(brk_engine_context_t *ctx);
+}
 
-/* sample j of a source: the two blocks in hand moved on, or (a jump) decoded again from the mark before j (a shot,
- * without marks: from its start) *//* main loop: loop i's source (its marks made by walking it once) *//* the overlay of 1.7 (PRD_PACKS 7): loop 0, all of it on its bars, on whenever PLAY plays *//* a loop's window: its first default_context.scheduler.bar and its bars (cfg), inside the loop *//* loop i's place at the default_contextops' and shots' points, the loops on their bars *//* one sample of the layer (and the break's cut), the transport's speed sp (HALF and the tape) *//* SCRATCH, a sample: the record where the hand has it (norm: the record's own speed, the break's samples a sample) */
+static const brk_break_t *swap_now(brk_engine_context_t *ctx);
+
+/* Scratch/tapestop sample renderer. */
 static void scr_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va)
 {
     const float A = 1.0f / (0.008f * (float)BRK_SR), STOP = 1.0f - 1.0f / (0.025f * (float)BRK_SR);
