@@ -577,29 +577,10 @@ static void glt_start(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t 
 
 static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
 {
-    uint32_t n = loop_steps(b), hl = n / 2u;
     const brk_step_t *p;
     int32_t s = BRK_NO_SLICE;
     int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
-    if (ctx->scheduler.step < 0)
-        ctx->split.phrase_bar = 0u;                    /* (PLAY: the phrase from its first ctx->scheduler.bar) */
-    ctx->scheduler.step = (int32_t)(((uint32_t)(ctx->scheduler.step + 1)) % n);
-    if (hl && !((uint32_t)ctx->scheduler.step % hl)) {  /* a ctx->scheduler.bar line (a split's halves are its bars): the half asked for */
-        uint32_t ph = ctx->control.phrase, pn = ph >> 16;
-        ctx->split.active_half = b->split ? ctx->control.half_request : -1;
-        if (b->split && ctx->split.active_half < 0 && pn)   /* no half latched: the PHRASE's half for this ctx->scheduler.bar */
-            ctx->split.active_half = (int)((ph >> (ctx->split.phrase_bar % pn)) & 1u);
-        ctx->split.phrase_bar++;
-        if (ctx->split.active_half >= 0 && (uint32_t)ctx->scheduler.step / hl != (uint32_t)ctx->split.active_half)
-            ctx->scheduler.step = (int32_t)((uint32_t)ctx->split.active_half * hl);   /* one half alone: round that ctx->scheduler.bar again */
-    }
-    if (ctx->scheduler.step == (ctx->split.active_half > 0 ? (int32_t)hl : 0))
-        ctx->scheduler.bar++;
-    ctx->timing.step_age = 0.0f;
-    ctx->repeat.ratchet_count = 0u;
-    ctx->repeat.step_pitch = 0.0f;
-    if (ctx->control.padset.gate_div != 0u || !(ctx->scheduler.step & 1))
-        ctx->repeat.gate_pos = 0.0f;                 /* the gate starts with the ctx->scheduler.step (1/8: every other ctx->scheduler.step) */
+    brk_scheduler_begin_step(ctx, b);
     if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
         key_snapped(ctx, K1, b);              /* the layer's snap point (the pads leave it alone) */
     if ((ctx->dbl.arm || ctx->dbl.on) && DBL_HELD(ctx) && dbl_free(ctx)) {   /* DOUBLE: R hits a ctx->scheduler.step */
