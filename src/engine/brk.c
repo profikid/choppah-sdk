@@ -912,49 +912,7 @@ static void scr_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm
 
 /* where in b the voices read now and until the next default_context.scheduler.bar line or so: from the lowest sample a voice reads (its window's
  * start, if it loops or plays backwards) to the highest (its window's end then; a voice running forwards, a 16th of
- * the break's two bars ahead of it); [len, len) when none is. What a break change mustn't write over while b plays */
-static void read_span_of(brk_engine_context_t *ctx, const voice_t *o, float ahead, float *lo, float *hi)
-{
-    float x = o->pos, y;
-    if (!o->active)
-        return;
-    if ((o->loop || o->dir < 0.0f) && o->lo < x)
-        x = o->lo;                       /* (it turns back to its window's start) */
-    if (ctx->control.keep) {                        /* KEEP LENGTH's grains (pitched) lag the voice by a grain at most; left
-                                          * further behind they're idle (no pitch: the voice reads at pos) */
-        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * ctx->control.grain)
-            x = o->g_pos[0];
-        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * ctx->control.grain)
-            x = o->g_pos[1];
-    }
-    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + 2.0f * ctx->control.grain;
-    if (x < *lo)
-        *lo = x;
-    if (y > *hi)
-        *hi = y;
-}
-static void read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi)
-{
-    float l, h, ahead;
-    *lo = *hi = b ? b->len : 0u;
-    if (!b || !b->len)
-        return;
-    l = (float)b->len;
-    h = 0.0f;
-    ahead = (float)b->len / 16.0f;       /* (two of its 16ths: the rest of this one at any tempo, and some) */
-    read_span_of(ctx, &ctx->voice.voices[0], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.voices[1], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.layer_voices[0], ahead, &l, &h);
-    read_span_of(ctx, &ctx->voice.layer_voices[1], ahead, &l, &h);
-    if (h <= 0.0f)
-        return;                          /* (none) */
-    l -= 4.0f;                           /* (Hermite's reach) */
-    h += 4.0f;
-    *lo = l > 0.0f ? (uint32_t)l : 0u;
-    *hi = h < (float)b->len ? (uint32_t)h : b->len;
-}
-
-static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
+ * the break's two bars ahead of it); [len, len) when none is. What a break change mustn't write over while b plays */static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
     const brk_break_t *b;
     uint32_t i, pads = ctx->control.pads, chg_at = n;
@@ -1412,7 +1370,7 @@ static void brk_render_ctx(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.steps = ctx->event.steps_total;
     ctx->lifecycle.status.silent_at = ctx->lifecycle.change_silent_render;
     ctx->lifecycle.status.to_next = ctx->timing.to_next > 0.0f ? (uint32_t)ctx->timing.to_next : 0u;
-    read_span(ctx, b, &ctx->lifecycle.status.read_lo, &ctx->lifecycle.status.read_hi);
+    brk_handoff_read_span(ctx, b, &ctx->lifecycle.status.read_lo, &ctx->lifecycle.status.read_hi);
     ctx->lifecycle.status.rnd_at = ctx->random.last_roll;
     ctx->lifecycle.status.rnd_grid = ctx->random.grid_slice;
     ctx->lifecycle.status.rnd_slice = ctx->random.selected_slice;
@@ -1573,22 +1531,11 @@ void brk_engine_context_reset(brk_engine_context_t *ctx)
     ctx->handoff.cut_active_dest = 0;
     ctx->handoff.cut_active_shot = -1;
     ctx->handoff.cut_complete = 0u;
-}BRK_COLD void brk_mute_ctx(brk_engine_context_t *ctx, int on) { ctx->lifecycle.mute_request = on; }BRK_COLD void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples) { ctx->lifecycle.change_lead = samples; }BRK_COLD void brk_window_ctx(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t lo, uint32_t hi, const brk_break_t *head)
+}BRK_COLD BRK_COLD void brk_change_lead_ctx(brk_engine_context_t *ctx, uint32_t samples) { ctx->lifecycle.cha uint32_t hi, const brk_break_t *head)
 {
     ctx->handoff.window_break = 0;
     ctx->handoff.window_lo = lo;
-    ctx->handoff.window_hi = hi;
-    ctx->handoff.window_head = head;
-    ctx->handoff.window_break = b;
-}BRK_COLD void brk_rebase_ctx(brk_engine_context_t *ctx, const brk_break_t *from, const brk_break_t *to)
-{
-    ctx->handoff.rebase_to = to;
-    ctx->handoff.rebase_from = from;                    /* (last: the render takes both) */
-}BRK_COLD void brk_guard_ctx(brk_engine_context_t *ctx, uint32_t k, const brk_break_t *b, uint32_t lo, uint32_t hi)
-{
-    if (k >= 2u)
-        return;
-    ctx->handoff.guard_break[k] = 0;                       /* (the range first, the break last: never half of it) */
+    ctx->hast: the r        /* (the range first, the break last: never half of it) */
     ctx->handoff.guard_lo[k] = lo;
     ctx->handoff.guard_hi[k] = hi;
     ctx->handoff.guard_break[k] = b;
@@ -1597,27 +1544,9 @@ void brk_engine_context_reset(brk_engine_context_t *ctx)
     ctx->handoff.cut_request = 0u;
     ctx->handoff.cut_request_dest = 0;
     ctx->handoff.cut_active_dest = 0;
-    ctx->handoff.cut_active_shot = -1;
-    ctx->handoff.cut_complete = 0u;
-    ctx->lifecycle.pending_swap = b;
-}BRK_COLD int brk_cut_swap_ctx(brk_engine_context_t *ctx, uint32_t shot, const brk_break_t *b)
-{
-    if (!b || shot >= BRK_LY_SHOTS || !ctx->layer.shot_sources[shot].d || ctx->layer.shot_sources[shot].len < 2u ||
-        !(ctx->layer.shot_config[shot] >> 25 & 1u) || ((ctx->layer.shot_config[shot] >> 18 & 3u) != SHM_ONE) || ctx->handoff.cut_request || ctx->handoff.cut_active_dest)
-        return 0;
-    ctx->handoff.cut_request_dest = b;
-    ctx->handoff.cut_request = shot + 1u;               /* publish last: the render sees the pointer and request together */
-    return 1;
-}int brk_cut_busy_ctx(brk_engine_context_t *ctx) { return ctx->handoff.cut_request != 0u || ctx->handoff.cut_active_dest != 0; }/* the render: the break waiting takes over, its voices start clean and it sounds again */
-static const brk_break_t *swap_now(brk_engine_context_t *ctx)
-{
-    ctx->lifecycle.current_break = ctx->lifecycle.pending_swap;
+    ctx->handoen < 2u |cle.pending_swap;
     ctx->lifecycle.pending_swap = 0;
-    ctx->lifecycle.change_lead = 0u;                     /* (the change is in: the next ctx->scheduler.bar plays on) */
-    ctx->voice.voices[0].active = ctx->voice.voices[1].active = ctx->voice.layer_voices[0].active = ctx->voice.layer_voices[1].active = 0u;
-    if (ctx->voice.lanes[0].slice >= 0)
-        ctx->voice.lanes[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
-    if (ctx->voice.lanes[1].slice >= 0)
+    ctx->lifecycle.change_lead = 0u;                     /* (the change is in: toice.lanes[1].slice >= 0)
         ctx->voice.lanes[1].left = 0.0f;
     ctx->lifecycle.mute_request = 0;
     ctx->lifecycle.mute_gain = 1.0f;
