@@ -367,3 +367,7 @@ void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint
 
 extern brk_engine_context_t *const brk_default_context_ptr;
 
+
+int32_t brk_fold_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s);
+int32_t brk_follow_slice(const brk_break_t *b, uint32_t i);
+int32_t brk_generate_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t f);
