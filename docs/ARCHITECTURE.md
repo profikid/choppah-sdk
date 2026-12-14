@@ -45,11 +45,9 @@ CHOPPAH SDK
 
 These targets are exported by the installed `ChoppahSDK` CMake package. A consumer can link a utility target without linking the playback engine. The `engine` target is the supported way to consume the runtime.
 
-## Context and compatibility boundary
+## Context boundary
 
-Playback contexts are opaque and caller-owned. Their memory size/alignment and initialization are queried through the public API; no heap allocation occurs in render. The FX context has its own storage and external pad/DUB work-memory requirements. Context-specific calls must always receive the matching instance; no global active-context pointer is used.
-
-The old `brk_*` and `brk_fx_*` functions remain available as compatibility wrappers over default instances. New integrations should use explicit contexts consistently rather than mixing context-specific and default-instance calls.
+Playback and FX contexts are opaque and caller-owned. Their memory size/alignment and initialization are queried through the public API; no heap allocation occurs in render. The FX context has its own storage and external pad/DUB work-memory requirements. Every stateful call takes its context explicitly. The SDK contains no default engine instance, compatibility singleton, or implicit active-context pointer.
 
 The two context domains are not automatically bound together. The adapter owns the one-to-one pairing, tempo propagation, send-buffer wiring, FX event transfer and stereo output. See [Playback contexts](PLAYBACK_CONTEXTS.md).
 
