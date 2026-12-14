@@ -2053,6 +2053,32 @@ static void test_stop(void)
     brk_key(5, 0);
 }
 
+/* TAPE STOP's CHOKE: mute the break bus while the transport/read heads keep moving; release fades it back in. */
+static void test_stop_choke(void)
+{
+    brk_padset_t ps;
+    brk_status_t before, after;
+    float peak;
+    uint32_t n = brk_step_len_samples() * 2u;
+    fresh(1);
+    brk_padset_defaults(&ps);
+    ps.stop_mode = STOP_CHOKE;
+    brk_padset(&ps);
+    brk_play(1);
+    render(buf, n, 0, 0, 0);
+    brk_status(&before);
+    brk_pad(PAD_TAPESTOP, 1);
+    render(buf, n, 0, 0, 0);
+    brk_status(&after);
+    peak = render(buf, BLOCK * 4u, 0, 0, 0);
+    CHECK(peak < 0.02f, "CHOKE: break bus fades to silence (%.3f)", peak);
+    CHECK(after.playing && after.step > before.step, "CHOKE: transport keeps advancing (%d -> %d)", before.step, after.step);
+    CHECK(after.pos > before.pos, "CHOKE: read head keeps moving (%.0f -> %.0f)", before.pos, after.pos);
+    brk_pad(PAD_TAPESTOP, 0);
+    render(buf, 4410u, 0, 0, 0);
+    CHECK(render(buf, BLOCK * 4u, 0, 0, 0) > 0.02f, "CHOKE: release fades the break back in");
+}
+
 /* the DELAY slot: a click comes back on the left at the time, then on the right, ping-pong; and the slices' own
  * effects: a level of 0 silences that slice alone, a LO-PASS darkens it, an ECHO throws it alone into the delay */
 static void test_delay_slices(void)
@@ -3563,6 +3589,7 @@ int main(int argc, char **argv)
     test_snap();
     test_reverb();
     test_stop();
+    test_stop_choke();
     test_delay_slices();
     test_eq_tape();
     test_mb_clip();
