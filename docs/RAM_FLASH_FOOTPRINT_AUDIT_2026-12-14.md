@@ -133,3 +133,10 @@ A source-only estimate must be labelled as such. Never add repository WAV/source
 - `tools/memory_report.sh` captures host static-library section totals and largest symbols.
 - SDK CI archives the report as an artifact.
 - This host report is a reproducible baseline only; it is not a substitute for a PI32V2 ELF/map and runtime high-water report.
+
+
+## Optimization 1 — mutually exclusive per-slot state overlay
+
+Implemented on `optimize/fx-slot-state-overlay-2026-12`: the per-slot flanger/tape delay line (`float[2][256]`, 2,048 bytes) and the EQ state (`svf_t[3][2]`, 48 bytes because `svf_t` is two floats) now share a union. A slot runs exactly one effect type at a time, and these states are only accessed by their corresponding effect cases. The shared union therefore retains the 2,048-byte delay-line capacity while removing the additional 48-byte EQ allocation per slot. This is a source-layout saving of 48 bytes for each instantiated slot state; it is not a measured whole-device saving until the FM-1 target map confirms which slots are instantiated and retained. The separate `f[2]` filter state remains unchanged.
+
+No DSP equations, buffer lengths, sample ordering, state reset paths, or effect parameters were changed. Target audio parity and target ABI size checks are required before merge.
