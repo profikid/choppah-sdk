@@ -206,3 +206,6 @@ void brk_fx_delay_run(const dl_c_t *config, dl_state_t *state, int16_t *buffer,
                       uint32_t frames, float input, float *left, float *right);
 void brk_fx_delay_settings(dl_c_t *config, const brk_dub_params_t *params,
                            uint32_t frames, float bpm);
+
+void brk_fx_modulation_block(fx_runtime_context_t *runtime, uint32_t slot, uint32_t frames,
+                               const float *settings, brk_fxslot_t *render_slot);

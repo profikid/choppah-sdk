@@ -48,7 +48,6 @@ static const float TREM_STEPS[BRK_TREM_DIVS] = {8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 4.
 
 
 /* Per-slot modulator state is part of fx_slot_state_pool_t. */
-static const float MOD_STEPS[BRK_MOD_DIVS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 8.0f / 3.0f, 4.0f / 3.0f};
 const char *const BRK_MOD_DIV_NAME[BRK_MOD_DIVS] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16",
                                                     "1/4T", "1/8T"};
 const char *const BRK_MOD_SHAPE_NAME[BRK_MOD_SHAPES] = {"SINE", "TRIANGLE", "SAW", "RAMP", "SQUARE", "S&H", "ENV"};
@@ -271,38 +270,6 @@ const float BRK_MB_RATIO[BRK_MB_RATIOS] = {1.0f, 1.2f, 1.5f, 2.0f, 2.5f, 3.0f, 4
 static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, uint32_t k)
 {
     return k < BRK_FX_SAVED ? &pool->render.slot[k] : k < BRK_FX_SLOTS ? &pool->ext_render[k - BRK_FX_SAVED] : &pool->pad_render[k - BRK_FX_SLOTS];
-}
-BRK_COLD static void mod_block(fx_runtime_context_t *runtime, uint32_t k, uint32_t n, const float *x)
-{
-    fx_slot_state_pool_t *pool = runtime->slots;
-    brk_fxslot_t *f = slot_of(pool, k);
-    fx_mod_state_t *state = &pool->mod[k];
-    float depth = (brk_clampf(x[FXX_DEPTH], 0.0f, 1.0f) - 0.5f) * 2.0f, m, *t;
-    uint32_t shape = brk_idx(x[FXX_SHAPE], BRK_MOD_SHAPES), i;
-    float steps = MOD_STEPS[brk_idx(x[FXX_RATE], BRK_MOD_DIVS)];
-    state->ph += (float)n / (steps * (float)BRK_SR * 60.0f / (runtime->control->bpm * 4.0f));
-    if (state->ph >= 1.0f) {
-        state->ph -= (float)(int32_t)state->ph;
-        state->sh = 2.0f * brk_randf(&state->rng) - 1.0f;
-    }
-    state->env += (state->pk_in - state->env) * (state->pk_in > state->env ? 0.6f : 0.08f);
-    if (shape == MOD_ENV)
-        m = state->env > 0.0001f ? brk_clampf((6.0206f * c_log2(state->env) + 36.0f) * (1.0f / 36.0f), 0.0f, 1.0f) : 0.0f;
-    else
-        m = shape == MOD_SH ? state->sh : brk_mod_wave(shape, state->ph);
-    state->mod = m;
-    state->in = state->pk_in > state->in * 0.94f ? state->pk_in : state->in * 0.94f;
-    state->out = state->pk_out > state->out * 0.94f ? state->pk_out : state->out * 0.94f;
-    state->pk_in = state->pk_out = 0.0f;
-    state->track = k == runtime->slots->watch || (shape == MOD_ENV && (depth < -0.01f || depth > 0.01f));
-    if (depth < -0.01f || depth > 0.01f) {
-        i = brk_idx(x[FXX_TARGET], 4u);
-        t = i < 3u ? &f->p[i] : &f->mix;
-        *t = brk_clampf(*t + 0.5f * depth * m, 0.0f, 1.0f);
-    }
-    for (i = 0; i < 3u; i++)
-        state->p[i] = f->p[i];
-    state->p[3] = f->mix;
 }
 
 BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t *block, uint32_t k, const float *x)
@@ -958,7 +925,7 @@ static void fx_process_state(fx_engine_state_t *ctx, const float *in, const floa
         }
         f = slot_of(pool, k);
         fxx_get(pool, k, f->type < BRK_NFXT ? f->type : FXT_EMPTY, &xx);
-        mod_block(&runtime, k, n, xx.x);
+        brk_fx_modulation_block(&runtime, k, n, xx.x, f);
         slot_block(&runtime, &block, k, xx.x);
     }
     if (runtime.load->overload && (!runtime.load->level || runtime.load->blocks_remaining < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
