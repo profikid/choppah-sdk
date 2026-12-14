@@ -145,3 +145,8 @@ No DSP equations, buffer lengths, sample ordering, state reset paths, or effect 
 ## External FX slot stride follow-up
 
 The first overlay reduced the per-slot state by 48 bytes, but the public external-slot stride remained at 2,200 bytes. The follow-up changes `BRK_PAD_ST_BYTES` to 2,152 bytes and replaces the loose fit assertion with an exact `sizeof(slot_st_t)` assertion. This allows the six caller-owned external slot states to use the compact stride, saving another 288 bytes in FM-1's external pool allocation; the four embedded states already gain 192 bytes from the overlay. Expected aggregate source-layout reduction is 480 bytes across four embedded and six external states. CI and the FM-1 target ELF report must validate the exact ABI and final image before treating this as shipped RAM savings.
+
+
+## FX state overlay correction — TAPE requires concurrent storage
+
+The short-lived 2,152-byte slot overlay was reverted after a source-level lifetime audit found that TAPE uses both `fl[2][FL_LEN]` as its wow delay line and `eq[0][2]` as its head-bump filters in the same processing path. Those buffers cannot share storage. The correct slot layout keeps the delay line and EQ filters separate, restores `BRK_PAD_ST_BYTES` to 2,200, and adds an exact compile-time assertion that the private slot structure matches the public external-slot stride. The prior 48-byte-per-slot / 480-byte target saving was invalid and must not be reported as a valid optimization. This correction prioritizes DSP correctness over the apparent RAM reduction.
