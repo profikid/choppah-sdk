@@ -31,6 +31,7 @@ BRK_INL float eq_run(svf_t *s, const svf_c *c, const float *m, float x)
     return m[0] * x + m[1] * v1 + m[2] * v2;
 }
 
+/* Called from the sample renderer for each active slot; keep the complete kernel in audio RAM. */
 BRK_AUDIO_RAM void brk_fx_slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, uint32_t k, float *xl, float *xr)
 {
     fx_slot_state_pool_t *pool = runtime->slots;
