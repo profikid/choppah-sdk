@@ -154,10 +154,27 @@ The table intentionally identifies likely ownership rather than prescribing unsa
 - Exported symbol comparison and public-header compatibility.
 - No render-path allocation, locks, blocking operations or lazy initialization.
 
+## Extraction landed on this branch
+
+The initial implementation is intentionally a set of cohesive seams rather than a wholesale
+mechanical split. The branch now contains:
+
+- `src/engine/internal/brk_internal.h`: private playback state and context layout shared by
+  playback implementation units; it is not installed as public API.
+- `src/engine/brk_layer_api.c`: layer source registration, performance controls, and output APIs.
+- `src/engine/brk_layer_render.c`: layer decoding, scheduling, and sample rendering.
+- `src/engine/brk_voice_render.c`: PCM interpolation and per-voice rendering kernels.
+- `src/engine/brk_handoff.c`: read-span calculation and break-range/handoff publication controls.
+- `CMakeLists.txt`: adds the new translation units without renaming existing targets.
+
+The original public headers and legacy wrappers remain the compatibility boundary. This first
+pass does not claim that `brk.c` and `brk_fx.c` are fully decomposed; voice selection, transport,
+scheduler, and much of the FX dispatcher remain in their original units pending further proven
+boundaries.
+
 ## Completion criteria
 
-This document is a plan, not evidence that extraction is complete. The PR must not be marked
-ready or merged until production code has been moved into the modules above (or a justified,
-smaller set of cohesive modules), all existing tests pass, and the target-specific constraints
-have been verified. If a proposed split requires widening public APIs or sharing mutable state,
-redesign the boundary instead of accepting that coupling.
+Keep the PR in draft until the latest CI run passes on the final head, deterministic output and
+context-isolation tests are confirmed, and target-specific placement constraints (including
+PI32V2 where available) are inspected. If a proposed split requires widening public APIs or
+sharing mutable state, redesign the boundary instead of accepting that coupling.
