@@ -11,16 +11,6 @@
 #define c_exp2 brk_exp2f_c
 #define c_log2 brk_log2f_c
 #define c_tan_pi brk_tan_pi_c
-#if defined(__PI32V2__)
-#define BRK_AUDIO_RAM __attribute__((noinline, section(".app_ram")))
-#else
-#define BRK_AUDIO_RAM __attribute__((noinline))
-#endif
-#if defined(__clang__)
-#define BRK_SIZE_OPT __attribute__((minsize))
-#else
-#define BRK_SIZE_OPT
-#endif
 /* Block-rate settings and defaults favour size; the app's DSP units use -Os to fit the firmware image. */
 #if defined(__clang__)
 #define BRK_COLD __attribute__((noinline, minsize))
