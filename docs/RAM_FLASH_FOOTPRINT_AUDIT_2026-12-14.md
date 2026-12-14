@@ -90,3 +90,46 @@ A source-only estimate must be labelled as such. Never add repository WAV/source
 3. Prove whether default compatibility contexts are retained in FM-1 and other consumers.
 4. Quantify `slot_st_t` actual size and identify the largest mutually exclusive fields.
 5. Run one change at a time, compare target maps, then run audio and device acceptance tests.
+
+
+## Expanded source inventory and audit findings
+
+### Playback context
+
+- The public opaque context is backed by the private layout in `src/engine/internal/brk_internal.h`; `brk_engine_context_size()` and `brk_engine_context_alignment()` are the authoritative ABI queries. Its size is not safely inferred by adding individual members because padding/alignment and nested structs matter.
+- The context contains separate lifecycle, control, scheduler/timing, voice, layer, event-queue and handoff state. Queue capacities such as QLEN=32, CLK_MAX=32, EV_MAX=8, OVB=64, OV_CK=4096 and LY_NCK=192 are explicit memory/performance trade-offs; changing them needs overflow/concurrency tests.
+- `src/engine/brk.c` also defines a static default playback context for legacy entry points. If an application allocates a caller-owned context but still links/uses legacy wrappers, it may pay for both. Whether the default object is removed for a context-only consumer depends on compiler data-section granularity, archive extraction and linker garbage collection; verify with the final target map, not source inspection alone.
+
+### FX context and dominant state
+
+- `src/engine/brk_fx.c` defines `fx_engine_state_t`, returned in size by `brk_fx_context_size()`. It includes FX control, slot state, master/limiter state, overload state, reverb, DUB pool descriptors and routing.
+- The same translation unit defines a statically initialized `fx_engine` used by the legacy compatibility facade. Context-only consumers must prove that this default object is not retained alongside their caller-owned FX context. This is a high-priority link/map question because the object includes the reverb state and four saved slot states.
+- Each `slot_st_t` contains `float fl[2][256]`: **2,048 bytes per slot** for FLANGER/TAPE delay storage alone. Four embedded chain states plus six FM-1 caller-provided states can therefore reserve 20,480 bytes in these lines alone. The complete state also includes filters, envelopes, multiband state and RNG. The current 2,200-byte reservation per external state is a cap, not a measured target sizeof.
+- The fields are candidates for effect-family overlays because a slot runs one effect type at a time. That change needs a field-lifetime matrix and audio parity tests; do not overlay fields that are concurrently read by meters, tails or transitions.
+- Reverb uses one shared `reverb_state_t` with 18,017 int16 samples (**36,034 bytes**) plus indexes and scalar state. It is not one reverb allocation per slot.
+- DUB's `dub_pool_t` stores pointers and metadata; the large delay samples are supplied by the caller. Do not attribute caller-owned DUB line bytes to the SDK context size.
+
+### Build and component boundaries
+
+- CMake exposes separate static components for math, ADPCM, sample tools and the engine. The engine currently compiles compatibility wrappers/defaults alongside context APIs. Link-time dead stripping can only remove unused functions/data at the granularity emitted by the target compiler.
+- The SDK CI host build and AArch64 static-library build do not model the FM-1 PI32V2 ABI, linker script, platform pool or JieLi libraries. The added memory probe is explicitly labelled host ABI.
+- The host probe reports exact host sizes for playback context, FX context and public structs. Run the same executable/probe with the actual target toolchain as part of the FM-1 build to get meaningful target context sizes.
+
+## Follow-up audit matrix
+
+| Domain | Confirmed source facts | Next measurable question |
+|---|---|---|
+| Playback context | Opaque caller-owned context plus static legacy default | Does FM-1 retain both after SDK migration? Exact target context bytes? |
+| FX context | One reverb state, ten possible slot states, static legacy FX engine | Can context-only link drop default engine? Exact target sizeof and alignment? |
+| Per-slot FX | 2,048-byte float flanger/tape line per slot | Can mutually exclusive state be overlaid or line storage compacted without audible change? |
+| Reverb | 36,034-byte int16 delay memory | Can line lengths change while preserving full decay/tail and modulation? |
+| DUB | Caller-owned external line memory | Exact supported time, sample rate, and line split; any excess capacity? |
+| Queues | Fixed event/clock/layer queue capacities | Peak occupancy and overflow behavior on target? |
+| Flash | Four static libraries/components; target image not measured here | Per-object target map, LTO/GC behavior and largest retained code/tables? |
+
+## Measurement implementation added with this audit
+
+- `tools/memory_report.c` prints host ABI context sizes and public structure sizes.
+- `tools/memory_report.sh` captures host static-library section totals and largest symbols.
+- SDK CI archives the report as an artifact.
+- This host report is a reproducible baseline only; it is not a substitute for a PI32V2 ELF/map and runtime high-water report.
