@@ -17,7 +17,7 @@ The highest-value work is to make memory costs explicit and measurable, then red
 
 - `BRK_FX_SLOTS = 6`, `BRK_FX_SAVED = 4`, `BRK_PAD_V = 4`, therefore `BRK_FX_ALL = 10` and six slot states are external.
 - `BRK_PAD_ST_BYTES = 2200`; the FM-1 caller reserves `BRK_FX_POOL_ST * BRK_PAD_ST_BYTES = 6 * 2200 = 13,200 bytes`.
-- The SDK also embeds four `slot_st_t` states in its FX state pool. A compile-time assertion proves each state fits within 2,200 bytes, not its exact size.
+- The SDK also embeds four `slot_st_t` states in its FX state pool. A compile-time assertion proves each state is exactly 2,200 bytes.
 - The state structure carries storage for several effect families at once (including flanger/tape delay samples, EQ/filter state, multiband state and other effect state), even though a given slot runs one effect type at a time.
 
 **Opportunity:** measure actual `sizeof(slot_st_t)` on the target compiler, then evaluate effect-specific overlays/unions or smaller effect-state representations. Keep per-slot isolation and independent instances. Only claim savings from measured structure sizes and target map deltas.
@@ -135,16 +135,16 @@ A source-only estimate must be labelled as such. Never add repository WAV/source
 - This host report is a reproducible baseline only; it is not a substitute for a PI32V2 ELF/map and runtime high-water report.
 
 
-## Optimization 1 — mutually exclusive per-slot state overlay
+## Withdrawn optimization — per-slot state overlay
 
-Implemented on `optimize/fx-slot-state-overlay-2026-12`: the per-slot flanger/tape delay line (`float[2][256]`, 2,048 bytes) and the EQ state (`svf_t[3][2]`, 48 bytes because `svf_t` is two floats) now share a union. A slot runs exactly one effect type at a time, and these states are only accessed by their corresponding effect cases. The shared union therefore retains the 2,048-byte delay-line capacity while removing the additional 48-byte EQ allocation per slot. This is a source-layout saving of 48 bytes for each instantiated slot state; it is not a measured whole-device saving until the FM-1 target map confirms which slots are instantiated and retained. The separate `f[2]` filter state remains unchanged.
+The short-lived overlay of the flanger/tape delay line (`float[2][256]`) and EQ state (`svf_t[3][2]`) was reverted. Although the slot runs one effect type at a time, TAPE itself uses both the wow delay line and `eq[0][2]` head-bump filters concurrently. The two allocations therefore cannot share storage. No 48-byte-per-slot saving is valid. The current implementation keeps both arrays separate and asserts the complete `slot_st_t` size against the public 2,200-byte stride.
 
 No DSP equations, buffer lengths, sample ordering, state reset paths, or effect parameters were changed. Target audio parity and target ABI size checks are required before merge.
 
 
-## External FX slot stride follow-up
+## External FX slot stride correction
 
-The first overlay reduced the per-slot state by 48 bytes, but the public external-slot stride remained at 2,200 bytes. The follow-up changes `BRK_PAD_ST_BYTES` to 2,152 bytes and replaces the loose fit assertion with an exact `sizeof(slot_st_t)` assertion. This allows the six caller-owned external slot states to use the compact stride, saving another 288 bytes in FM-1's external pool allocation; the four embedded states already gain 192 bytes from the overlay. Expected aggregate source-layout reduction is 480 bytes across four embedded and six external states. CI and the FM-1 target ELF report must validate the exact ABI and final image before treating this as shipped RAM savings.
+The temporary 2,152-byte external-slot stride was reverted with the overlay. `BRK_PAD_ST_BYTES` is 2,200 bytes again, and `sizeof(slot_st_t) == BRK_PAD_ST_BYTES` is enforced at compile time. There is no external-pool reduction from this change.
 
 
 ## FX state overlay correction — TAPE requires concurrent storage
