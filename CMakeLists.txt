@@ -151,13 +151,13 @@ if(BUILD_TESTING)
     add_test(NAME choppah_sdk_context_only_smoke COMMAND choppah_sdk_context_only_smoke)
 
     add_executable(choppah_sdk_c_smoke tests/c_smoke.c)
-    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine)
+    target_link_libraries(choppah_sdk_c_smoke PRIVATE choppah::engine_context_only)
     add_test(NAME choppah_sdk_c_smoke COMMAND choppah_sdk_c_smoke)
 
     # Explicit ABI size probe. CI archives this host report; target consumers must run
     # the same probe with their real compiler/ABI before treating it as device memory.
     add_executable(choppah_sdk_memory_report tools/memory_report.c)
-    target_link_libraries(choppah_sdk_memory_report PRIVATE choppah::engine)
+    target_link_libraries(choppah_sdk_memory_report PRIVATE choppah::engine_context_only)
 
     # Full deterministic engine regression suite, carried over from the original host acceptance harness.
     # WAVs are written only into the build tree.
@@ -166,7 +166,7 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_engine_regression PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::engine choppah::sample_tools)
+    target_link_libraries(choppah_sdk_engine_regression PRIVATE choppah::engine_context_only choppah::sample_tools)
     add_test(NAME choppah_sdk_engine_regression
         COMMAND choppah_sdk_engine_regression ${CMAKE_CURRENT_BINARY_DIR}/engine-regression
     )
@@ -177,12 +177,12 @@ if(BUILD_TESTING)
         tests/engine/brk_synth.c
     )
     target_include_directories(choppah_sdk_contexts PRIVATE tests/engine)
-    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::engine)
+    target_link_libraries(choppah_sdk_contexts PRIVATE choppah::engine_context_only)
     add_test(NAME choppah_sdk_contexts COMMAND choppah_sdk_contexts)
 
     add_executable(choppah_sdk_cpp_smoke tests/cpp_smoke.cpp)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
-    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine)
+    target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine_context_only)
     add_test(NAME choppah_sdk_cpp_smoke COMMAND choppah_sdk_cpp_smoke)
 
     add_executable(choppah_sdk_adpcm_component tests/components/adpcm.c)
