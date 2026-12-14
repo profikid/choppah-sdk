@@ -243,7 +243,7 @@ int brk_voice_half_of(const brk_break_t *b, int32_t s) { return b->split && (uin
 
 /* the lane a key pressed goes to: the layer when lane 0 has a key of the other half (or the layer one of this
  * half), else lane 0 */
-static lane_t *lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s)
+lane_t *brk_voice_lane_for(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s)
 {
     int32_t a = ctx->voice.lanes[0].slice >= 0 ? ctx->voice.lanes[0].slice : ctx->voice.lanes[0].pending, l = ctx->voice.lanes[1].slice >= 0 ? ctx->voice.lanes[1].slice : ctx->voice.lanes[1].pending;
     if (!b->split)
