@@ -3566,7 +3566,7 @@ int main(int argc, char **argv)
     test_stop();
     test_stop_choke();
     test_delay_slices();
-    test_eq_tape();
+    test_eq();
     test_mb_clip();
     test_band_gate();
     test_mb_detail();
