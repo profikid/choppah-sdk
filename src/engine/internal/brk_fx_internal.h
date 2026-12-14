@@ -219,3 +219,12 @@ typedef struct {
 
 void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_state_t *block,
                               uint32_t slot, const float *extra, const brk_fxslot_t *render_slot);
+
+typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
+                 uint8_t pad_to[BRK_PAD_V]; const float *lay;
+                 /* ROUTE: the sources given, sorted by their slot: samples, slot, share through, DJ filter's state
+                  * (0: none), LOOPS or SHOTS (a pad's LAYER) */
+                 const float *sp[BRK_SRC]; uint8_t sa[BRK_SRC], ns, lay_m, djb; float sw[BRK_SRC], sd[BRK_SRC], pads, out;
+                 svf_t *sf[BRK_SRC]; } fx_q_t;
+void brk_fx_samples(const fx_q_t *q, const float *in, const float *thru, const float *echo,
+                    const float *verb, const float *post, float *left, float *right, uint32_t frames);
