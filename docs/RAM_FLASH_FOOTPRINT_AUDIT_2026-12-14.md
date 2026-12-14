@@ -1,0 +1,92 @@
+# SDK RAM and Flash Footprint Audit
+
+**Audit date:** 2026-12-14  
+**Repository:** `profikid/choppah-sdk`  
+**Audited baseline:** `main` at `b306a4917086b08423bea4288df86ad54617e272`  
+**Scope:** static/runtime RAM, flash image size, code/data placement, allocation ownership, and opportunities to reduce memory without changing sound or product behaviour.
+
+## Executive summary
+
+This is a source-level audit, not a measured target-device memory report. The repository currently has host CMake tests, but the audit did not execute a JieLi/PI32V2 device build or inspect a final linker map. No savings are claimed until measured on the FM-1 target.
+
+The highest-value work is to make memory costs explicit and measurable, then reduce fixed reservations and duplicate ownership where the product contract permits. Do not reduce audio buffers, delay/reverb lines, or voice counts merely because they are large: they are user-visible DSP capacity.
+
+## Confirmed source-level findings
+
+### 1. FX state is deliberately reserved for every chain slot and pad voice
+
+- `BRK_FX_SLOTS = 6`, `BRK_FX_SAVED = 4`, `BRK_PAD_V = 4`, therefore `BRK_FX_ALL = 10` and six slot states are external.
+- `BRK_PAD_ST_BYTES = 2200`; the FM-1 caller reserves `BRK_FX_POOL_ST * BRK_PAD_ST_BYTES = 6 * 2200 = 13,200 bytes`.
+- The SDK also embeds four `slot_st_t` states in its FX state pool. A compile-time assertion proves each state fits within 2,200 bytes, not its exact size.
+- The state structure carries storage for several effect families at once (including flanger/tape delay samples, EQ/filter state, multiband state and other effect state), even though a given slot runs one effect type at a time.
+
+**Opportunity:** measure actual `sizeof(slot_st_t)` on the target compiler, then evaluate effect-specific overlays/unions or smaller effect-state representations. Keep per-slot isolation and independent instances. Only claim savings from measured structure sizes and target map deltas.
+
+### 2. Reverb owns a fixed internal delay-memory array
+
+The Dattorro reverb's `RV_MEM` formula resolves to **18,017 int16 samples = 36,034 bytes** of delay memory, before its scalar state and alignment. The implementation describes this as one shared reverb engine, not one reverb per slot.
+
+**Opportunity:** preserve current decay/pre-delay and sound. Explore whether any line capacity is over-provisioned relative to supported parameter ranges; validate with tail, modulation, freeze/edge and audio regression tests. Do not shorten lines based on a nominal setting alone.
+
+### 3. DUB delay storage is caller-owned
+
+The SDK's `dub_pool_t` references caller-provided sample memory. The FM-1 currently supplies one 30,720-sample int16 buffer (61,440 bytes) split between the chain and DUB pad paths.
+
+**Opportunity:** verify the actual maximum delay time, stereo/mono representation, sample rate and safety margins. Consider reducing only if a proven maximum-use calculation and listening/regression tests show no supported setting is lost.
+
+### 4. Playback contexts are caller-owned and allocation-free
+
+`brk_engine_context_size()` and `brk_engine_context_alignment()` expose the exact allocation contract; init/reset/render do not allocate. The implementation also retains a static legacy default context for compatibility.
+
+**Opportunity:** measure the context size and inspect whether the target firmware links both the legacy default context and an explicitly allocated context. If the legacy facade is not needed by a consumer, split compatibility code/state so linker garbage collection can remove it. Do not create a second context unnecessarily.
+
+### 5. Static compatibility state and context APIs need a whole-image audit
+
+The SDK retains a static default FX engine state while also exposing caller-owned FX contexts. Verify whether both are retained in each consumer image and whether the application uses one API family consistently. The source-level existence of a static object does not prove it survives section garbage collection; inspect the map and symbols.
+
+### 6. Build configuration and dead stripping are not yet an SDK guarantee
+
+The SDK CMake target builds a static engine library and independently linkable math, ADPCM and sample-tools components. The target does not currently publish a target-device size report or a linker-map regression gate.
+
+**Opportunity:** add a reproducible embedded-consumer size job using the exact JieLi compiler, flags, linker script and libraries used by FM-1. Report section totals and largest symbols. Keep host test sizes separate from device numbers.
+
+## Prioritized opportunities
+
+| Priority | Area | Why it matters | Required evidence |
+|---|---|---|---|
+| P0 | Target build/map baseline | Without it, savings are guesses | ELF/map, `.text/.rodata/.data/.bss`, load/run addresses, largest symbols |
+| P1 | Duplicate legacy/default contexts | May retain a second large state graph | Symbol/map proof and link variants |
+| P1 | FX slot state representation | Up to 22,000 bytes reserved across ten slot states, including external pool | Target `sizeof`, active effect matrix, audio parity |
+| P1 | Reverb line capacity | 36,034 bytes of fixed int16 storage | Parameter-bound proof and tail regression |
+| P2 | DUB buffer capacity | Consumer-owned 61,440-byte FM-1 allocation | Maximum-time and audio validation |
+| P2 | Context structure fields | Context size scales with every instance | Per-field size report and ownership/lifetime review |
+| P3 | Constants/tables/strings | May contribute to flash and RAM depending on placement | Linker map and symbol section placement |
+
+## Required measurement protocol
+
+For each candidate firmware build, capture:
+
+1. Exact SDK commit, firmware commit, toolchain version, compiler/linker flags and linker script.
+2. Final ELF, map file, firmware package byte count, and section totals: flash load image, `.text`, `.rodata`, `.data`, `.bss`, custom RAM sections and stack/heap reservations.
+3. Largest symbols by section and size; specifically both default contexts, FX state, reverb memory, DUB memory, PCM, UI caches and Bluetooth/platform objects.
+4. Runtime high-water marks for stack and heap where supported; pool usage/free margin; peak audio/render stack.
+5. Before/after deltas from the same toolchain and configuration. Report absolute bytes and percentages.
+6. Host regression tests plus target build, installable image validation, and audio behaviour checks.
+
+A source-only estimate must be labelled as such. Never add repository WAV/source-file sizes to firmware RAM totals. Never treat a file's Git blob size as its loaded image size.
+
+## Guardrails
+
+- No heap allocation in audio render paths.
+- Preserve current sound, effect independence, supported FX slot/pad count, delay/reverb behaviour, playback and layer voice counts, and external source lifetime rules.
+- No removal of public SDK APIs or compatibility behaviour as a side effect of a memory optimization.
+- Do not reduce buffers until capacity limits and worst-case concurrency are documented.
+- Keep changes independently reviewable and measured; do not combine speculative refactors with memory-saving claims.
+
+## Recommended follow-up
+
+1. Add target ELF/map and section/symbol reporting to the embedded consumer build.
+2. Record exact `brk_engine_context_size()`, alignment and `brk_fx_context_size()` for the target ABI.
+3. Prove whether default compatibility contexts are retained in FM-1 and other consumers.
+4. Quantify `slot_st_t` actual size and identify the largest mutually exclusive fields.
+5. Run one change at a time, compare target maps, then run audio and device acceptance tests.
