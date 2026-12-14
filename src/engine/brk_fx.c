@@ -702,7 +702,7 @@ BRK_COLD static void slot_block(fx_runtime_context_t *runtime, fx_block_state_t 
         block->reverb_taken = 1;
         c->a = 0.25f + 0.72f * p0;
         c->b = 0.0005f + 0.7f * p1;
-        c->g = (float)(uint32_t)(p2 * (float)(RV_PRE - 2u));
+        c->g = (float)(uint32_t)(p2 * (float)(BRK_RV_PRE - 2u));
         r->width = x0;                  /* the extras straight into the plate (there is one) */
         r->lc = x1 > 0.005f ? brk_clampf(6.2832f * 20.0f * c_exp2(x1 * 4.907f) / 22050.0f, 0.0f, 0.5f) : 0.0f;
         r->exc = (float)BRK_RV_EXC * x2;
