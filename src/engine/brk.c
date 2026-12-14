@@ -904,31 +904,7 @@ static void dbl_hit(brk_engine_context_t *ctx, const brk_break_t *b)
     ctx->voice.lanes[0].pitch = 0.0f;
     trigger(ctx, b, fold(ctx, b, s), rev);
     ctx->repeat.step_pitch = (float)p->pitch;
-}
-
-static uint32_t glt_hash(uint32_t x)
-{
-    x ^= x >> 16;
-    x *= 0x7FEB352Du;
-    x ^= x >> 15;
-    x *= 0x846CA68Bu;
-    return x ^ (x >> 16);
-}
-
-BRK_COLD uint32_t brk_glitch_parts(uint32_t w)
-{
-    return 16u >> ((w & 255u) % BRK_GLT_GRIDS); /* one default_context.scheduler.bar; bit 8 is MODE, not the legacy length */
-}
-
-BRK_COLD uint32_t brk_glitch_kind(uint32_t w, uint32_t part)
-{
-    uint32_t amt = (w >> 16) & 255u, h = glt_hash(((w >> 24) & 255u) * 0x9E3779B1u + part * 0x85EBCA77u + 0x2545F491u);
-    if (h % 100u >= amt)
-        return GK_CLEAN;
-    return 1u + (h >> 8) % (BRK_GK - 1u);
-}
-
-/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
+}/* GLITCH: nothing else owns the voice (a roll, TAPE STOP, DOUBLE, a key looping or waiting) */
 static int glt_free(brk_engine_context_t *ctx)
 {
     return !(ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
@@ -2522,42 +2498,8 @@ void brk_engine_context_reset(brk_engine_context_t *ctx)
 {
     if (ctx)
         brk_init_ctx(ctx);
-}
-
-BRK_COLD void brk_padset_defaults(brk_padset_t *p)
-{
-    p->roll_div[0] = 1u;                 /* the three roll pads: 1/8, 1/16, 1/32 */
-    p->roll_div[1] = 2u;
-    p->roll_div[2] = 3u;
-    p->dbl_mode = DBL_CHOP;
-    p->gate_div = 1u;
-    p->roll_level = 100u;
-    p->dbl_rate = 0u;                    /* 2X */
-    p->stop_mode = STOP_TAPE;
-    p->roll_decay = 0.0f;
-    p->roll_pitch = 0.0f;
-    p->rev_speed = 1.0f;
-    p->dbl_pitch = 0.0f;
-    p->half_speed = 0.5f;
-    p->stop_beats = 1.0f;
-    p->spin_steps = 1.0f;
-    p->gate_len = 0.5f;
-    p->rnd_amount = 1.0f;
-    p->rnd_pitch = 0.0f;
-}
-
-BRK_COLD void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p) { ctx->control.padset = *p; }
-BRK_COLD void brk_padset(const brk_padset_t *p) { brk_padset_ctx(&default_context, p); }
-
-BRK_COLD void brk_slicefx_defaults(brk_slicefx_t *f)
-{
-    f->type = SLX_OFF;
-    f->amount = 50u;
-    f->tone = 30u;
-    f->level = 100u;
-}
-
-BRK_COLD void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f)
+}BRK_COLD void brk_padset_ctx(brk_engine_context_t *ctx, const brk_padset_t *p) { ctx->control.padset = *p; }
+BRK_COLD void brk_padset(const brk_padset_t *p) { brk_padset_ctx(&default_context, p); }BRK_COLD void brk_slicefx_ctx(brk_engine_context_t *ctx, uint32_t slice, const brk_slicefx_t *f)
 {
     slxword_t u;
     if (slice >= BRK_KEYS)
@@ -2572,17 +2514,7 @@ void brk_sends_ctx(brk_engine_context_t *ctx, float *echo, float *verb)
     ctx->voice.send_echo = echo;
     ctx->voice.send_verb = verb;
 }
-void brk_sends(float *echo, float *verb) { brk_sends_ctx(&default_context, echo, verb); }
-
-BRK_COLD void brk_keyset_defaults(brk_keyset_t *k)
-{
-    k->len = 3u;                         /* one slice */
-    k->pitch = 0;
-    k->start = 0u;
-    k->mode = KEY_LOOP;
-}
-
-BRK_COLD void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, const brk_keyset_t *k)
+void brk_sends(float *echo, float *verb) { brk_sends_ctx(&default_context, echo, verb); }BRK_COLD void brk_keyset_ctx(brk_engine_context_t *ctx, uint32_t key, const brk_keyset_t *k)
 {
     keyword_t u;
     if (key >= BRK_KEYS)
