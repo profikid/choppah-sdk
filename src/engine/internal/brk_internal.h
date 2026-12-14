@@ -87,6 +87,7 @@ typedef struct {
     float amp, amp_to, amp_step;
     int32_t slice;
     uint8_t active, loop;
+    uint8_t choke_bypass;                /* manually played white-key slices stay audible over CHOKE */
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
     float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
     float gate_left;                     /* the gate: the break's samples left before it fades (< 0: no gate) */
