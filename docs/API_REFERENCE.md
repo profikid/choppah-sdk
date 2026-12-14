@@ -7,12 +7,12 @@ declarations, comments, constants, types, ownership rules and C/C++ linkage deta
 
 | Header | Contents |
 | --- | --- |
-| [`adpcm.h`](../include/choppah/engine/adpcm.h) | Public declarations and header-level contract comments. |
-| [`brk.h`](../include/choppah/engine/brk.h) | Public declarations and header-level contract comments. |
-| [`brk_context.h`](../include/choppah/engine/brk_context.h) | Public declarations and header-level contract comments. |
-| [`brk_fx.h`](../include/choppah/engine/brk_fx.h) | Public declarations and header-level contract comments. |
-| [`brk_math.h`](../include/choppah/engine/brk_math.h) | Public declarations and header-level contract comments. |
-| [`brk_split.h`](../include/choppah/engine/brk_split.h) | Public declarations and header-level contract comments. |
+| [adpcm.h](../include/choppah/engine/adpcm.h) | Public declarations and header-level contract comments. |
+| [brk.h](../include/choppah/engine/brk.h) | Public declarations and header-level contract comments. |
+| [brk_context.h](../include/choppah/engine/brk_context.h) | Public declarations and header-level contract comments. |
+| [brk_fx.h](../include/choppah/engine/brk_fx.h) | Public declarations and header-level contract comments. |
+| [brk_math.h](../include/choppah/engine/brk_math.h) | Public declarations and header-level contract comments. |
+| [brk_split.h](../include/choppah/engine/brk_split.h) | Public declarations and header-level contract comments. |
 
 ## Integration contract
 
