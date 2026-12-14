@@ -402,3 +402,5 @@ void brk_dbl_hit(brk_engine_context_t *ctx, const brk_break_t *break_info);
 void brk_on_step(brk_engine_context_t *ctx, const brk_break_t *break_info);
 void brk_pads_changed(brk_engine_context_t *ctx, const brk_break_t *break_info,
                       uint32_t pads, float step_samples);
+
+extern const float BRK_ROLL_STEPS[BRK_ROLL_DIVS];
