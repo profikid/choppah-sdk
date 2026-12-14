@@ -75,7 +75,6 @@ if(NOT MSVC)
 endif()
 
 # The only supported engine target uses caller-owned playback and FX contexts.
-target_compile_definitions(choppah_engine PRIVATE CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT=1)
 
 install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine
     EXPORT ChoppahSDKTargets
