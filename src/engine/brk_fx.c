@@ -722,7 +722,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
                 want = 1.0f - want;
         } else {                         /* STEP, SLICE: each hit opens it for 5 ms, then it lets go */
             while (s->fx.bgate.mb_n < c->ntg && c->tg[s->fx.bgate.mb_n] <= block->sample_index) {
-                s->fx.mbcomp.mb_n++;
+                s->fx.bgate.mb_n++;
                 s->fx.bgate.w = 221u;
             }
             want = s->fx.bgate.w ? 1.0f : 0.0f;
