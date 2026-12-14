@@ -65,6 +65,8 @@ static brk_fx_context_t *test_fx;
 #define brk_fx_watch(...) brk_fx_watch_ctx(test_fx, __VA_ARGS__)
 #define brk_fx_meter(...) brk_fx_meter_ctx(test_fx, __VA_ARGS__)
 #define brk_fx_overload() brk_fx_overload_ctx(test_fx)
+#define brk_reset() brk_reset_ctx(test_engine)
+#define brk_ly_clear() brk_ly_clear_ctx(test_engine)
 #define brk_fx_shed() brk_fx_shed_ctx(test_fx)
 #define brk_roles(...) brk_roles_ctx(test_engine, __VA_ARGS__)
 #define brk_drum_lanes(...) brk_drum_lanes_ctx(test_engine, __VA_ARGS__)
@@ -3658,14 +3660,14 @@ int main(int argc, char **argv)
     void *engine_memory = aligned_storage(brk_engine_context_size(), brk_engine_context_alignment(), &engine_allocation);
     void *fx_memory = aligned_storage(brk_fx_context_size(), brk_fx_context_alignment(), &fx_allocation);
     if (!engine_memory || !fx_memory) {
-        fputs("engine regression: context allocation failed\\n", stderr);
+        fputs("engine regression: context allocation failed\n", stderr);
         free(engine_allocation); free(fx_allocation);
         return 2;
     }
     test_engine = brk_engine_context_init(engine_memory, brk_engine_context_size());
     test_fx = brk_fx_context_init(fx_memory, brk_fx_context_size());
     if (!test_engine || !test_fx) {
-        fputs("engine regression: context initialization failed\\n", stderr);
+        fputs("engine regression: context initialization failed\n", stderr);
         free(engine_allocation); free(fx_allocation);
         return 2;
     }
