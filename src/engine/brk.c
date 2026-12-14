@@ -26,14 +26,13 @@ const float BRK_KEY_SLICES[BRK_KEY_LENS] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0
 const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u, 7u};
 const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};   /* vel: 1..16 (16 full) */
 /* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
-#define K0 (&default_context.voice.lanes[0])
-#define K1 (&default_context.voice.lanes[1])
 /* MIDI clock */
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
  * jump starts from the mark before it (every OV_CK, all the loops' marks in default_context.layer.checkpoints) */
 
-/* Default compatibility context for legacy brk_* calls. Public callers may create additional instances through brk_engine_context_init(). */
+#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
+/* Default compatibility context for legacy brk_* calls. Context-only consumers omit this entire state graph. */
 #define BRK_ENGINE_CONTEXT_INITIALIZER(owner) { \
     .lifecycle = {.mute_gain = 1.0f}, \
     .control = { \
@@ -72,6 +71,7 @@ static brk_engine_context_t default_context = BRK_ENGINE_CONTEXT_INITIALIZER(def
 brk_engine_context_t *const brk_default_context_ptr = &default_context;
 
 #undef BRK_ENGINE_CONTEXT_INITIALIZER
+#endif /* !CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT */
 
 typedef struct { char prefix; brk_engine_context_t context; } brk_context_alignment_probe_t;static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
 {
@@ -586,7 +586,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
     brk_scheduler_begin_step(ctx, b);
     if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
-        key_snapped(ctx, K1, b);              /* the layer's snap point (the pads leave it alone) */
+        key_snapped(ctx, &ctx->voice.lanes[1], b);              /* the layer's snap point (the pads leave it alone) */
     if ((ctx->dbl.arm || ctx->dbl.on) && DBL_HELD(ctx) && dbl_free(ctx)) {   /* DOUBLE: R hits a ctx->scheduler.step */
         uint32_t r = 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
         ctx->dbl.arm = 0u;
@@ -612,7 +612,7 @@ static void on_step(brk_engine_context_t *ctx, const brk_break_t *b)
         return;
     p = &ctx->control.pattern[ctx->scheduler.step];
     if (ctx->voice.lanes[0].pending != BRK_NO_SLICE && ctx->voice.lanes[0].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[0].pending_at) {   /* the snap */
-        key_snapped(ctx, K0, b);
+        key_snapped(ctx, &ctx->voice.lanes[0], b);
         if (ctx->repeat.roll_arm)
             roll_begin(ctx, b);
         return;
@@ -1231,7 +1231,6 @@ static const brk_break_t *swap_now(brk_engine_context_t *ctx)
     return ctx->lifecycle.current_break;
 }
 const brk_break_t *brk_get_break_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.current_break; }
-const brk_break_t *brk_get_break(void) { return brk_get_break_ctx(&default_context); }
 BRK_COLD void brk_play_ctx(brk_engine_context_t *ctx, int on)
 {
     if (on && !ctx->control.playing)
