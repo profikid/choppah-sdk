@@ -140,3 +140,8 @@ A source-only estimate must be labelled as such. Never add repository WAV/source
 Implemented on `optimize/fx-slot-state-overlay-2026-12`: the per-slot flanger/tape delay line (`float[2][256]`, 2,048 bytes) and the EQ state (`svf_t[3][2]`, 48 bytes because `svf_t` is two floats) now share a union. A slot runs exactly one effect type at a time, and these states are only accessed by their corresponding effect cases. The shared union therefore retains the 2,048-byte delay-line capacity while removing the additional 48-byte EQ allocation per slot. This is a source-layout saving of 48 bytes for each instantiated slot state; it is not a measured whole-device saving until the FM-1 target map confirms which slots are instantiated and retained. The separate `f[2]` filter state remains unchanged.
 
 No DSP equations, buffer lengths, sample ordering, state reset paths, or effect parameters were changed. Target audio parity and target ABI size checks are required before merge.
+
+
+## External FX slot stride follow-up
+
+The first overlay reduced the per-slot state by 48 bytes, but the public external-slot stride remained at 2,200 bytes. The follow-up changes `BRK_PAD_ST_BYTES` to 2,152 bytes and replaces the loose fit assertion with an exact `sizeof(slot_st_t)` assertion. This allows the six caller-owned external slot states to use the compact stride, saving another 288 bytes in FM-1's external pool allocation; the four embedded states already gain 192 bytes from the overlay. Expected aggregate source-layout reduction is 480 bytes across four embedded and six external states. CI and the FM-1 target ELF report must validate the exact ABI and final image before treating this as shipped RAM savings.
