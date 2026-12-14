@@ -75,23 +75,25 @@ typedef struct {
 /* a slot's own state: each slot has its own, so two of an effect never share (cleared when its effect changes) */
 typedef struct {
     uint8_t type;                        /* the effect this state is for */
-    svf_t f[2];                          /* FILTER */
-    float hz_s;                          /* FILTER: the cutoff, smoothed */
-    float ph, ph2;                       /* RING, FLANGER, TREMOLO: phases */
-    float hold[2], hph;                  /* CRUNCH: held samples, the rate's phase */
-    float lp[2];                         /* DRIVE: its tone */
-    float env, gr;                       /* PUNCH: the level followed, the gain */
+    float ph, ph2;                       /* RING, FLANGER, TREMOLO: phases shared across these modulators */
     union {
-        float fl[2][FL_LEN];             /* FLANGER delay line */
-        svf_t eq[3][2];                  /* EQ: three bands; MULTIBAND: eq[0] high split */
-    };
-    uint32_t w;
-    float mb_env[3], mb_g[3];            /* MULTIBAND: each band's level followed, its gain */
-    uint32_t mb_n;                       /* (its gains are worked out every fourth sample) */
-    float hp[2];                         /* the extras' own: DRIVE's low cut (lp-subtracted), PUNCH's side-chain;
-                                          * BAND GATE: f[] its key band (left, right), env the band's level, gr the
-                                          * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
-    uint32_t rng;                        /* CRUNCH's dither */
+        struct {                         /* FILTER: two stages can run in cascade */
+            svf_t f[2], eq[2];
+            float hz_s;
+        } filter;
+        struct { float hph, hold[2], lp[2]; uint32_t rng; } crunch;
+        struct { float lp[2], hp[2]; } drive;
+        struct { float env, gr, hp[2]; } punch;
+        struct { float fl[2][FL_LEN]; uint32_t w; } flanger;
+        struct { svf_t eq[3][2]; } eq;
+        struct {
+            svf_t f[2], eq[2];
+            float mb_env[3], mb_g[3];
+            uint32_t mb_n;
+        } mbcomp;
+        struct { svf_t f[2]; float env, gr; uint32_t w, mb_n; } bgate;
+        struct { float lp[2]; } tremolo;
+    } fx;
 } slot_st_t;
 typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
 /* Per-slot modulator state. */
