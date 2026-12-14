@@ -4,6 +4,10 @@ Portable C99 break engine for CHOPPAH device applications.
 
 > **API policy:** the public runtime API is frozen at the caller-owned playback/FX context boundary. The legacy singleton/default-instance API has been removed and must not return. This is an API-surface freeze, not a freeze on CHOPPAH firmware, CHOPPAH Boy, or Hub development. See [API freeze policy](docs/API_FREEZE_POLICY.md).
 
+## Coding agents
+
+Repository-specific rules for Codex, Claude Code and other agents are in [AGENTS.md](AGENTS.md). Start there before changing the SDK.
+
 ## What it is
 
 The SDK contains the shared audio engine: break playback, musical processing, effects, DSP math, split/sample-preparation helpers and IMA ADPCM decoding. It is designed to be embedded by device applications.
