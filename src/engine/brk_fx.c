@@ -81,12 +81,9 @@ typedef struct {
     float hold[2], hph;                  /* CRUNCH: held samples, the rate's phase */
     float lp[2];                         /* DRIVE: its tone */
     float env, gr;                       /* PUNCH: the level followed, the gain */
-    union {
-        float fl[2][FL_LEN];             /* FLANGER; TAPE's wow */
-        svf_t eq[3][2];                  /* EQ: low, mid, high, left and right; TAPE: eq[0] its head bump;
-                                          * MULTIBAND: eq[0] the high band's split (f: the low's) */
-    } fx;                                /* one effect per slot: the delay line and EQ filters never coexist */
+    float fl[2][FL_LEN];             /* FLANGER and TAPE's wow delay line */
     uint32_t w;
+    svf_t eq[3][2];                     /* EQ: low, mid, high; TAPE: eq[0] head bump; MULTIBAND: eq[0] high split */
     float mb_env[3], mb_g[3];            /* MULTIBAND: each band's level followed, its gain */
     uint32_t mb_n;                       /* (its gains are worked out every fourth sample) */
     float hp[2];                         /* the extras' own: DRIVE's low cut (lp-subtracted), PUNCH's side-chain;
@@ -94,8 +91,7 @@ typedef struct {
                                           * gate (0 closed .. 1 open), w its hold left, mb_n its next hit */
     uint32_t rng;                        /* CRUNCH's dither, TAPE's hiss */
 } slot_st_t;
-typedef char slot_fx_overlay_keeps_line[sizeof(((slot_st_t *)0)->fx) == sizeof(float[2][FL_LEN]) ? 1 : -1];
-typedef char slot_fx_eq_fits_line[sizeof(((slot_st_t *)0)->fx.eq) <= sizeof(((slot_st_t *)0)->fx.fl) ? 1 : -1];
+typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
 /* Per-slot modulator state. */
 typedef struct {
     float ph, sh, env, mod;
@@ -941,7 +937,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
             yr = soft(yr * c->q[0]) * c->q[1];
         }
         for (j = 0; j < n2; j++) {
-            svf_t *fs = j ? s->fx.eq[0] : s->f;
+            svf_t *fs = j ? s->eq[0] : s->f;
             float il = yl, ir = yr;
             float hl = svf_run(&fs[0], &c->c, il, &lp), lpl = lp;
             float hr = svf_run(&fs[1], &c->e[0], ir, &lp), lpr = lp;
@@ -1005,7 +1001,7 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, fx_block_state_t *block, ui
     case FXT_FLANGER: {                  /* 9 samples + the depth's sweep, the right a quarter turn behind */
         float dl = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph));
         float dr = c->q[0] + c->b * (0.5f + 0.5f * brk_sin_turns(s->ph + c->q[1]));
-        float rl = fl_read(s->fx.fl[0], s->w, dl), rr = fl_read(s->fx.fl[1], s->w, dr);
+        float rl = fl_read(s->fl[0], s->w, dl), rr = fl_read(s->fx.fl[1], s->w, dr);
         s->fx.fl[0][s->w] = yl + rl * c->g;
         s->fx.fl[1][s->w] = yr + rr * c->g;
         s->w = (s->w + 1u) % FL_LEN;
