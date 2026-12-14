@@ -132,9 +132,10 @@ static void brk_context_defaults(brk_engine_context_t *ctx)
 }
 
 size_t brk_engine_context_size(void) { return sizeof(brk_engine_context_t); }
-size_t brk_engine_context_alignment(void) { return offsetof(brk_context_alignment_probe_t, context); }/* Guard and rebase fields are part of default_context.handoff above. */
+size_t brk_engine_context_alignment(void) { return offsetof(brk_context_alignment_probe_t, context); }
 
-/* 4-point Hermite (PRD E-1) */static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
+
+static float step_len(const brk_engine_context_t *ctx)              /* a 16th at the tempo, in samples */
 {
     float t = brk_clampf(ctx->control.tempo, 40.0f, 300.0f);
     return (float)BRK_SR * 60.0f / (t * 4.0f) * ctx->timing.sync_rate;
@@ -845,19 +846,7 @@ static void pads_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32
             c->amp_step = c->amp / FADE_OUT + 1e-6f;
         }
     }
-}
-
-static inline float grain_at(brk_engine_context_t *ctx, const brk_break_t *b, float p)   /* (round the break: a loop's grains run on) */
-{
-    float n = (float)b->len;
-    if (p >= n)
-        p -= n;
-    else if (p < 0.0f)
-        p += n;
-    return hermite(ctx, b, p);
-}
-
-/* one sample of a voice: inc its speed, pf the pitch to read it at (1: as it runs). KEEP LENGTH with a pitch: two
+}/* one sample of a voice: inc its speed, pf the pitch to read it at (1: as it runs). KEEP LENGTH with a pitch: two
  * grains half a cycle apart, each a triangle (the two sum to one), each reading pf times as fast from where the voice
  * was when it began; a grain begins again at the foot of its triangle, so nothing clicks */static const brk_break_t *swap_now(brk_engine_context_t *ctx);
 
