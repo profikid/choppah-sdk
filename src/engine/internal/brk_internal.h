@@ -367,9 +367,10 @@ void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint
 void brk_scheduler_begin_step(brk_engine_context_t *ctx, const brk_break_t *b);
 int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *b, const brk_step_t *step, int *reverse);
 
-/* Read-only handle to the legacy default playback context, owned by brk.c. */
-
+#ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
+/* Read-only handle to the legacy default playback context, owned by the compatibility facade. */
 extern brk_engine_context_t *const brk_default_context_ptr;
+#endif
 
 
 int32_t brk_fold_slice(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s);
