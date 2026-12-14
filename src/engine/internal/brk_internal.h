@@ -369,7 +369,7 @@ int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *
 
 #ifndef CHOPPAH_NO_LEGACY_DEFAULT_CONTEXT
 /* Read-only handle to the legacy default playback context, owned by the compatibility facade. */
-extern brk_engine_context_t *const brk_default_context_ptr;
+
 #endif
 
 
