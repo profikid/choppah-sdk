@@ -125,6 +125,9 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
             ctx->voice.lanes[j].n = 0u;
         }
     }
+    ctx->control.stretch = 1.0f;          /* brk_engine_context_reset must leave Stretch bypassed */
+    ctx->control.half_mode = 0u;
+    ctx->control.half_pitch = 0;
     ctx->control.half_request = ctx->split.active_half = -1;
     ctx->scheduler.bar = ctx->scheduler.held_mask = ctx->scheduler.pads_now = ctx->control.pads = 0u;
     ctx->control.playing = 0;
