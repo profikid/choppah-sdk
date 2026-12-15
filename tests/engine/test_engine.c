@@ -1988,7 +1988,7 @@ static void test_stretch(void)
     brk_set_break(&tone);
     brk_tempo(120.0f);
     brk_pitch(12.0f);                    /* Stretch must preserve source pitch, not inherit pitch-shift */
-    brk_pitch_mode(1, 30.0f);
+    brk_pitch_mode(0, 30.0f);        /* Stretch must override SPEED's repitch too */
     brk_padset_defaults(&pads);
     pads.dbl_rate = 6u;                 /* the pad's 8x setting */
     brk_padset(&pads);
