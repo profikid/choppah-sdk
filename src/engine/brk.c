@@ -92,7 +92,21 @@ BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_
         ctx->control.pads |= 1u << pad;
     else
         ctx->control.pads &= ~(1u << pad);
-}BRK_COLD void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents) { ctx->control.jog += detents; }BRK_COLD void brk_half_mode_ctx(brk_engine_context_t *ctx, int mode) { ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 2 ? 2 : mode); if (ctx->control.pads & (1u << PAD_HALF)) ctx->control.stretch = ctx->control.half_mode == 2u ? (float)(2u + (ctx->control.padset.dbl_rate > 6u ? 6u : ctx->control.padset.dbl_rate)) : 1.0f; }BRK_COLD void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch) { ctx->control.half_pitch = (int8_t)(pitch < -12 ? -12 : pitch > 12 ? 12 : pitch); }BRK_COLD void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.glitch_config = word; }BRK_COLD void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice) { ctx->event.chromatic_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }BRK_COLD void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, int pitch, int down)
+}BRK_COLD void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents) { ctx->control.jog += detents; }BRK_COLD void brk_half_mode_ctx(brk_engine_context_t *ctx, int mode)
+{
+    uint8_t old = ctx->control.half_mode;
+    ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 2 ? 2 : mode);
+    if (ctx->control.pads & (1u << PAD_HALF)) {
+        ctx->control.stretch = ctx->control.half_mode == 2u ?
+                               (float)(2u + (ctx->control.padset.dbl_rate > 6u ? 6u : ctx->control.padset.dbl_rate)) : 1.0f;
+        if (old != ctx->control.half_mode) {
+            ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0u);
+            ctx->dbl.arm = (uint8_t)(ctx->control.half_mode == 1u && ctx->control.playing);
+            if (ctx->control.half_mode != 1u)
+                ctx->dbl.on = ctx->dbl.remaining = 0u;
+        }
+    }
+}BRK_COLD void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch) { ctx->control.half_pitch = (int8_t)(pitch < -12 ? -12 : pitch > 12 ? 12 : pitch); }BRK_COLD void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word) { ctx->control.glitch_config = word; }BRK_COLD void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice) { ctx->event.chromatic_sample = slice >= 0 && slice < (int)BRK_MAX_SLICES ? slice : -1; }BRK_COLD void brk_chromatic_key_ctx(brk_engine_context_t *ctx, int key, int pitch, int down)
 {
     chrom_ev_t *e;
     if (key < 0 || key >= 27 || ctx->event.chromatic_write - ctx->event.chromatic_read >= QLEN)
