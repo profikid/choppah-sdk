@@ -38,6 +38,16 @@ set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
 choppah_configure_library(choppah_sample_tools)
 target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 
+# CHOPPAH's packs read: bytes in, checked views out. It stands beside the engine and links only the ADPCM decoder.
+add_library(choppah_pack STATIC src/pack/pack.c src/pack/pack_meta.c)
+add_library(choppah::pack ALIAS choppah_pack)
+set_target_properties(choppah_pack PROPERTIES EXPORT_NAME pack)
+choppah_configure_library(choppah_pack)
+target_link_libraries(choppah_pack PUBLIC choppah::adpcm)
+if(NOT MSVC)
+    target_link_libraries(choppah_pack PUBLIC m)
+endif()
+
 # One supported engine target: explicit caller-owned playback and FX contexts only.
 add_library(choppah_engine STATIC
     src/engine/brk.c
@@ -74,12 +84,12 @@ if(NOT MSVC)
     target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_engine
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_pack choppah_engine
     EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(DIRECTORY include/choppah/engine
+install(DIRECTORY include/choppah/engine include/choppah/pack
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/choppah
 )
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/ChoppahSDK)
@@ -158,9 +168,24 @@ if(BUILD_TESTING)
     target_link_libraries(choppah_sdk_math_component PRIVATE choppah::math)
     add_test(NAME choppah_sdk_math_component COMMAND choppah_sdk_math_component)
 
+    add_executable(choppah_sdk_pack_component tests/components/pack.c)
+    target_link_libraries(choppah_sdk_pack_component PRIVATE choppah::pack)
+    add_test(NAME choppah_sdk_pack_component COMMAND choppah_sdk_pack_component)
+
     add_executable(choppah_sdk_sample_tools_component tests/components/sample_tools.c)
     target_link_libraries(choppah_sdk_sample_tools_component PRIVATE choppah::sample_tools)
     add_test(NAME choppah_sdk_sample_tools_component COMMAND choppah_sdk_sample_tools_component)
+
+    # The test packs (tools/make_test_packs.mjs): what the reader finds, against what the hub's own module finds.
+    file(GLOB CHOPPAH_TEST_PACKS CONFIGURE_DEPENDS tests/packs/*/*.chpk tests/packs/*/*.chim tests/packs/*/*.chb)
+    set(CHOPPAH_GOOD_PACKS ${CHOPPAH_TEST_PACKS})
+    list(FILTER CHOPPAH_GOOD_PACKS EXCLUDE REGEX "/refused/")
+    add_executable(choppah_sdk_packs tests/packs/test_packs.c tests/packs/dump.c)
+    target_link_libraries(choppah_sdk_packs PRIVATE choppah::pack)
+    add_test(NAME choppah_sdk_packs COMMAND choppah_sdk_packs ${CHOPPAH_TEST_PACKS})
+    add_executable(choppah_sdk_packs_use tests/packs/test_use.c)
+    target_link_libraries(choppah_sdk_packs_use PRIVATE choppah::pack choppah::engine)
+    add_test(NAME choppah_sdk_packs_use COMMAND choppah_sdk_packs_use 2000 ${CHOPPAH_GOOD_PACKS})
 
     add_test(NAME choppah_sdk_installed_consumer
         COMMAND ${CMAKE_COMMAND}

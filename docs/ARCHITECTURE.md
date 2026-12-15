@@ -53,7 +53,7 @@ The two context domains are not automatically bound together. The adapter owns t
 
 ## Device boundary
 
-The SDK does not own an operating system, audio device, filesystem, MIDI port, display, controller, Bluetooth stack, network connection, or sample-pack format. A device adapter translates those services into calls to the engine.
+The SDK does not own an operating system, audio device, filesystem, MIDI port, display, controller, Bluetooth stack, network connection, or pack storage. It does define the pack format and read it from memory (`choppah::pack`, [PACK_FORMAT.md](PACK_FORMAT.md)), apart from the engine. A device adapter translates those services into calls to the engine.
 
 Keep device-specific code out of the SDK:
 - no SDL, ALSA, PortAudio, PortMaster, fm1-base or vendor SDK dependencies;

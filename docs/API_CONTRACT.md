@@ -71,7 +71,7 @@ The portable SDK is the C99 engine only. It does not define:
 - an audio backend, callback ABI or device sample-rate negotiation;
 - device mixing, stereo conversion or application master output;
 - a filesystem, asynchronous storage or sample-loading service;
-- a pack format, ZIP handling, download or installation workflow;
+- pack storage, download or installation (reading one from memory is `choppah::pack`, beside the engine);
 - MIDI transport, device discovery or hot-plug lifecycle;
 - display, input, controller, Bluetooth or network services;
 - a stable C++ platform ABI.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `choppah::pack` (`choppah/pack/pack.h`): reads `.chpk` packs and FM-1 install images from memory, checked, without allocation and without the engine. Approved by the maintainer on 15 December 2026 for CHOPPAH Boy 3D, the first device after the FM-1 to play packs. The frozen engine API is unchanged.
+- Write the pack format down (`docs/PACK_FORMAT.md`) and add shared test packs (`tests/packs`) made with the hub's own module.
+- Fail the build when an SDK type that packs store changes its size.
 - Freeze the public runtime API at the caller-owned playback/FX context boundary. Legacy singleton/default-instance APIs and compatibility facades are removed and must not return.
 - Document that the SDK API freeze does not freeze CHOPPAH firmware, CHOPPAH Boy or Hub product development.
 - Rename the installed CMake package from `ChoppahCore` to `ChoppahSDK`.

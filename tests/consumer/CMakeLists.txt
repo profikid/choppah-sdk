@@ -13,3 +13,6 @@ target_link_libraries(choppah_external_math PRIVATE choppah::math)
 
 add_executable(choppah_external_sample_tools ../components/sample_tools.c)
 target_link_libraries(choppah_external_sample_tools PRIVATE choppah::sample_tools)
+
+add_executable(choppah_external_pack ../components/pack.c)
+target_link_libraries(choppah_external_pack PRIVATE choppah::pack)

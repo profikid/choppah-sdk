@@ -30,7 +30,7 @@ Any proposed public API addition must include its consumer use case, ownership/l
 
 - Firmware and CHOPPAH Boy consume the SDK through the context-only API.
 - CHOPPAH Boy remains platform-native and SDK-only; it must not import FM-1 firmware or hardware-specific code.
-- Device services (audio I/O, storage, pack loading, MIDI transport, Bluetooth, controls and UI) stay in the consuming application.
+- Device services (audio I/O, storage, opening and installing packs, MIDI transport, Bluetooth, controls and UI) stay in the consuming application.
 - Each consumer records the exact SDK commit or release tag validated by its build and target tests.
 - A host build is not a substitute for the relevant hardware/native target validation.
 

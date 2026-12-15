@@ -1,0 +1,28 @@
+id 00000007111142228333444444444444
+name [TEST 7]
+author [AURENS CO] []
+time 1700000007 1750000007
+theme 1 [] 000000 101810 cecbb5 4a5542 ffcf18 ef3829 29be4a ff5939
+theme 2 [] 080410 181029 b59ebd 5a4563 ff65d6 a53cce ffd363 ff595a
+theme 3 [] 000000 181818 94969c 4a4952 ffba42 ef8a18 ffba42 ff694a
+break 1 [JUNGLIST] bpm 16825 rate 22050 len 3001 bars 2 sound dd256503
+  slices 0 188 375 563 750 938 1125 1313 1501 1688 1876 2063 2251 2438 2626 2813 3001
+  loop 8 from 30 pitch 3 gain -6 bpm 17000 swing 58 roles 124801241.......................
+break 2 [HALF] bpm 8500 rate 22050 len 2400 bars 2 sound c3502d3d
+  slices 0 300 600 900 1200 1500 1800 2100 2400
+  loop 4 from 0 pitch -24 gain 12 bpm 0 swing 0 roles ................................
+break 3 [BUSY] bpm 17500 rate 22050 len 3200 bars 2 sound d63c6a08
+  slices 0 100 200 300 400 500 600 700 800 900 1000 1100 1200 1300 1400 1500 1600 1700 1800 1900 2000 2100 2200 2300 2400 2500 2600 2700 2800 2900 3000 3100 3200
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+loop 1 [BASS] bpm 17200 rate 22050 len 4000 bars 4 sound af2a2c51 level 80 filter -12 quant 2 window 0 0 auto 1 group 0
+loop 2 [PAD] bpm 17050 rate 16000 len 2001 bars 2 sound 85c7ee7b level 100 filter 50 quant 3 window 1 1 auto 1 group 2
+loop 3 [TOP] bpm 17200 rate 11025 len 64 bars 32 sound 9b40b012 level 0 filter 0 quant 0 window 0 0 auto 0 group 2
+shot 1 [BIG UP] bpm 0 rate 22050 len 1500 sound afdf7759 level 90 mode 0 choke 1 quant 1 pitch -5 decay 9 cut 1 notes 0 60 env 0 24 96 24
+shot 2 [HORN] bpm 14000 rate 8000 len 701 sound d8ed08e8 level 100 mode 1 choke 4 quant 2 pitch 24 decay 31 cut 0 notes 1 48 env 3 100 127 60
+shot 3 [S] bpm 0 rate 22050 len 2 sound b203c7f6 level 100 mode 2 choke 0 quant 0 pitch 0 decay 0 cut 0 notes 0 60 env 0 24 96 24
+pads 616 1c8e8263
+keys 44 dc62ec15
+fx 852 5537f958
+slicefx 176 33194bca
+patterns 284 7ffb4a0c
+midi 40 03a0af64

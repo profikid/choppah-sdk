@@ -13,10 +13,12 @@ declarations, comments, constants, types, ownership rules and C/C++ linkage deta
 | [brk_fx.h](../include/choppah/engine/brk_fx.h) | Public declarations and header-level contract comments. |
 | [brk_math.h](../include/choppah/engine/brk_math.h) | Public declarations and header-level contract comments. |
 | [brk_split.h](../include/choppah/engine/brk_split.h) | Public declarations and header-level contract comments. |
+| [pack.h](../include/choppah/pack/pack.h) | Public declarations and header-level contract comments. |
 
 ## Integration contract
 
 - Playback state is caller-owned and accessed through brk_context.h.
 - FX state is caller-owned and accessed through the context API in brk_fx.h.
 - brk.h supplies shared engine data types and stateless helpers; do not build new integrations around legacy default-instance calls.
-- Platform I/O, pack loading, storage, MIDI, UI and lifecycle remain the device application's responsibility.
+- pack.h reads CHOPPAH's packs from memory (choppah::pack); it is stateless and stands beside the engine.
+- Platform I/O, opening and installing packs, storage, MIDI, UI and lifecycle remain the device application's responsibility.

@@ -1,0 +1,8 @@
+id 00000090111142228333444444444444
+name [TEST 90]
+author [CHOPPAH] [CHOPPAH]
+time 1700000090 1750000090
+theme 1 [] 000000 18181e 96969e 4a4a52 ffb846 e8881e ffb846 ff6848
+break 1 [HIGH] bpm 17000 rate 44100 len 6000 bars 2 sound aca9c20c
+  slices 0 375 750 1125 1500 1875 2250 2625 3000 3375 3750 4125 4500 4875 5250 5625 6000
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
