@@ -2273,6 +2273,7 @@ static void test_stop_choke(void)
  * voices do not. Identical steady-state audio proves the held key isolates the loop. */
 static void test_key_isolates_break(void)
 {
+    brk_padset_t ps;
     float key_only[BLOCK * 4u], peak = 0.0f, worst = 0.0f;
     uint32_t i, n;
 
@@ -2286,7 +2287,6 @@ static void test_key_isolates_break(void)
     CHECK(peak > 0.05f, "held white key remains audible while isolating the break (%.3f)", peak);
 
     fresh(1);
-    brk_padset_t ps;
     brk_padset_defaults(&ps);
     ps.stop_mode = STOP_CHOKE;
     brk_padset(&ps);
