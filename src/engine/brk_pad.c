@@ -125,7 +125,7 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
         c->hi = (float)b->len;
     }
     if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, DOUBLE or pitch-preserving STRETCH */
-        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode == 1u);
+        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0u);
         ctx->dbl.arm = (uint8_t)(ctx->modifier.half_double_latched && ctx->control.playing);
         ctx->control.stretch = ctx->control.half_mode == 2u ?
                                (float)(2u + (ctx->control.padset.dbl_rate > 6u ? 6u : ctx->control.padset.dbl_rate)) : 1.0f;
