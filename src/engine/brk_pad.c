@@ -124,13 +124,17 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
         c->dir = 1.0f;
         c->hi = (float)b->len;
     }
-    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, or DOUBLE on the grid from the next ctx->scheduler.step (stopped: SPEED's
-                                          * speed alone) */
-        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0);
+    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, DOUBLE or pitch-preserving STRETCH */
+        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode == 1u);
         ctx->dbl.arm = (uint8_t)(ctx->modifier.half_double_latched && ctx->control.playing);
+        ctx->control.stretch = ctx->control.half_mode == 2u ?
+                               (float)(2u + (ctx->control.padset.dbl_rate > 6u ? 6u : ctx->control.padset.dbl_rate)) : 1.0f;
     }
-    if (off & 1u << PAD_HALF)
-        ctx->dbl.arm = ctx->dbl.on = 0u, ctx->dbl.remaining = 0u;
+    if (off & 1u << PAD_HALF) {
+        ctx->dbl.arm = ctx->dbl.on = 0u;
+        ctx->dbl.remaining = 0u;
+        ctx->control.stretch = 1.0f;
+    }
     if (off & 1u << PAD_GLITCH)          /* GLITCH let go: the loop's from the next ctx->scheduler.step (it counted on) */
         ctx->glitch.on = 0u;
     if (on & 1u << PAD_TAPESTOP && ctx->control.padset.stop_mode == STOP_SCRATCH) {   /* SCRATCH: the hand on the record */
