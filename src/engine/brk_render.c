@@ -410,8 +410,9 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         ctx->timing.gate_amp += (g - ctx->timing.gate_amp) * 0.02f;
         ctx->lifecycle.mute_gain += ((ctx->lifecycle.mute_request ? 0.0f : 1.0f) - ctx->lifecycle.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
         ctx->timing.choke_amp += (((((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u) &&
-                                    ctx->control.padset.stop_mode == STOP_CHOKE) ? 0.0f : 1.0f) -
-                                  ctx->timing.choke_amp) * 0.02f;
+                                    ctx->control.padset.stop_mode == STOP_CHOKE) ||
+                                   ctx->scheduler.held_mask != 0u ? 0.0f : 1.0f) -
+                                  ctx->timing.choke_amp) * 0.02f; /* held white keys isolate their loop from the break */
         {
             float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
@@ -519,4 +520,13 @@ void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n
         return;
     u.k = *k;
     ctx->control.keys[key] = u.w;                   /* one word: the render never sees half of it */
+    /* Refresh a live held-key lane immediately when its settings change. */
+    {
+        uint32_t j;
+        const brk_break_t *b = ctx->lifecycle.current_break;
+        if (b && b->len && b->nslices && key < b->nslices)
+            for (j = 0; j < 2u; j++)
+                if (ctx->voice.lanes[j].slice == (int32_t)key)
+                    brk_voice_key_refresh(ctx, &ctx->voice.lanes[j], b, (int32_t)key);
+    }
 }

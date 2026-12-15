@@ -2036,12 +2036,21 @@ static void test_stretch(void)
     for (i = 1; i < 8192u; i++)
         if ((buf[i - 1] < 0.0f) != (buf[i] < 0.0f))
             crossings++;
-    brk_key(0, 0);
-    brk_pad(PAD_HALF, 0);               /* release bypasses Stretch automatically */
     CHECK(advance > 0.11f && advance < 0.14f,
           "8x Stretch advances the source at one eighth speed (%.3f)", advance);
     CHECK(crossings > 250u && crossings < 500u,
           "8x Stretch preserves the 1 kHz source pitch despite +12 pitch setting (%u crossings)", crossings);
+    brk_pad(PAD_HALF, 0);               /* release: the selected ratio remains active */
+    brk_status(&st);
+    {
+        float start = st.pos;
+        render(buf, 8192u, 0, 0, 0);
+        brk_status(&st);
+        advance = (st.pos - start) / (8192.0f * 0.5f);
+    }
+    CHECK(advance > 0.11f && advance < 0.14f,
+          "releasing HALF SPEED keeps the selected 8x Stretch ratio (%.3f)", advance);
+    brk_key(0, 0);
 }
 
 /* the gate: at 25 % each slice of the loop sounds for a quarter of its length, then it is quiet until the next */
@@ -2257,6 +2266,45 @@ static void test_stop_choke(void)
     brk_pad(PAD_TAPESTOP, 0);
     render(buf, 4410u, 0, 0, 0);
     CHECK(render(buf, BLOCK * 4u, 0, 0, 0) > 0.02f, "CHOKE: release fades the break back in");
+}
+
+/* A held white key must mute only the backing voices. Compare its output with the same key
+ * under explicit TAPE STOP CHOKE: the key voices bypass choke_amp, while the ordinary break
+ * voices do not. Identical steady-state audio proves the held key isolates the loop. */
+static void test_key_isolates_break(void)
+{
+    brk_padset_t ps;
+    float key_only[BLOCK * 4u], peak = 0.0f, worst = 0.0f;
+    uint32_t i, n;
+
+    fresh(1);
+    n = brk_step_len_samples() * 2u;
+    brk_play(1);
+    render(buf, n, 0, 0, 0);
+    brk_key(3, 1);
+    render(buf, brk_step_len_samples() * 5u, 0, 0, 0);
+    peak = render(key_only, BLOCK * 4u, 0, 0, 0);
+    CHECK(peak > 0.05f, "held white key remains audible while isolating the break (%.3f)", peak);
+
+    fresh(1);
+    brk_padset_defaults(&ps);
+    ps.stop_mode = STOP_CHOKE;
+    brk_padset(&ps);
+    brk_play(1);
+    render(buf, n, 0, 0, 0);
+    brk_key(3, 1);
+    brk_pad(PAD_TAPESTOP, 1);
+    render(buf, brk_step_len_samples() * 5u, 0, 0, 0);
+    render(buf, BLOCK * 4u, 0, 0, 0);
+    for (i = 0; i < BLOCK * 4u; i++) {
+        float d = fabsf(key_only[i] - buf[i]);
+        if (d > worst)
+            worst = d;
+    }
+    CHECK(worst < 1e-4f,
+          "white-key isolation matches explicit CHOKE (max difference %.6f)", (double)worst);
+    brk_key(3, 0);
+    brk_pad(PAD_TAPESTOP, 0);
 }
 
 /* the DELAY slot: a click comes back on the left at the time, then on the right, ping-pong; and the slices' own
@@ -3771,6 +3819,7 @@ int main(int argc, char **argv)
     test_reverb();
     test_stop();
     test_stop_choke();
+    test_key_isolates_break();
     test_delay_slices();
     test_eq();
     test_mb_clip();
