@@ -157,6 +157,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     }
     if (pads != ctx->scheduler.pads_now)
         brk_pad_state_changed(ctx, b, pads, sl);
+    brk_stretch_block(ctx, n, sl);
     {
         int want_chromatic = ((ctx->scheduler.pads_now >> PAD_GLITCH) & 1u) && (ctx->control.glitch_config & BRK_GLT_MODE_CHROMATIC);
         if (want_chromatic && !ctx->glitch.chromatic_active) {
@@ -468,6 +469,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.glt_kind = ctx->glitch.kind;
     ctx->lifecycle.status.glt_part = ctx->glitch.part;
     ctx->lifecycle.status.glt_phase = ctx->glitch.length > 1.0f ? brk_clampf(ctx->glitch.age / ctx->glitch.length, 0.0f, 1.0f) : 0.0f;
+    ctx->lifecycle.status.stretch = ctx->modifier.stretch_x;
     ctx->lifecycle.status.gate = ctx->timing.gate_amp;
     ctx->lifecycle.status.phase = ctx->repeat.step_length ? brk_clampf(ctx->timing.step_age / (float)ctx->repeat.step_length, 0.0f, 1.0f) : 0.0f;
     ctx->lifecycle.status.key = ctx->voice.lanes[0].slice;

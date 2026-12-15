@@ -178,6 +178,7 @@ typedef struct {
     uint32_t read_lo, read_hi;           /* the break's samples the voices read now and until about the next 16th:
                                           * from the lowest (a looping or backwards one's window's start) to the
                                           * highest; both the break's length when none */
+    float stretch;                       /* STRETCH's ratio sounding: 1 none, else on its way to the one set or there */
 } brk_status_t;
 
 /* --------------------------------------------------------------- the Slice Map --- */

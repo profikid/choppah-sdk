@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `brk_stretch_time_ctx`: how long STRETCH takes from the press to its ratio, in 16ths, each doubling as long as the one before; 0 (a reset's) is at once, as it was. `brk_status_t.stretch`, appended, is the ratio sounding. Asked for by the maintainer on 15 December 2026 for the FM-1's TIME knob.
 - Fix the holes between slices played on the keys: a white key held no longer mutes the break bus. Its loop takes the break's own voice at the snap point, and what was sounding now sounds until then, as before #178.
 - STRETCH plays the ratio set with `brk_stretch_ctx`. HALF SPEED going down, or its mode being sent again, no longer puts DOUBLE's 2x..8x rate in its place.
 - `brk_stretch_ctx` sets the pad's ratio and is heard only while HALF SPEED is held in STRETCH (it was heard without the pad, and stayed on after it). Same signature; not in any release yet.

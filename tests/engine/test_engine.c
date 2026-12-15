@@ -55,6 +55,7 @@ static brk_fx_context_t *test_fx_context;
 #define brk_sync(...) brk_sync_ctx(test_engine, __VA_ARGS__)
 #define brk_pitch_mode(...) brk_pitch_mode_ctx(test_engine, __VA_ARGS__)
 #define brk_stretch(...) brk_stretch_ctx(test_engine, __VA_ARGS__)
+#define brk_stretch_time(...) brk_stretch_time_ctx(test_engine, __VA_ARGS__)
 #define brk_gate(...) brk_gate_ctx(test_engine, __VA_ARGS__)
 #define brk_mute(...) brk_mute_ctx(test_engine, __VA_ARGS__)
 #define brk_swap_break(...) brk_swap_break_ctx(test_engine, __VA_ARGS__)
@@ -544,6 +545,75 @@ static void test_keys_no_gap(void)
               held ? " with STRETCH held" : "", (double)longest * 1000.0 / BRK_SR);
         brk_pad(PAD_HALF, 0);
     }
+}
+
+/* STRETCH with a time: from the break's own speed to the ratio in that many 16ths, each doubling as long as the one
+ * before; there it stays and follows the ratio turned; let go it is off, and pressed again it starts again. Nothing
+ * goes quiet on the way, the loop chopped or a key held. */
+static void test_stretch_time(void)
+{
+    brk_status_t st;
+    uint32_t sl, i, k, quiet = 0u, longest = 0u;
+    float half, there, heard, turned, off, again;
+    fresh(1);
+    sl = brk_step_len_samples();
+    for (i = 0; i < brk.len; i++)
+        pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
+    brk_half_mode(2);
+    brk_stretch(16.0f);
+    brk_stretch_time(8.0f);
+    brk_play(1);
+    render(buf, sl * 2u, 0, 0, 0);
+    brk_key(2, 1);
+    render(buf, sl * 2u, 0, 0, 0);
+    brk_pad(PAD_HALF, 1);
+    render(buf, sl * 4u, 0, 0, 0);
+    brk_status(&st);
+    half = st.stretch;                   /* half the time: half the doublings */
+    render(buf, sl * 4u + BLOCK * 2u, 0, 0, 0);
+    brk_status(&st);
+    there = st.stretch;
+    render(buf, 2048u, 0, 0, 0);
+    heard = stretch_heard(8192u);
+    brk_stretch(8.0f);
+    render(buf, BLOCK, 0, 0, 0);
+    brk_status(&st);
+    turned = st.stretch;
+    brk_pad(PAD_HALF, 0);
+    render(buf, BLOCK, 0, 0, 0);
+    brk_status(&st);
+    off = st.stretch;
+    brk_pad(PAD_HALF, 1);
+    render(buf, BLOCK, 0, 0, 0);
+    brk_status(&st);
+    again = st.stretch;
+    CHECK(half > 3.7f && half < 4.3f && there == 16.0f, "STRETCH in 8 steps to 16x: %.2fx halfway, then %.2fx", (double)half,
+          (double)there);
+    CHECK(heard > 15.5f && heard < 16.5f && turned == 8.0f, "there: heard as %.2fx, and turned to 8x it is %.2fx", (double)heard,
+          (double)turned);
+    CHECK(off == 1.0f && again > 1.0f && again < 1.2f, "let go %.2fx, pressed again it starts at %.2fx", (double)off,
+          (double)again);
+    brk_pad(PAD_HALF, 0);
+    brk_key(2, 0);
+    brk_stretch(32.0f);
+    for (k = 0; k < 2u; k++) {           /* the loop itself, at 1/16 and at a bar */
+        brk_stretch_time(k ? 16.0f : 1.0f);
+        render(buf, sl * 3u, 0, 0, 0);
+        brk_pad(PAD_HALF, 1);
+        for (i = 0; i < 20u; i++) {
+            uint32_t j;
+            render(buf, sl, 0, 0, 0);
+            for (j = 0; j < sl; j++) {
+                quiet = fabsf(buf[j]) < 0.01f ? quiet + 1u : 0u;
+                if (quiet > longest)
+                    longest = quiet;
+            }
+        }
+        brk_pad(PAD_HALF, 0);
+    }
+    CHECK(longest < (uint32_t)(0.005f * BRK_SR), "on the way to 32x nothing goes quiet (%.1f ms)",
+          (double)longest * 1000.0 / BRK_SR);
+    brk_stretch_time(0.0f);
 }
 
 static void test_double_scratch(void)
@@ -3927,6 +3997,7 @@ int main(int argc, char **argv)
     test_stretch_range();
     test_stretch_pad_ratio();
     test_keys_no_gap();
+    test_stretch_time();
     test_double_scratch();
     test_glitch();
     test_fx();
