@@ -442,7 +442,10 @@ static float stretch_advance(float ratio)
 static void test_stretch_range(void)
 {
     float at_2 = stretch_advance(2.0f);
+    float at_2_1 = stretch_advance(2.1f);
     float at_32 = stretch_advance(32.0f);
+    CHECK(at_2 > 100.0f && fabsf(at_2_1 - at_2) > 5.0f,
+          "fractional stretch ratios are distinct (2X %.1f, 2.1X %.1f)", (double)at_2, (double)at_2_1);
     CHECK(at_2 > 100.0f && at_32 > 0.0f && at_32 < at_2 * 0.15f,
           "pitch-preserving stretch reaches 32X (2X advanced %.1f samples, 32X %.1f)",
           (double)at_2, (double)at_32);
