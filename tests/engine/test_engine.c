@@ -1973,6 +1973,7 @@ static void test_stretch(void)
     uint32_t i, n = 22050u, crossings = 0u;
     float advance;
     brk_status_t st;
+    brk_padset_t pads;
     for (i = 0; i < n; i++)
         pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
     brk_init();
@@ -1988,7 +1989,11 @@ static void test_stretch(void)
     brk_tempo(120.0f);
     brk_pitch(12.0f);                    /* Stretch must preserve source pitch, not inherit pitch-shift */
     brk_pitch_mode(1, 30.0f);
-    brk_stretch(8.0f);
+    brk_padset_defaults(&pads);
+    pads.dbl_rate = 6u;                 /* the pad's 8x setting */
+    brk_padset(&pads);
+    brk_half_mode(2);                   /* STRETCH is mode 2 of the Half-Speed pad */
+    brk_pad(PAD_HALF, 1);
     brk_key(0, 1);
     render(buf, 4096u, 0, 0, 0);         /* let the per-voice ratio ramp settle */
     brk_status(&st);
@@ -2002,7 +2007,7 @@ static void test_stretch(void)
         if ((buf[i - 1] < 0.0f) != (buf[i] < 0.0f))
             crossings++;
     brk_key(0, 0);
-    brk_stretch(1.0f);
+    brk_pad(PAD_HALF, 0);               /* release bypasses Stretch automatically */
     CHECK(advance > 0.11f && advance < 0.14f,
           "8x Stretch advances the source at one eighth speed (%.3f)", advance);
     CHECK(crossings > 250u && crossings < 500u,
