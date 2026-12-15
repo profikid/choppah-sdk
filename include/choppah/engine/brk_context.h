@@ -66,7 +66,7 @@ void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm);
 float brk_get_tempo_ctx(brk_engine_context_t *ctx);
 void brk_pitch_ctx(brk_engine_context_t *ctx, float st);
 void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms);
-/* Pitch-preserving playback duration multiplier: 1x bypass, up to 8x. */
+/* Pitch-preserving playback duration multiplier: 1x bypass, 2x..32x for the Stretcher. */
 void brk_stretch_ctx(brk_engine_context_t *ctx, float ratio);
 void brk_half_ctx(brk_engine_context_t *ctx, int h);
 void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
