@@ -86,7 +86,7 @@ void brk_scheduler_on_step(brk_engine_context_t *ctx, const brk_break_t *b)
     if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
         brk_voice_key_snapped(ctx, &ctx->voice.lanes[1], b);              /* the layer's snap point (the pads leave it alone) */
     if ((ctx->dbl.arm || ctx->dbl.on) && DBL_HELD(ctx) && brk_pad_double_free(ctx)) {   /* DOUBLE: R hits a ctx->scheduler.step */
-        uint32_t r = 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
+        uint32_t r = brk_dbl_hits(ctx);
         ctx->dbl.arm = 0u;
         ctx->dbl.on = 1u;
         ctx->dbl.virtual_step = (uint32_t)ctx->scheduler.step * r;

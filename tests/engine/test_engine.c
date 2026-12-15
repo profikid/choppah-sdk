@@ -433,7 +433,9 @@ static float stretch_advance(float ratio)
     fresh(1);
     brk_pitch_mode(1, 40.0f);
     brk_stretch(ratio);
-    brk_play(1);
+    brk_half_mode(2);
+    brk_pad(PAD_HALF, 1);
+    brk_key(0, 1);                     /* stopped: the key starts at once */
     render(buf, 4096u, 0, 0, 0);       /* stay inside the first slice while the smoothed ratio settles */
     brk_status(&st);
     return st.pos;
@@ -454,6 +456,93 @@ static void test_stretch_range(void)
         CHECK(fabsf(above_max - at_32) < 1.0f,
               "stretch ratios above 32X clamp to 32X (32X %.1f, 64X request %.1f)",
               (double)at_32, (double)above_max);
+    }
+}
+
+/* How far the break's voice gets in n samples, against its own speed: 1 / the stretch heard. */
+static float stretch_heard(uint32_t n)
+{
+    brk_status_t a, b;
+    brk_status(&a);
+    render(buf, n, 0, 0, 0);
+    brk_status(&b);
+    return (float)n * 0.5f / (b.pos - a.pos);
+}
+
+/* The ratio asked for is the one heard while HALF SPEED is held in STRETCH: DOUBLE's rate, which shares the pad, has
+ * no say in it, and neither has the app sending its settings again (any knob turned). The pad let go it is off, the
+ * ratio still set. */
+static void test_stretch_pad_ratio(void)
+{
+    static const float ASK[5] = {2.0f, 5.5f, 8.0f, 16.0f, 32.0f};
+    brk_padset_t ps;
+    uint32_t i, sl;
+    for (i = 0; i < 5u; i++) {
+        float held, again, after;
+        fresh(1);
+        sl = brk_step_len_samples();
+        brk_padset_defaults(&ps);
+        ps.dbl_rate = 1u;                /* DOUBLE at 3X */
+        brk_padset(&ps);
+        brk_half_mode(2);
+        brk_play(1);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_key(2, 1);                   /* a key looping: one voice, nothing starts it again */
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_stretch(ASK[i]);
+        brk_pad(PAD_HALF, 1);
+        render(buf, 4096u, 0, 0, 0);
+        held = stretch_heard(8192u);
+        brk_padset(&ps);
+        brk_half_mode(2);
+        render(buf, 2048u, 0, 0, 0);
+        again = stretch_heard(8192u);
+        CHECK(fabsf(held - ASK[i]) < ASK[i] * 0.03f && fabsf(again - ASK[i]) < ASK[i] * 0.03f,
+              "STRETCH asked for %.1fx is heard as %.2fx, %.2fx once the settings are sent again",
+              (double)ASK[i], (double)held, (double)again);
+        brk_pad(PAD_HALF, 0);
+        brk_key(2, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        after = stretch_heard(BLOCK);
+        CHECK(after > 0.97f && after < 1.03f, "STRETCH at %.1fx let go: the break at its own speed (%.2fx)",
+              (double)ASK[i], (double)after);
+    }
+}
+
+/* Slices played on the keys, the break running, with STRETCH held and without: never a hole between them. A key waits
+ * for its snap point, and what was sounding sounds until then. */
+static void test_keys_no_gap(void)
+{
+    static const int KEYS[6] = {3, 8, 1, 12, 5, 9};
+    int held;
+    for (held = 0; held < 2; held++) {
+        uint32_t i, k, sl, quiet = 0u, longest = 0u;
+        fresh(1);
+        brk_snap(2.0f);                  /* (a longer wait, as an 8th's slices have) */
+        sl = brk_step_len_samples();
+        for (i = 0; i < brk.len; i++)    /* a tone: any quiet is the engine's, not the break's */
+            pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
+        brk_half_mode(2);
+        brk_play(1);
+        render(buf, sl * 4u, 0, 0, 0);
+        if (held) {
+            brk_stretch(16.0f);
+            brk_pad(PAD_HALF, 1);
+        }
+        for (k = 0; k < 12u; k++) {
+            if (!(k & 1u))
+                render(buf, sl / 2u, 0, 0, 0);   /* (off the grid) */
+            brk_key(KEYS[k / 2u], !(k & 1u));
+            render(buf, sl, 0, 0, 0);
+            for (i = 0; i < sl; i++) {
+                quiet = fabsf(buf[i]) < 0.01f ? quiet + 1u : 0u;
+                if (quiet > longest)
+                    longest = quiet;
+            }
+        }
+        CHECK(longest < (uint32_t)(0.005f * BRK_SR), "keys played%s: no hole between the slices (%.1f ms quiet)",
+              held ? " with STRETCH held" : "", (double)longest * 1000.0 / BRK_SR);
+        brk_pad(PAD_HALF, 0);
     }
 }
 
@@ -2040,16 +2129,17 @@ static void test_stretch(void)
           "8x Stretch advances the source at one eighth speed (%.3f)", advance);
     CHECK(crossings > 250u && crossings < 500u,
           "8x Stretch preserves the 1 kHz source pitch despite +12 pitch setting (%u crossings)", crossings);
-    brk_pad(PAD_HALF, 0);               /* release: the selected ratio remains active */
+    brk_pad(PAD_HALF, 0);               /* release: back to the break's own speed, by itself */
+    render(buf, 4096u, 0, 0, 0);
     brk_status(&st);
     {
         float start = st.pos;
-        render(buf, 8192u, 0, 0, 0);
+        render(buf, 2048u, 0, 0, 0);
         brk_status(&st);
-        advance = (st.pos - start) / (8192.0f * 0.5f);
+        advance = (st.pos - start) / (2048.0f * 0.5f);
     }
-    CHECK(advance > 0.11f && advance < 0.14f,
-          "releasing HALF SPEED keeps the selected 8x Stretch ratio (%.3f)", advance);
+    CHECK(advance > 1.9f && advance < 2.1f,   /* (SPEED, +12: twice as fast) */
+          "releasing HALF SPEED ends the Stretch (%.3f)", advance);
     brk_key(0, 0);
 }
 
@@ -2268,9 +2358,9 @@ static void test_stop_choke(void)
     CHECK(render(buf, BLOCK * 4u, 0, 0, 0) > 0.02f, "CHOKE: release fades the break back in");
 }
 
-/* A held white key must mute only the backing voices. Compare its output with the same key
- * under explicit TAPE STOP CHOKE: the key voices bypass choke_amp, while the ordinary break
- * voices do not. Identical steady-state audio proves the held key isolates the loop. */
+/* A held white key's loop is heard alone: it has taken the break's own voice. Compare its output with the same key
+ * under TAPE STOP's CHOKE, which mutes the break and not the key: the same sound, so nothing of the break is under it.
+ * (No muting does this: that left a hole before every key, test_keys_no_gap.) */
 static void test_key_isolates_break(void)
 {
     brk_padset_t ps;
@@ -3835,6 +3925,8 @@ int main(int argc, char **argv)
     test_pads();
     test_random_modes();
     test_stretch_range();
+    test_stretch_pad_ratio();
+    test_keys_no_gap();
     test_double_scratch();
     test_glitch();
     test_fx();

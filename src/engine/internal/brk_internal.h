@@ -347,6 +347,28 @@ struct brk_engine_context {
 
 
 
+/* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then the ratio set with brk_stretch_ctx,
+ * or without one the pad's own rate (dbl_rate, 2X..8X). Read, never stored: the pad let go, it is off again. */
+static inline float brk_stretch_now(const brk_engine_context_t *ctx)
+{
+    float r = ctx->control.stretch;
+    uint32_t d = ctx->control.padset.dbl_rate;
+    if (ctx->control.half_mode != 2 || !((ctx->scheduler.pads_now >> PAD_HALF) & 1u))
+        return 1.0f;
+    return r > 1.0001f ? r : (float)(2u + (d > 6u ? 6u : d));
+}
+/* HALF SPEED's hits a step: DOUBLE's rate. STRETCH chops the loop too, by its ratio: 2X..8X as its seven rates always
+ * did (2 3 4 2 3 4 2), and 2 from there on up. */
+static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)
+{
+    uint32_t d = ctx->control.padset.dbl_rate;
+    if (ctx->control.half_mode == 2) {
+        float r = brk_stretch_now(ctx);
+        d = r >= 8.0f ? 6u : r > 2.0f ? (uint32_t)(r - 1.5f) : 0u;   /* (to the nearest whole ratio) */
+    }
+    return 2u + d % BRK_DBL_RATES;
+}
+
 #define DBL_HELD(ctx) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_double_latched)
 
 

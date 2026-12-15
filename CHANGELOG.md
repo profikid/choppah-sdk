@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix the holes between slices played on the keys: a white key held no longer mutes the break bus. Its loop takes the break's own voice at the snap point, and what was sounding now sounds until then, as before #178.
+- STRETCH plays the ratio set with `brk_stretch_ctx`. HALF SPEED going down, or its mode being sent again, no longer puts DOUBLE's 2x..8x rate in its place.
+- `brk_stretch_ctx` sets the pad's ratio and is heard only while HALF SPEED is held in STRETCH (it was heard without the pad, and stayed on after it). Same signature; not in any release yet.
+- STRETCH's own chops a step follow its ratio, as its seven whole rates always had them, and no longer DOUBLE's rate. 2x to 8x sound sample for sample as they did before the range grew.
 - Add `choppah::pack` (`choppah/pack/pack.h`): reads `.chpk` packs and FM-1 install images from memory, checked, without allocation and without the engine. Approved by the maintainer on 15 December 2026 for CHOPPAH Boy 3D, the first device after the FM-1 to play packs. The frozen engine API is unchanged.
 - Write the pack format down (`docs/PACK_FORMAT.md`) and add shared test packs (`tests/packs`) made with the hub's own module.
 - Fail the build when an SDK type that packs store changes its size.

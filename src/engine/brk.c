@@ -97,8 +97,6 @@ BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_
     uint8_t old = ctx->control.half_mode;
     ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 2 ? 2 : mode);
     if (ctx->control.pads & (1u << PAD_HALF)) {
-        ctx->control.stretch = ctx->control.half_mode == 2u ?
-                               (float)(2u + (ctx->control.padset.dbl_rate > 6u ? 6u : ctx->control.padset.dbl_rate)) : 1.0f;
         if (old != ctx->control.half_mode) {
             ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0u);
             ctx->dbl.arm = (uint8_t)(ctx->control.half_mode == 1u && ctx->control.playing);
