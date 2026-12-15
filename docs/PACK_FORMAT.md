@@ -64,7 +64,7 @@ A break:
 | 32 | u8 | bars |
 | 33 | u8 | slices, 1 to 32 (8, 16 or 32 from the builder) |
 | 34 | 2 | zeros |
-| 36 | u32 x 33 | where each slice starts, never going back; the one after the last is the break's length |
+| 36 | u32 x 33 | where each slice starts, never going back; the one after the last is the break's length. A reader takes the length there also when a maker's rounding left it a few short; an FM-1 refuses such a break |
 
 ## The chunks
 

@@ -202,6 +202,7 @@ refused("install-version-2.chim", poke(C.packImages([one]), (v) => v.setUint16(4
 /* ---- wider: the format, not the FM-1 ---- */
 put("wider", "44100-hz.chpk", raw([M(), ["BANK", C.buildBank([brk("HIGH", 170, 6000, 16, 200, 44100)])]]), null);
 put("wider", "twelve-slices.chpk", raw([M(), ["BANK", C.buildBank([brk("TRIPLETS", 170, 3000, 12, 200)])]]), null);
+put("wider", "last-slice-short.chpk", raw([M(), ["BANK", rebank((v) => { for (let i = 16; i <= 32; i++) v.setUint32(16 + 36 + 4 * i, 2999, true); })]]), null);
 put("wider", "longer-chunks.chpk", raw([M(), B, ["PADS", u8(layer.padsChunk, new Uint8Array(40).fill(9))], ["KMAP", u8(layer.keysChunk, new Uint8Array(4))],
   ["FXCH", u8(fx, new Uint8Array(100).fill(1))], ["SLCE", u8(slce, new Uint8Array(8))]]), null);
 console.log(mode === "--check" ? (stale ? `${stale} files differ` : `${count} packs: the same`) : `${count} packs in ${OUT}`);

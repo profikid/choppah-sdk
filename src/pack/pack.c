@@ -155,8 +155,9 @@ static chpk_err_t bank_breaks(chpk_t *p, const bank_t *k)
         for (j = 1; j <= o->nslices; j++)
             if (o->slice[j] < o->slice[j - 1u])
                 return CHPK_E_BREAK;
-        if (o->slice[o->nslices] != o->len)
+        if (o->slice[o->nslices] > o->len)
             return CHPK_E_BREAK;
+        o->slice[o->nslices] = o->len;   /* (a maker's rounding may leave it a few short) */
         p->nbreaks++;
     }
     p->at = 0u;
