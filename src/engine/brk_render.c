@@ -360,7 +360,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             fxp += ctx->voice.lanes[0].pitch;
             pf = brk_exp2f((ctx->control.pitch + ctx->repeat.step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * ctx->modifier.tape_speed;
-            if (!keep && ctx->control.stretch <= 1.0001f) { /* SPEED: Stretch keeps pitch, even in SPEED mode */
+            if (!keep && brk_stretch_now(ctx) <= 1.0001f) { /* SPEED: Stretch keeps pitch, even in SPEED mode */
                 inc *= pf;
                 pf = 1.0f;
             }
@@ -370,7 +370,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         else {
             float di = inc, dp = pf;
             if (DBL_HELD(ctx) && ctx->control.padset.dbl_mode % BRK_DBL_MODES == DBL_SPEED) {   /* DOUBLE's SPEED */
-                float r = (float)(2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES);
+                float r = (float)brk_dbl_hits(ctx);
                 di *= r;
                 if (keep)
                     dp *= r;
@@ -391,7 +391,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         if (ctx->voice.layer_voices[0].active | ctx->voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
             float lpf = brk_exp2f((ctx->control.pitch + ctx->voice.lanes[1].pitch) * (1.0f / 12.0f)), linc = ratio * half * ctx->modifier.tape_speed;
-            if (!keep && ctx->control.stretch <= 1.0001f) {
+            if (!keep && brk_stretch_now(ctx) <= 1.0001f) {
                 linc *= lpf;
                 lpf = 1.0f;
             }
@@ -409,10 +409,11 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         ctx->timing.gate_amp += (g - ctx->timing.gate_amp) * 0.02f;
         ctx->lifecycle.mute_gain += ((ctx->lifecycle.mute_request ? 0.0f : 1.0f) - ctx->lifecycle.mute_gain) * 0.02f;   /* (-60 dB in 8 ms) */
+        /* (a white key held doesn't choke: its loop takes the break's own voice at the snap point, and until then
+         * the break must play on, or every key played leaves a hole in front of it) */
         ctx->timing.choke_amp += (((((ctx->scheduler.pads_now >> PAD_TAPESTOP) & 1u) &&
-                                    ctx->control.padset.stop_mode == STOP_CHOKE) ||
-                                   ctx->scheduler.held_mask != 0u ? 0.0f : 1.0f) -
-                                  ctx->timing.choke_amp) * 0.02f; /* held white keys isolate their loop from the break */
+                                    ctx->control.padset.stop_mode == STOP_CHOKE) ? 0.0f : 1.0f) -
+                                  ctx->timing.choke_amp) * 0.02f;
         {
             float k = (1.0f / 32768.0f) * ctx->timing.gate_amp * ctx->lifecycle.mute_gain * (ctx->modifier.tape_speed < 0.02f ? ctx->modifier.tape_speed * 50.0f : 1.0f);
             out[i] = acc * k;
@@ -462,7 +463,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     ctx->lifecycle.status.scr_pos = ctx->scratch.record_position;
     ctx->lifecycle.status.scr_speed = ctx->scratch.speed;
     ctx->lifecycle.status.scr_cut = (uint8_t)(ctx->scratch.on && ctx->control.cut);
-    ctx->lifecycle.status.dbl = (uint8_t)(DBL_HELD(ctx) ? 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES : 0u);
+    ctx->lifecycle.status.dbl = (uint8_t)(DBL_HELD(ctx) ? brk_dbl_hits(ctx) : 0u);
     ctx->lifecycle.status.glt = ctx->glitch.on;
     ctx->lifecycle.status.glt_kind = ctx->glitch.kind;
     ctx->lifecycle.status.glt_part = ctx->glitch.part;

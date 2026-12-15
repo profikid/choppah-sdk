@@ -83,7 +83,7 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     if (!o->active)
         return;
     {
-        float target = ctx->control.stretch;
+        float target = brk_stretch_now(ctx);
         int stretching;
         if (o->stretch < 1.0f)
             o->stretch = 1.0f;             /* layer voices may be born outside voice_start_in */

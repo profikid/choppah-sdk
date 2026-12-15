@@ -14,9 +14,13 @@ Replace the current discrete 2x–8x stretch selection with a smooth, high-resol
 
 ## Implementation status
 
-- Implemented: the existing context API now accepts pitch-preserving stretch up to 32x; the render path retains its two overlapping grains and smoothed live ratio changes.
-- Added host regression coverage for 2x versus 32x advancement and the 32x upper clamp.
-- Not yet validated: full CMake/CTest, high-ratio listening quality, and FM-1 callback CPU.
+- Implemented: `brk_stretch_ctx` takes 2x to 32x. It is a setting of HALF SPEED's STRETCH, heard only while that pad is held; `brk_stretch_now` (internal) is the one place that decides it. At 1x the pad plays its own `dbl_rate`, 2x to 8x.
+- The chops a step while STRETCH is held (`brk_dbl_hits`): 2 3 4 2 3 4 2 for 2x to 8x, as `dbl_rate` gave them when it was the ratio, and 2 above 8x.
+- The grains, their window and the ratio's smoothing are the ones of the first version (`4c29942`), untouched.
+- Host checks, 15 Dec 2026: 490 renders (five breaks, 2x to 8x, 140 and 170 BPM, the loop, keys with and without the pad, stopped, let go) are the same sample for sample as `4c29942`. Engine tests: `test_stretch_pad_ratio`, `test_keys_no_gap`, `test_stretch`.
+- What went wrong in between (#177, #178): the pad going down wrote `dbl_rate` over the ratio, and a key held choked the break until its snap point.
+- Known: the same 30 ms of sound is read again more often as the ratio grows, so from about 16x a tone at the grains' rate (67 Hz) comes up. Longer grains (`brk_pitch_mode_ctx`) lower it.
+- Not yet checked: on an FM-1 (the sound, the callback's CPU).
 
 ## Compatibility and implementation checks
 

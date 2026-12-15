@@ -171,7 +171,7 @@ static uint32_t next(const uint8_t **pp, const uint8_t *end)
             hex4(p, &c);
             p += 4;
             if (c >= 0xD800u && c < 0xDC00u && end - p >= 6 && p[0] == '\\' && p[1] == 'u' && hex4(p + 2, &v) && v >= 0xDC00u && v < 0xE000u) {
-                c = 0x10000u + ((c - 0xD800u) << 10) + (v - 0xDC00u);
+                c = 65536u + ((c - 0xD800u) << 10) + (v - 0xDC00u);
                 p += 6;
             } else if (c >= 0xD800u && c < 0xE000u)
                 c = 0xFFFDu;
@@ -221,8 +221,8 @@ static void utf8(char *out, uint32_t cap, uint32_t units, const str_t *t)   /* a
     const uint8_t *s = t->s, *end = s + t->len;
     uint32_t n = 0, u = 0;
     while (s < end) {
-        uint32_t c = next(&s, end), w = c < 0x80u ? 1u : c < 0x800u ? 2u : c < 0x10000u ? 3u : 4u;
-        u += c >= 0x10000u ? 2u : 1u;
+        uint32_t c = next(&s, end), w = c < 0x80u ? 1u : c < 0x800u ? 2u : c < 65536u ? 3u : 4u;
+        u += c >= 65536u ? 2u : 1u;
         if (u > units || n + w + 1u > cap || !c)
             break;
         if (w == 1u)
