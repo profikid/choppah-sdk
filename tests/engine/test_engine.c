@@ -2036,12 +2036,21 @@ static void test_stretch(void)
     for (i = 1; i < 8192u; i++)
         if ((buf[i - 1] < 0.0f) != (buf[i] < 0.0f))
             crossings++;
-    brk_key(0, 0);
-    brk_pad(PAD_HALF, 0);               /* release bypasses Stretch automatically */
     CHECK(advance > 0.11f && advance < 0.14f,
           "8x Stretch advances the source at one eighth speed (%.3f)", advance);
     CHECK(crossings > 250u && crossings < 500u,
           "8x Stretch preserves the 1 kHz source pitch despite +12 pitch setting (%u crossings)", crossings);
+    brk_pad(PAD_HALF, 0);               /* release: the selected ratio remains active */
+    brk_status(&st);
+    {
+        float start = st.pos;
+        render(buf, 8192u, 0, 0, 0);
+        brk_status(&st);
+        advance = (st.pos - start) / (8192.0f * 0.5f);
+    }
+    CHECK(advance > 0.11f && advance < 0.14f,
+          "releasing HALF SPEED keeps the selected 8x Stretch ratio (%.3f)", advance);
+    brk_key(0, 0);
 }
 
 /* the gate: at 25 % each slice of the loop sounds for a quarter of its length, then it is quiet until the next */
