@@ -51,7 +51,7 @@ typedef struct {
     volatile int playing;
     volatile uint32_t pads, reset;
     volatile int keep;
-    volatile float gate, snap, grain;
+    volatile float gate, snap, grain, stretch;
     brk_gen_t generator;
     brk_padset_t padset;
     brk_step_t pattern[BRK_MAX_STEPS];
