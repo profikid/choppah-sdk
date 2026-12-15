@@ -3819,6 +3819,7 @@ int main(int argc, char **argv)
     test_reverb();
     test_stop();
     test_stop_choke();
+    test_key_isolates_break();
     test_delay_slices();
     test_eq();
     test_mb_clip();
