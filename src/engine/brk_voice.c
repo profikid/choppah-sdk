@@ -99,6 +99,7 @@ static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, cons
     n->g_age = 0.0f;
     n->stretch = 1.0f;
     n->stretch_on = 0u;
+    n->late = 0u;
     n->gate_left = -1.0f;
     voice_fx(ctx, n, b, s);
     n->active = 1;
@@ -125,8 +126,9 @@ void brk_voice_trigger(brk_engine_context_t *ctx, const brk_break_t *b, int32_t 
     brk_voice_role_event(ctx, s);
     /* the sound playing is already where slice s begins (the slices in order): it runs on, so 1..16 is the record as
      * it is, its timing and all (PRD A-10). The markers sit on the hits, up to 2/3 of a 16th off the grid: a jump
-     * there would skip a bit or play a hit twice */
-    if (c->active && !rev && c->dir > 0.0f && c->wrap && !c->loop && c->amp_to > 0.0f && c->slice >= 0 &&
+     * there would skip a bit or play a hit twice. Not from a stretched one (late): it is behind, and running on would
+     * leave the loop behind the tempo */
+    if (!c->late && c->active && !rev && c->dir > 0.0f && c->wrap && !c->loop && c->amp_to > 0.0f && c->slice >= 0 &&
         c->slice != s && slx_of(ctx, s) == slx_of(ctx, c->slice)) {
         float d = c->pos - (float)b->slice[s], n = (float)b->len;
         if (d > 0.5f * n)

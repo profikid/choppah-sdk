@@ -197,7 +197,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     }
     if (ctx->repeat.roll_pad >= 0 && ctx->repeat.roll_slice >= 0)    /* the settings, followed while the pads are held */
         ctx->repeat.roll_len = BRK_ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
-    half = (pads >> PAD_HALF) & 1u && !ctx->modifier.half_double_latched ? brk_clampf(ctx->control.padset.half_speed, 0.25f, 0.75f) : 1.0f;
+    half = HALF_IS(ctx, 0u) ? brk_clampf(ctx->control.padset.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
         ctx->glitch.on = 0u;
     if ((pads >> PAD_REVERSE) & 1u)
@@ -354,7 +354,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
                 fxp += brk_clampf((float)ctx->repeat.roll_count * ctx->control.padset.roll_pitch, -36.0f, 36.0f);
             if (DBL_HELD(ctx))
                 fxp += ctx->control.padset.dbl_pitch;
-            else if ((ctx->scheduler.pads_now >> PAD_HALF) & 1u)
+            else if (HALF_IS(ctx, 0u))
                 fxp += (float)ctx->control.half_pitch;
             if (ctx->glitch.on && (ctx->glitch.kind == GK_BEND_DOWN || ctx->glitch.kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
                 fxp += (ctx->glitch.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(ctx->glitch.age / (ctx->glitch.length > 1.0f ? ctx->glitch.length : 1.0f), 0.0f, 1.0f);

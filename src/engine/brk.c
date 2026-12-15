@@ -19,7 +19,7 @@ const char *const BRK_GATE_DIV_NAME[BRK_GATE_DIVS] = {"1/8", "1/16", "1/32"};
 const float BRK_KEY_SLICES[BRK_KEY_LENS] = {0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 1.5f, 3.0f};
 const uint8_t BRK_KEY_ORDER[BRK_KEY_LENS] = {0u, 1u, 2u, 3u, 8u, 4u, 9u, 5u, 6u, 7u};
 const char *const BRK_KEY_MODE_NAME[BRK_KEY_MODES] = {"LOOP", "PING-PONG", "REVERSE", "ONE SHOT"};   /* vel: 1..16 (16 full) */
-/* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_double_latched as it was when the pad went down */
+/* HALF SPEED's MODE (1.10): DOUBLE lives there. default_context.control.half_mode as set; default_context.modifier.half_latched as it was when the pad went down */
 /* MIDI clock */
 /* the layer (docs/PRD_LAYER.md): the loops (the overlay is loop 0) and the one-shots, read from the flash as they
  * play. Each voice decodes two blocks of OVB ahead (ly_dec_t), so a sample and the next are always in hand; a loop's
@@ -102,7 +102,7 @@ BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_
     ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 2 ? 2 : mode);
     if (ctx->control.pads & (1u << PAD_HALF)) {
         if (old != ctx->control.half_mode) {
-            ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0u);
+            ctx->modifier.half_latched = (uint8_t)ctx->control.half_mode;
             ctx->dbl.arm = (uint8_t)(ctx->control.half_mode == 1u && ctx->control.playing);
             if (ctx->control.half_mode != 1u)
                 ctx->dbl.on = ctx->dbl.remaining = 0u;

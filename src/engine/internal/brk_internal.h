@@ -88,6 +88,7 @@ typedef struct {
     int32_t slice;
     uint8_t active, loop, stretch_on;
     uint8_t choke_bypass;                /* manually played white-key slices stay audible over CHOKE */
+    uint8_t late;                        /* STRETCH played it: it is behind the loop, so nothing runs on from it */
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
     float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
     float stretch;                        /* per-voice smoothed time expansion, 1x is bypass */
@@ -111,7 +112,7 @@ typedef struct {
 typedef struct {
     float tape_speed;
     float stretch_x, stretch_at;         /* STRETCH: the ratio sounding this block (1 none); how far on its way, 0..1 */
-    uint8_t half_double_latched;
+    uint8_t half_latched;                /* HALF SPEED's MODE as it plays: 0 HALF, 1 DOUBLE, 2 STRETCH */
 } brk_modifier_state_t;
 
 
@@ -358,21 +359,16 @@ static inline float brk_stretch_set(const brk_engine_context_t *ctx)
 /* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then that ratio, or with a time set
  * (brk_stretch_time_ctx) as far as it has got towards it. Worked out once a block (brk_stretch_block). */
 static inline float brk_stretch_now(const brk_engine_context_t *ctx) { return ctx->modifier.stretch_x; }
-/* HALF SPEED's hits a step: DOUBLE's rate. STRETCH chops the loop too, by its ratio: 2X..8X as its seven rates always
- * did (2 3 4 2 3 4 2), and 2 from there on up. On its way there and under 2X still, the loop keeps its own pace. */
-static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)
+static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)   /* DOUBLE's hits a step */
 {
-    uint32_t d = ctx->control.padset.dbl_rate;
-    if (ctx->control.half_mode == 2) {
-        float r = brk_stretch_set(ctx);
-        if (ctx->modifier.stretch_at < 1.0f && ctx->modifier.stretch_x < 2.0f)
-            return 1u;
-        d = r >= 8.0f ? 6u : r > 2.0f ? (uint32_t)(r - 1.5f) : 0u;   /* (to the nearest whole ratio) */
-    }
-    return 2u + d % BRK_DBL_RATES;
+    return 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
 }
 
-#define DBL_HELD(ctx) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_double_latched)
+/* HALF SPEED held, by the MODE it is in (half_latched): the three have nothing in common but the pad. DOUBLE takes the
+ * loop's voice over; STRETCH leaves the sequencer and the keys' loops their slices and their tempo, and only plays each
+ * of them longer */
+#define HALF_IS(ctx, m) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_latched == (m))
+#define DBL_HELD(ctx) HALF_IS(ctx, 1u)
 
 
 
