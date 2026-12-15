@@ -82,10 +82,16 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     float x;
     if (!o->active)
         return;
-    if (pf > 0.9999f && pf < 1.0001f)
-        x = brk_hermite(ctx, b, o->pos);
-    else {
-        float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f, grain_step = inc * pf * o->dir;
+    {
+        float stretch = ctx->control.stretch;
+        int stretching = stretch > 1.0001f;
+        if (!stretching && pf > 0.9999f && pf < 1.0001f)
+            x = brk_hermite(ctx, b, o->pos);
+        else {
+        float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f;
+        /* Stretch decouples the source-anchor advance from grain read speed. Each grain
+         * reads at the normal rate (stable pitch) while the anchor advances 1/N as fast. */
+        float grain_step = inc * (stretching ? 1.0f : pf) * o->dir;
         float w0, w1, age;
         if (ph1 >= 1.0f)
             ph1 -= 1.0f;
@@ -102,6 +108,7 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
             o->g_pos[0] = o->pos;        /* grain 0 at its foot */
         }
         o->g_age = age;
+        }
     }
     x = voice_fx_run(o, x) * o->amp;     /* the slice's own effect and level, then the voice's fade */
     if (!o->choke_bypass)
@@ -109,9 +116,9 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     *acc += x;
     *ea += x * o->echo;
     *va += x * o->verb;
-    o->pos += inc * o->dir;
+    o->pos += inc * o->dir / (ctx->control.stretch > 1.0001f ? ctx->control.stretch : 1.0f);
     if (o->gate_left >= 0.0f) {          /* gated: once it has played its share, it fades */
-        o->gate_left -= inc;
+        o->gate_left -= inc / (ctx->control.stretch > 1.0001f ? ctx->control.stretch : 1.0f);
         if (o->gate_left < 0.0f && o->amp_to > 0.0f) {
             o->amp_to = 0.0f;
             o->amp_step = o->amp / GATE_FADE;
