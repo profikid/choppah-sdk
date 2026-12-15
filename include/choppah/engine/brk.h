@@ -72,8 +72,8 @@ typedef struct {
     uint8_t gate_div;                    /* 0..BRK_GATE_DIVS-1 */
     uint8_t roll_level;                  /* the roll's repeats, % of full: 5..100, ghost notes low (0, in older saves:
                                           * 100) */
-    uint8_t dbl_rate;                    /* DOUBLE's rate: 0 2X, 1 3X, 2 4X (BRK_DBL_RATES; a reserved byte before 1.10:
-                                          * 0, 2X) */
+    uint8_t dbl_rate;                    /* shared HALF SPEED pad rate: DOUBLE uses 0..2 (2X..4X); STRETCH uses
+                                          * 0..6 (2X..8X). Existing saved byte; no settings-layout change. */
     uint8_t stop_mode;                   /* TAPE STOP: TAPE slows the break, SCRATCH moves the record, CHOKE mutes only the break bus */
     float roll_decay;                    /* -0.9..0.9: > 0 each repeat this much quieter, < 0 louder (a swell up to
                                           * full) */
