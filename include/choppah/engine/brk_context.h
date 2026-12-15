@@ -82,7 +82,8 @@ void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t ve
 void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down);
 void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down);
 void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents);
-void brk_half_mode_ctx(brk_engine_context_t *ctx, int dbl);
+/* HALF SPEED pad mode: 0 HALF, 1 DOUBLE, 2 STRETCH. */
+void brk_half_mode_ctx(brk_engine_context_t *ctx, int mode);
 void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch);
 void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word);
 void brk_chromatic_sample_ctx(brk_engine_context_t *ctx, int slice);
