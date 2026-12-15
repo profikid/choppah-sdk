@@ -12,13 +12,19 @@ Replace the current discrete 2x–8x stretch selection with a smooth, high-resol
 - Keep grain overlap/windowing stable at high ratios; validate aliasing, transient quality and CPU cost.
 - Keep all mutable state in `brk_engine_context_t`; no default/global playback context.
 
+## Implementation status
+
+- Implemented: the existing context API now accepts pitch-preserving stretch up to 32x; the render path retains its two overlapping grains and smoothed live ratio changes.
+- Added host regression coverage for 2x versus 32x advancement and the 32x upper clamp.
+- Not yet validated: full CMake/CTest, high-ratio listening quality, and FM-1 callback CPU.
+
 ## Compatibility and implementation checks
 
 - Audit the existing `brk_padset_t.dbl_rate` save byte and every pack/settings serialization boundary before changing its meaning.
 - Preserve old saved values: legacy STRETCH values 0..6 must map to their existing 2x..8x behavior.
 - Do not silently change DOUBLE's 2x..4x mapping.
 - Prefer an append-only persisted representation or an explicit versioned mapping; do not change existing struct offsets without a migration.
-- Add host tests for range endpoints, intermediate precision, legacy mapping, ratio smoothing and context isolation.
+- Add host tests for range endpoints, intermediate precision, legacy mapping, ratio smoothing and context isolation. (The 32x endpoint and upper clamp regression are now added.)
 - Measure worst-case render cost at 32x on target hardware before enabling the full range by default.
 
 ## Acceptance criteria
