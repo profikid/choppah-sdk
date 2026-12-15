@@ -25,6 +25,7 @@ void brk_context_defaults(brk_engine_context_t *ctx)
     ctx->control.gate = 1.0f;
     ctx->control.snap = 0.5f;
     ctx->control.grain = 1323.0f;
+    ctx->control.stretch = 1.0f;
     ctx->control.random_config = RND_SHUFFLE | 2u << 8 | 50u << 16;
     ctx->control.glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24;
     ctx->control.half_request = -1;

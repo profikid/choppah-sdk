@@ -52,7 +52,11 @@ BRK_COLD void brk_play_ctx(brk_engine_context_t *ctx, int on)
 {
     ctx->control.grain = brk_clampf(grain_ms, 10.0f, 80.0f) * ((float)BRK_SR / 1000.0f);
     ctx->control.keep = keep_length != 0;
-}BRK_COLD void brk_half_ctx(brk_engine_context_t *ctx, int h) { ctx->control.half_request = h < 0 || h > 1 ? -1 : h; }BRK_COLD void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n) { ctx->control.phrase = n && n <= 16u ? (bits & 0xFFFFu) | n << 16 : 0u; }int brk_get_half_ctx(brk_engine_context_t *ctx) { return ctx->control.half_request; }BRK_COLD void brk_swing_ctx(brk_engine_context_t *ctx, float s) { ctx->control.swing = brk_clampf(s, 0.5f, 0.75f); }BRK_COLD void brk_gate_ctx(brk_engine_context_t *ctx, float g) { ctx->control.gate = brk_clampf(g, 0.05f, 1.0f); }BRK_COLD void brk_snap_ctx(brk_engine_context_t *ctx, float slices) { ctx->control.snap = brk_clampf(slices, 0.0f, 16.0f); }BRK_COLD void brk_gen_ctx(brk_engine_context_t *ctx, const brk_gen_t *g) { ctx->control.generator = *g; }BRK_COLD void brk_seed_ctx(brk_engine_context_t *ctx, uint32_t seed) { ctx->scheduler.rng = seed ? seed : 1u; }BRK_COLD void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s)
+}BRK_COLD void brk_stretch_ctx(brk_engine_context_t *ctx, float ratio)
+{
+    ctx->control.stretch = brk_clampf(ratio, 1.0f, 8.0f);
+}
+BRK_COLD void brk_half_ctx(brk_engine_context_t *ctx, int h) { ctx->control.half_request = h < 0 || h > 1 ? -1 : h; }BRK_COLD void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n) { ctx->control.phrase = n && n <= 16u ? (bits & 0xFFFFu) | n << 16 : 0u; }int brk_get_half_ctx(brk_engine_context_t *ctx) { return ctx->control.half_request; }BRK_COLD void brk_swing_ctx(brk_engine_context_t *ctx, float s) { ctx->control.swing = brk_clampf(s, 0.5f, 0.75f); }BRK_COLD void brk_gate_ctx(brk_engine_context_t *ctx, float g) { ctx->control.gate = brk_clampf(g, 0.05f, 1.0f); }BRK_COLD void brk_snap_ctx(brk_engine_context_t *ctx, float slices) { ctx->control.snap = brk_clampf(slices, 0.0f, 16.0f); }BRK_COLD void brk_gen_ctx(brk_engine_context_t *ctx, const brk_gen_t *g) { ctx->control.generator = *g; }BRK_COLD void brk_seed_ctx(brk_engine_context_t *ctx, uint32_t seed) { ctx->scheduler.rng = seed ? seed : 1u; }BRK_COLD void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s)
 {
     if (i < BRK_MAX_STEPS)
         ctx->control.pattern[i] = *s;

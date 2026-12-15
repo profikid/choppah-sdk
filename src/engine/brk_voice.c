@@ -97,6 +97,8 @@ static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, cons
     n->wrap = (uint8_t)(ctx->control.playing && !rev);
     n->g_pos[0] = n->g_pos[1] = n->pos;  /* the grains start on the hit (the second at full: the attack whole) */
     n->g_age = 0.0f;
+    n->stretch = 1.0f;
+    n->stretch_on = 0u;
     n->gate_left = -1.0f;
     voice_fx(ctx, n, b, s);
     n->active = 1;

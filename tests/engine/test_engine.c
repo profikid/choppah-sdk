@@ -54,6 +54,7 @@ static brk_fx_context_t *test_fx_context;
 #define brk_clock_ticks(...) brk_clock_ticks_ctx(test_engine, __VA_ARGS__)
 #define brk_sync(...) brk_sync_ctx(test_engine, __VA_ARGS__)
 #define brk_pitch_mode(...) brk_pitch_mode_ctx(test_engine, __VA_ARGS__)
+#define brk_stretch(...) brk_stretch_ctx(test_engine, __VA_ARGS__)
 #define brk_gate(...) brk_gate_ctx(test_engine, __VA_ARGS__)
 #define brk_mute(...) brk_mute_ctx(test_engine, __VA_ARGS__)
 #define brk_swap_break(...) brk_swap_break_ctx(test_engine, __VA_ARGS__)
@@ -1965,6 +1966,49 @@ static void test_keep_length(void)
           "pitch KEEP LENGTH: +12 runs at its own speed (%.2f) but sounds at 2 kHz (%u crossings)", adv[1], zc[1]);
 }
 
+/* Zeptocore-style Stretch: source position advances slowly while grain read speed (and pitch) stays fixed. */
+static void test_stretch(void)
+{
+    static brk_break_t tone;
+    uint32_t i, n = 22050u, crossings = 0u;
+    float advance;
+    brk_status_t st;
+    for (i = 0; i < n; i++)
+        pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
+    brk_init();
+    tone.pcm = pcm;
+    tone.len = n;
+    tone.rate = 22050u;
+    tone.bpm_x100 = 12000u;
+    tone.bars = 1u;
+    tone.nslices = 1u;
+    tone.slice[0] = 0u;
+    tone.slice[1] = n;
+    brk_set_break(&tone);
+    brk_tempo(120.0f);
+    brk_pitch(12.0f);                    /* Stretch must preserve source pitch, not inherit pitch-shift */
+    brk_pitch_mode(1, 30.0f);
+    brk_stretch(8.0f);
+    brk_key(0, 1);
+    render(buf, 4096u, 0, 0, 0);         /* let the per-voice ratio ramp settle */
+    brk_status(&st);
+    {
+        float start = st.pos;
+        render(buf, 8192u, 0, 0, 0);
+        brk_status(&st);
+        advance = (st.pos - start) / (8192.0f * 0.5f);
+    }
+    for (i = 1; i < 8192u; i++)
+        if ((buf[i - 1] < 0.0f) != (buf[i] < 0.0f))
+            crossings++;
+    brk_key(0, 0);
+    brk_stretch(1.0f);
+    CHECK(advance > 0.11f && advance < 0.14f,
+          "8x Stretch advances the source at one eighth speed (%.3f)", advance);
+    CHECK(crossings > 250u && crossings < 500u,
+          "8x Stretch preserves the 1 kHz source pitch despite +12 pitch setting (%u crossings)", crossings);
+}
+
 /* the gate: at 25 % each slice of the loop sounds for a quarter of its length, then it is quiet until the next */
 static void test_gate(void)
 {
@@ -3685,6 +3729,7 @@ int main(int argc, char **argv)
     test_change();
     test_clock();
     test_keep_length();
+    test_stretch();
     test_gate();
     test_swap();
     test_snap();
