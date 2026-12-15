@@ -83,8 +83,17 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     if (!o->active)
         return;
     {
-        float stretch = ctx->control.stretch;
-        int stretching = stretch > 1.0001f;
+        float target = ctx->control.stretch;
+        int stretching;
+        o->stretch += (target - o->stretch) * 0.005f;  /* ease the ratio: no zipper when it moves live */
+        if (brk_absf(target - o->stretch) < 0.001f)
+            o->stretch = target;
+        stretching = o->stretch > 1.0001f;
+        if (stretching && !o->stretch_on) {            /* entering Stretch: seed both grains at the current read head */
+            o->g_pos[0] = o->g_pos[1] = o->pos;
+            o->g_age = 0.0f;
+        }
+        o->stretch_on = (uint8_t)stretching;
         if (!stretching && pf > 0.9999f && pf < 1.0001f)
             x = brk_hermite(ctx, b, o->pos);
         else {
@@ -116,9 +125,9 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     *acc += x;
     *ea += x * o->echo;
     *va += x * o->verb;
-    o->pos += inc * o->dir / (ctx->control.stretch > 1.0001f ? ctx->control.stretch : 1.0f);
+    o->pos += inc * o->dir / o->stretch;
     if (o->gate_left >= 0.0f) {          /* gated: once it has played its share, it fades */
-        o->gate_left -= inc / (ctx->control.stretch > 1.0001f ? ctx->control.stretch : 1.0f);
+        o->gate_left -= inc / o->stretch;
         if (o->gate_left < 0.0f && o->amp_to > 0.0f) {
             o->amp_to = 0.0f;
             o->amp_step = o->amp / GATE_FADE;
