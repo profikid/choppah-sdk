@@ -5,12 +5,12 @@ import argparse
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-INCLUDE = ROOT / "include" / "choppah" / "engine"
+INCLUDE = [ROOT / "include" / "choppah" / d for d in ("engine", "pack")]
 OUTPUT = ROOT / "docs" / "API_REFERENCE.md"
 
 
 def render() -> str:
-    headers = sorted(INCLUDE.glob("*.h"))
+    headers = [h for d in INCLUDE for h in sorted(d.glob("*.h"))]
     if not headers:
         raise SystemExit(f"No public headers found in {INCLUDE}")
     lines = [
@@ -34,7 +34,8 @@ def render() -> str:
         "- Playback state is caller-owned and accessed through brk_context.h.",
         "- FX state is caller-owned and accessed through the context API in brk_fx.h.",
         "- brk.h supplies shared engine data types and stateless helpers; do not build new integrations around legacy default-instance calls.",
-        "- Platform I/O, pack loading, storage, MIDI, UI and lifecycle remain the device application's responsibility.",
+        "- pack.h reads CHOPPAH's packs from memory (choppah::pack); it is stateless and stands beside the engine.",
+        "- Platform I/O, opening and installing packs, storage, MIDI, UI and lifecycle remain the device application's responsibility.",
         "",
     ]
     return "\n".join(lines)

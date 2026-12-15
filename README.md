@@ -12,7 +12,7 @@ Repository-specific rules for Codex, Claude Code and other agents are in [AGENTS
 
 The SDK contains the shared audio engine: break playback, musical processing, effects, DSP math, split/sample-preparation helpers and IMA ADPCM decoding. It is designed to be embedded by device applications.
 
-It is **not** a complete instrument firmware or operating-system abstraction. Device applications provide audio I/O, sample and pack loading, filesystems, MIDI, controls, UI, persistence and platform lifecycle.
+It is **not** a complete instrument firmware or operating-system abstraction. Device applications provide audio I/O, opening and keeping samples and packs, filesystems, MIDI, controls, UI, persistence and platform lifecycle.
 
 ## Modular structure
 
@@ -45,6 +45,8 @@ find_package(ChoppahSDK CONFIG REQUIRED)
 target_link_libraries(my_device_app PRIVATE choppah::engine)
 ```
 
+CHOPPAH's packs (`.chpk` files and the images an FM-1 is sent) are read by `choppah::pack`, from memory and without the engine; see [docs/PACK_FORMAT.md](docs/PACK_FORMAT.md).
+
 A pack/sample utility can avoid the engine:
 
 ```cmake
@@ -62,7 +64,7 @@ See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup, [D
 - **Rate/output:** fixed 44,100 Hz engine rate; mono floating-point render. Device mixing and output conversion are external.
 - **Threading:** not generally thread-safe. Serialize control producers; the key-event queue is single-producer.
 - **Memory:** break PCM, slice metadata and layer ADPCM are caller-owned and must outlive every engine reference. Each FX context needs its own aligned state block and unique DUB delay/pad-slot buffers when those features are used.
-- **Platform boundary:** no audio backend, filesystem, pack loader, MIDI transport, UI or device-specific integration is included.
+- **Platform boundary:** no audio backend, filesystem, pack storage or installer, MIDI transport, UI or device-specific integration is included.
 
 Read [API contract](docs/API_CONTRACT.md) before integrating. The API reference is generated from the installed public headers and CI rejects a stale index. See [source provenance](docs/SOURCE_PROVENANCE.md) and [changelog](CHANGELOG.md).
 

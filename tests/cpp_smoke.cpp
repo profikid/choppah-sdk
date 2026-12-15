@@ -1,3 +1,4 @@
+#include <choppah/pack/pack.h>
 #include <cstdint>
 #include <cstdlib>
 #include <choppah/engine/adpcm.h>

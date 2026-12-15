@@ -1,0 +1,53 @@
+id 00000009111142228333444444444444
+name [TEST 9]
+author [CHOPPAH] [CHOPPAH]
+time 1700000009 1750000009
+theme 1 [] 000000 18181e 96969e 4a4a52 ffb846 e8881e ffb846 ff6848
+break 1 [B1] bpm 9000 rate 22050 len 400 bars 2 sound 8c21db1a
+  slices 0 25 50 75 100 125 150 175 200 225 250 275 300 325 350 375 400
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 2 [B2] bpm 9500 rate 22050 len 401 bars 2 sound 138f7606
+  slices 0 25 50 75 100 125 150 175 201 226 251 276 301 326 351 376 401
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 3 [B3] bpm 10000 rate 22050 len 402 bars 2 sound 5f054ca5
+  slices 0 25 50 75 101 126 151 176 201 226 251 276 302 327 352 377 402
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 4 [B4] bpm 10500 rate 22050 len 403 bars 2 sound b9cfd97a
+  slices 0 25 50 76 101 126 151 176 202 227 252 277 302 327 353 378 403
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 5 [B5] bpm 11000 rate 22050 len 404 bars 2 sound 0c70e827
+  slices 0 25 51 76 101 126 152 177 202 227 253 278 303 328 354 379 404
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 6 [B6] bpm 11500 rate 22050 len 405 bars 2 sound f81c17c5
+  slices 0 25 51 76 101 127 152 177 203 228 253 278 304 329 354 380 405
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 7 [B7] bpm 12000 rate 22050 len 406 bars 2 sound 6fb01e29
+  slices 0 25 51 76 102 127 152 178 203 228 254 279 305 330 355 381 406
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 8 [B8] bpm 12500 rate 22050 len 407 bars 2 sound 4b421cc8
+  slices 0 25 51 76 102 127 153 178 204 229 254 280 305 331 356 382 407
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 9 [B9] bpm 13000 rate 22050 len 408 bars 2 sound 006c6af4
+  slices 0 26 51 77 102 128 153 179 204 230 255 281 306 332 357 383 408
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 10 [B10] bpm 13500 rate 22050 len 409 bars 2 sound 4bad1e24
+  slices 0 26 51 77 102 128 153 179 205 230 256 281 307 332 358 383 409
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 11 [B11] bpm 14000 rate 22050 len 410 bars 2 sound d3521d41
+  slices 0 26 51 77 103 128 154 179 205 231 256 282 308 333 359 384 410
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 12 [B12] bpm 14500 rate 22050 len 411 bars 2 sound e90fca4f
+  slices 0 26 51 77 103 128 154 180 206 231 257 283 308 334 360 385 411
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 13 [B13] bpm 15000 rate 22050 len 412 bars 2 sound e5b959ef
+  slices 0 26 52 77 103 129 155 180 206 232 258 283 309 335 361 386 412
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 14 [B14] bpm 15500 rate 22050 len 413 bars 2 sound 93648092
+  slices 0 26 52 77 103 129 155 181 207 232 258 284 310 336 361 387 413
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 15 [B15] bpm 16000 rate 22050 len 414 bars 2 sound b942e1e5
+  slices 0 26 52 78 104 129 155 181 207 233 259 285 311 336 362 388 414
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 16 [B16] bpm 16500 rate 22050 len 415 bars 2 sound be8a1822
+  slices 0 26 52 78 104 130 156 182 208 233 259 285 311 337 363 389 415
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................

@@ -1,0 +1,14 @@
+id 00000000000000000000000000000000
+name []
+author [] []
+time 0 0
+theme 1 [] 000000 18181e 96969e 4a4a52 ffb846 e8881e ffb846 ff6848
+break 1 [JUNGLIST] bpm 16825 rate 22050 len 3001 bars 2 sound dd256503
+  slices 0 188 375 563 750 938 1125 1313 1501 1688 1876 2063 2251 2438 2626 2813 3001
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 2 [HALF] bpm 8500 rate 22050 len 2400 bars 2 sound c3502d3d
+  slices 0 300 600 900 1200 1500 1800 2100 2400
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
+break 3 [BUSY] bpm 17500 rate 22050 len 3200 bars 2 sound d63c6a08
+  slices 0 100 200 300 400 500 600 700 800 900 1000 1100 1200 1300 1400 1500 1600 1700 1800 1900 2000 2100 2200 2300 2400 2500 2600 2700 2800 2900 3000 3100 3200
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................

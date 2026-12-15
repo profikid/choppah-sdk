@@ -12,11 +12,19 @@ These rules apply to every change in this repository.
 
 ## Architecture
 
-- Keep the SDK portable C99. Device audio I/O, filesystem, pack/sample loading, MIDI, Bluetooth, controls, UI and platform lifecycle belong in consuming applications.
+- Keep the SDK portable C99. Device audio I/O, filesystem, opening, keeping and installing packs and samples, MIDI, Bluetooth, controls, UI and platform lifecycle belong in consuming applications.
 - Do not add firmware-specific, SDL, PortMaster, ALSA, browser or operating-system dependencies to the engine.
 - Keep the render path allocation-free, non-blocking and bounded. No file I/O, decompression, network calls, locks or unbounded logging in the callback.
 - Preserve caller-owned buffer lifetime and alignment rules. Never release PCM, slice metadata, ADPCM, sends or FX work buffers while any context can still reference them.
 - Preserve per-instance isolation. Never share writable playback/FX state or work buffers between overlapping instances.
+
+## Packs
+
+- The SDK is the home of the pack format: docs/PACK_FORMAT.md, the reader choppah::pack and the packs in tests/packs. Change all three together.
+- The reader only parses: memory in, checked views out. No files, network, allocation or state, and the engine never depends on it.
+- A pack may come from anywhere. Check every offset and length before using it, and run choppah_sdk_packs_use under the sanitizers after a change.
+- Chunks and numbers are only ever added. Never reuse, reorder or change one. A type that packs store (see the STORED list in src/pack/pack.c) can't change its layout.
+- Make the test packs with tools/make_test_packs.mjs and the chpk.js of the firmware repository; never edit a .txt in both/ by hand.
 
 ## Documentation and examples
 

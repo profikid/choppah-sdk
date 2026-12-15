@@ -11,6 +11,7 @@ This guide explains where to look and how to consume the public modules. Public 
 | `brk_fx.h` | `choppah::engine` | FX types, caller-owned FX context, chain/pad configuration, external work buffers, routing and meters | Pair one FX context with each playback context. |
 | `brk_math.h` | `choppah::math` | Shared math and DSP primitives | Standalone utility target. |
 | `brk_split.h` | `choppah::sample_tools` | Offline/sample-preparation helpers for resampling, fades, chopping and Slice Map analysis | Depends on `choppah::math`; not an audio backend. |
+| `pack/pack.h` | `choppah::pack` | Reading `.chpk` packs and FM-1 install images from memory ([PACK_FORMAT.md](PACK_FORMAT.md)) | Stateless, no allocation; depends on `choppah::adpcm`, not on the engine. |
 | `adpcm.h` | `choppah::adpcm` | ADPCM decoder state and decode function | Standalone; caller supplies compressed input and decoded output storage. |
 
 All public headers are C99 and provide C++ linkage guards. Include the namespaced path, for example:
@@ -42,7 +43,7 @@ The exported CMake targets carry their public include paths and transitive depen
 ## What is not a module
 
 The following are deliberately outside the SDK:
-- sample file parsing and pack manifests, ZIP handling, download and installation;
+- sample file parsing; opening, keeping, downloading and installing packs (`choppah::pack` reads one from memory);
 - filesystem, persistence and settings migration;
 - MIDI parsing, transport and device discovery;
 - audio-device negotiation, stereo conversion and output;
@@ -52,4 +53,4 @@ Those belong in the device application or a separately versioned adapter/library
 
 ## Source ownership
 
-Treat `include/choppah/engine/*.h` as the public API. Treat `src/engine/*.c` as implementation. Do not include private source files from an application, patch internal structs, or depend on unlisted symbols. Report missing use cases as SDK API proposals rather than copying engine internals into a device repository.
+Treat `include/choppah/engine/*.h` and `include/choppah/pack/pack.h` as the public API. Treat `src/` as implementation. Do not include private source files from an application, patch internal structs, or depend on unlisted symbols. Report missing use cases as SDK API proposals rather than copying engine internals into a device repository.

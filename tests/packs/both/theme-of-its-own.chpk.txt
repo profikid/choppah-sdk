@@ -1,0 +1,8 @@
+id 00000004111142228333444444444444
+name [TEST 4]
+author [CHOPPAH] [CHOPPAH]
+time 1700000004 1750000004
+theme 1 [] 0a0510 1e1028 b49cbe 5a4664 ff64d2 a03cc8 ffd166 ff5a5a
+break 1 [JUNGLIST] bpm 16825 rate 22050 len 3001 bars 2 sound dd256503
+  slices 0 188 375 563 750 938 1125 1313 1501 1688 1876 2063 2251 2438 2626 2813 3001
+  loop 32 from 0 pitch 0 gain 0 bpm 0 swing 0 roles ................................
