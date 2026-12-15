@@ -90,14 +90,36 @@ const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f
                                              3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
 
 /* STRETCH, once a block of n samples (sl: a 16th's): how far from 1 to its ratio, a doubling always taking as long.
- * There, it follows the ratio as it is turned; the pad let go, it is off at once */
+ * There, it follows the ratio as it is turned; the pad let go, it is off at once. Its own steps begin where the
+ * transport's are, and a key's loop goes back to the grid it left */
 void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
 {
     float steps = ctx->control.stretch_steps, r = brk_stretch_set(ctx);
-    if (ctx->control.half_mode != 2 || !((ctx->scheduler.pads_now >> PAD_HALF) & 1u)) {
+    uint32_t j;
+    if (!STR_HELD(ctx)) {
+        if (ctx->slow.held)
+            for (j = 0; j < 2u; j++)
+                if (ctx->voice.lanes[j].slice >= 0)
+                    ctx->voice.lanes[j].left = ctx->slow.grid[j];
+        ctx->slow.held = ctx->slow.on = 0u;
+        ctx->slow.x = 1.0f;
         ctx->modifier.stretch_at = 0.0f;
         ctx->modifier.stretch_x = 1.0f;
         return;
+    }
+    if (!ctx->slow.held) {
+        ctx->slow.held = 1u;
+        ctx->slow.x = 1.0f;
+        for (j = 0; j < 2u; j++)
+            ctx->slow.grid[j] = ctx->voice.lanes[j].left;
+    }
+    if (!ctx->control.playing)
+        ctx->slow.on = 0u;
+    else if (!ctx->slow.on && ctx->scheduler.step >= 0 && ctx->event.steps_total) {
+        ctx->slow.on = 1u;
+        ctx->slow.step = ctx->scheduler.step;
+        ctx->slow.bar = ctx->scheduler.bar;
+        ctx->slow.left = ctx->timing.to_next;
     }
     if (ctx->modifier.stretch_at < 1.0f)
         ctx->modifier.stretch_at = steps > 0.01f ? ctx->modifier.stretch_at + (float)n / (steps * sl) : 1.0f;
@@ -144,8 +166,8 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
         c->hi = (float)b->len;
     }
     if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, DOUBLE or pitch-preserving STRETCH */
-        ctx->modifier.half_double_latched = (uint8_t)(ctx->control.half_mode != 0u);
-        ctx->dbl.arm = (uint8_t)(ctx->modifier.half_double_latched && ctx->control.playing);
+        ctx->modifier.half_latched = (uint8_t)ctx->control.half_mode;
+        ctx->dbl.arm = (uint8_t)(ctx->control.half_mode == 1 && ctx->control.playing);
     }
     if (off & 1u << PAD_HALF) {
         ctx->dbl.arm = ctx->dbl.on = 0u;

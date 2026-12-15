@@ -20,6 +20,8 @@ static const brk_break_t *swap_now(brk_engine_context_t *ctx)
         ctx->voice.lanes[0].left = 0.0f;               /* a key held across the change: its window again at once, on the new one */
     if (ctx->voice.lanes[1].slice >= 0)
         ctx->voice.lanes[1].left = 0.0f;
+    ctx->slow.grid[0] = ctx->slow.grid[1] = 0.0f;
+    ctx->slow.on = 0u;                   /* (STRETCH's steps: from the transport's again, on the new one) */
     ctx->lifecycle.mute_request = 0;
     ctx->lifecycle.mute_gain = 1.0f;
     return ctx->lifecycle.current_break;
@@ -79,6 +81,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             ctx->layer.loops[i].pos = 0.0f;
         ctx->scheduler.reset_seen = ctx->control.reset;
         ctx->scheduler.step = -1;
+        ctx->slow.on = 0u;
         ctx->scheduler.bar = 0u;
         ctx->timing.to_next = 0.0f;
         ctx->timing.sync_rate = 1.0f;
@@ -197,7 +200,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     }
     if (ctx->repeat.roll_pad >= 0 && ctx->repeat.roll_slice >= 0)    /* the settings, followed while the pads are held */
         ctx->repeat.roll_len = BRK_ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
-    half = (pads >> PAD_HALF) & 1u && !ctx->modifier.half_double_latched ? brk_clampf(ctx->control.padset.half_speed, 0.25f, 0.75f) : 1.0f;
+    half = HALF_IS(ctx, 0u) ? brk_clampf(ctx->control.padset.half_speed, 0.25f, 0.75f) : 1.0f;
     if (!playing)
         ctx->glitch.on = 0u;
     if ((pads >> PAD_REVERSE) & 1u)
@@ -212,10 +215,17 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             chg_at = (uint32_t)(left - lead);    /* (armed too late for this ctx->scheduler.bar: the next one) */
     }
     for (i = 0; i < n; i++) {
-        float acc = 0.0f, ea = 0.0f, va = 0.0f, g;
+        float acc = 0.0f, ea = 0.0f, va = 0.0f, g, slow = 1.0f;   /* (slow: how much of a sample passes for the break) */
         ctx->event.block_sample = i;
         if (i == chg_at)
             ctx->lifecycle.mute_request = 1;
+        if (ctx->slow.held) {
+            float x = brk_stretch_now(ctx);
+            ctx->slow.x += (x - ctx->slow.x) * 0.005f;   /* (as brk_voice_tick eases each voice's) */
+            if (brk_absf(x - ctx->slow.x) < 0.001f)
+                ctx->slow.x = x;
+            slow = 1.0f / ctx->slow.x;
+        }
         if (playing) {
             ctx->timing.to_next -= 1.0f;
             if (ctx->timing.to_next <= 0.0f) {
@@ -257,6 +267,11 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
                     ctx->event.clock_left = 0.0f;
                     ctx->event.clock_phase = 0u;
                 }
+            }
+            if (ctx->slow.on) {
+                ctx->slow.left -= slow;
+                if (ctx->slow.left <= 0.0f)
+                    brk_scheduler_slow_step(ctx, b, sl, sw);
             }
             if (ctx->event.clock_phase < 12u) {
                 if (ctx->event.clock_left <= 0.0f) {
@@ -310,7 +325,12 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
                         brk_voice_key_snapped(ctx, k, b);
                 }
                 if (k->slice >= 0 && go) {   /* the key loop: its window again, every steps 16ths */
-                    k->left -= 1.0f;
+                    k->left -= slow;
+                    if (ctx->slow.held) {
+                        ctx->slow.grid[j] -= 1.0f;
+                        if (ctx->slow.grid[j] <= 0.0f)
+                            ctx->slow.grid[j] += k->steps * sl;
+                    }
                     if (k->left <= 0.0f) {   /* (the settings as they are now: a one shot turned back to a loop
                                               * loops again) */
                         brk_voice_key_refresh(ctx, k, b, k->slice);
@@ -354,7 +374,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
                 fxp += brk_clampf((float)ctx->repeat.roll_count * ctx->control.padset.roll_pitch, -36.0f, 36.0f);
             if (DBL_HELD(ctx))
                 fxp += ctx->control.padset.dbl_pitch;
-            else if ((ctx->scheduler.pads_now >> PAD_HALF) & 1u)
+            else if (HALF_IS(ctx, 0u))
                 fxp += (float)ctx->control.half_pitch;
             if (ctx->glitch.on && (ctx->glitch.kind == GK_BEND_DOWN || ctx->glitch.kind == GK_BEND_UP))   /* GLITCH's bend: an octave */
                 fxp += (ctx->glitch.kind == GK_BEND_DOWN ? -12.0f : 12.0f) * brk_clampf(ctx->glitch.age / (ctx->glitch.length > 1.0f ? ctx->glitch.length : 1.0f), 0.0f, 1.0f);

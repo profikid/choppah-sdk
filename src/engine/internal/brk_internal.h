@@ -88,6 +88,7 @@ typedef struct {
     int32_t slice;
     uint8_t active, loop, stretch_on;
     uint8_t choke_bypass;                /* manually played white-key slices stay audible over CHOKE */
+    uint8_t late;                        /* STRETCH played it: it is behind the loop, so once let go nothing runs on from it */
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
     float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
     float stretch;                        /* per-voice smoothed time expansion, 1x is bypass */
@@ -111,7 +112,7 @@ typedef struct {
 typedef struct {
     float tape_speed;
     float stretch_x, stretch_at;         /* STRETCH: the ratio sounding this block (1 none); how far on its way, 0..1 */
-    uint8_t half_double_latched;
+    uint8_t half_latched;                /* HALF SPEED's MODE as it plays: 0 HALF, 1 DOUBLE, 2 STRETCH */
 } brk_modifier_state_t;
 
 
@@ -179,6 +180,19 @@ typedef struct {
     int32_t slice;
     uint32_t crush_counter;
 } brk_glitch_state_t;
+
+
+/* STRETCH's own time. Held, the break goes by in slow motion: its steps, its slices and a key's loop last the ratio
+ * times as long, and go round as ever. The transport's steps count on underneath (the clock, the patterns, the pack's
+ * loops), so let go, the loop and the key's are where they would have been. */
+typedef struct {
+    uint8_t held, on, now;               /* the pad down in STRETCH; its steps running; a step of its own sounding */
+    int32_t step;                        /* the loop's step in slow motion */
+    uint32_t bar;                        /* the loops begun, in slow motion (the generator's phrase) */
+    float left;                          /* samples of its own time to the next */
+    float x;                             /* the ratio, eased as the voices ease it */
+    float grid[2];                       /* each key lane: samples to its repeat had STRETCH not been held */
+} brk_slow_state_t;
 
 
 /* the key loops (brk_keyset), two lanes. Lane 0: the key held last loops its window on the loop's own voices
@@ -335,6 +349,7 @@ struct brk_engine_context {
     brk_timing_state_t timing;
     brk_repeat_state_t repeat;
     brk_double_state_t dbl;
+    brk_slow_state_t slow;
     brk_scratch_state_t scratch;
     brk_random_state_t random;
     brk_glitch_state_t glitch;
@@ -358,24 +373,20 @@ static inline float brk_stretch_set(const brk_engine_context_t *ctx)
 /* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then that ratio, or with a time set
  * (brk_stretch_time_ctx) as far as it has got towards it. Worked out once a block (brk_stretch_block). */
 static inline float brk_stretch_now(const brk_engine_context_t *ctx) { return ctx->modifier.stretch_x; }
-/* HALF SPEED's hits a step: DOUBLE's rate. STRETCH chops the loop too, by its ratio: 2X..8X as its seven rates always
- * did (2 3 4 2 3 4 2), and 2 from there on up. On its way there and under 2X still, the loop keeps its own pace. */
-static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)
+static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)   /* DOUBLE's hits a step */
 {
-    uint32_t d = ctx->control.padset.dbl_rate;
-    if (ctx->control.half_mode == 2) {
-        float r = brk_stretch_set(ctx);
-        if (ctx->modifier.stretch_at < 1.0f && ctx->modifier.stretch_x < 2.0f)
-            return 1u;
-        d = r >= 8.0f ? 6u : r > 2.0f ? (uint32_t)(r - 1.5f) : 0u;   /* (to the nearest whole ratio) */
-    }
-    return 2u + d % BRK_DBL_RATES;
+    return 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
 }
 
-#define DBL_HELD(ctx) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_double_latched)
+/* HALF SPEED held, by the MODE it is in (half_latched): the three have nothing in common but the pad. DOUBLE takes the
+ * loop's voice over; STRETCH slows the break's time (brk_slow_state_t) */
+#define HALF_IS(ctx, m) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_latched == (m))
+#define DBL_HELD(ctx) HALF_IS(ctx, 1u)
+#define STR_HELD(ctx) HALF_IS(ctx, 2u)
 
 
 
+void brk_scheduler_slow_step(brk_engine_context_t *ctx, const brk_break_t *b, float sl, float sw);
 void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl);
 void brk_context_bind(brk_engine_context_t *ctx);
 void brk_context_defaults(brk_engine_context_t *ctx);

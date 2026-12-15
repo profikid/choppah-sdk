@@ -96,6 +96,8 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
             o->g_age = 0.0f;
         }
         o->stretch_on = (uint8_t)stretching;
+        if (o->stretch > 1.05f)
+            o->late = 1u;
         if (!stretching && pf > 0.9999f && pf < 1.0001f)
             x = brk_hermite(ctx, b, o->pos);
         else {

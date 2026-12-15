@@ -460,6 +460,14 @@ static void test_stretch_range(void)
     }
 }
 
+static void long_key(uint32_t key)       /* key's loop the whole break: one voice, nothing starts it again meanwhile */
+{
+    brk_keyset_t k;
+    memset(&k, 0, sizeof k);
+    k.len = 7u;                          /* 16 slices */
+    brk_keyset(key, &k);
+}
+
 /* How far the break's voice gets in n samples, against its own speed: 1 / the stretch heard. */
 static float stretch_heard(uint32_t n)
 {
@@ -488,7 +496,8 @@ static void test_stretch_pad_ratio(void)
         brk_half_mode(2);
         brk_play(1);
         render(buf, sl * 2u, 0, 0, 0);
-        brk_key(2, 1);                   /* a key looping: one voice, nothing starts it again */
+        long_key(2u);
+        brk_key(2, 1);
         render(buf, sl * 2u, 0, 0, 0);
         brk_stretch(ASK[i]);
         brk_pad(PAD_HALF, 1);
@@ -564,6 +573,7 @@ static void test_stretch_time(void)
     brk_stretch_time(8.0f);
     brk_play(1);
     render(buf, sl * 2u, 0, 0, 0);
+    long_key(2u);
     brk_key(2, 1);
     render(buf, sl * 2u, 0, 0, 0);
     brk_pad(PAD_HALF, 1);
@@ -614,6 +624,194 @@ static void test_stretch_time(void)
     CHECK(longest < (uint32_t)(0.005f * BRK_SR), "on the way to 32x nothing goes quiet (%.1f ms)",
           (double)longest * 1000.0 / BRK_SR);
     brk_stretch_time(0.0f);
+}
+
+/* STRETCH is the break in slow motion: held, it goes by its ratio times as slowly, from where it was, every slice in
+ * its turn and round the loop's end as ever; the transport's steps never change; let go, the break is where it would
+ * have been without it, at once on the next slice. */
+static void test_stretch_slow(void)
+{
+    static const float RATIO[4] = {2.0f, 3.0f, 8.0f, 32.0f};
+    static const brk_gen_t AS_IS = {0.0f, 1.0f, 0.0f, 0.0f, 0u};   /* (no fills: they jump on purpose) */
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        brk_status_t st;
+        uint32_t sl, k, n = RATIO[i] < 4.0f ? 80u : 60u, jumps = 0u, steps0, steps1;
+        float last, went = 0.0f, want, at, at0, len;
+        fresh(1);
+        brk_gen(&AS_IS);
+        sl = brk_step_len_samples();
+        len = (float)brk.len;
+        brk_half_mode(2);
+        brk_stretch(RATIO[i]);
+        brk_play(1);
+        render(buf, sl * 13u + sl / 2u, 0, 0, 0);
+        brk_status(&st);
+        steps0 = st.steps;
+        last = st.pos;
+        brk_pad(PAD_HALF, 1);
+        for (k = 0; k < n * 4u; k++) {
+            float d;
+            render(buf, sl / 4u, 0, 0, 0);
+            brk_status(&st);
+            d = st.pos - last;
+            if (d < -0.5f * len)
+                d += len;                /* (round the loop's end) */
+            want = (float)(sl / 4u) * 0.5f / RATIO[i];
+            if (k > 1u && (d < want * 0.5f || d > want * 1.6f))
+                jumps++;
+            went += d;
+            last = st.pos;
+        }
+        steps1 = st.steps;
+        want = (float)(n * 4u * (sl / 4u)) * 0.5f / RATIO[i];
+        CHECK(!jumps && went > want * 0.93f && went < want * 1.12f + 200.0f,
+              "STRETCH %.0fx: the break went %.2f of its loop in %.1f loops' time, %u jumps", (double)RATIO[i],
+              (double)(went / len), (double)n / 16.0, jumps);
+        CHECK(steps1 - steps0 >= n - 1u && steps1 - steps0 <= n + 1u, "the transport's own steps: %u in %u", steps1 - steps0, n);
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        at = st.pos;
+        fresh(1);
+        brk_gen(&AS_IS);
+        brk_play(1);
+        render(buf, sl * 13u + sl / 2u, 0, 0, 0);
+        for (k = 0; k < n * 4u; k++)
+            render(buf, sl / 4u, 0, 0, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        at0 = st.pos;
+        CHECK(fabsf(at - at0) < len / 64.0f, "STRETCH %.0fx let go: the break where it would have been (%.0f samples off)",
+              (double)RATIO[i], (double)(at - at0));
+    }
+    for (i = 1; i < 5u; i++) {           /* (a short press: no loop left running late) */
+        brk_status_t st;
+        uint32_t sl;
+        float at;
+        fresh(1);
+        brk_gen(&AS_IS);
+        sl = brk_step_len_samples();
+        brk_half_mode(2);
+        brk_stretch(32.0f);
+        brk_play(1);
+        render(buf, sl * 4u + sl / 4u, 0, 0, 0);
+        brk_pad(PAD_HALF, 1);
+        render(buf, sl * i / 4u, 0, 0, 0);
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl * 12u - sl * i / 4u, 0, 0, 0);
+        brk_status(&st);
+        at = st.pos;
+        fresh(1);
+        brk_gen(&AS_IS);
+        brk_play(1);
+        render(buf, sl * 4u + sl / 4u, 0, 0, 0);
+        render(buf, sl * i / 4u, 0, 0, 0);
+        render(buf, sl * 12u - sl * i / 4u, 0, 0, 0);
+        brk_status(&st);
+        CHECK(fabsf(at - st.pos) < (float)brk.len / 64.0f, "STRETCH for %u/4 of a step: the break %.0f samples off after", i,
+              (double)(at - st.pos));
+    }
+    brk_stretch(1.0f);
+}
+
+/* HALF SPEED's three modes have only the pad in common: none hears another's settings */
+static void half_settings(float *o, int mode, int other)   /* a held pad's sound, the other modes' settings at `other` */
+{
+    brk_padset_t ps;
+    uint32_t sl;
+    fresh(1);
+    sl = brk_step_len_samples();
+    brk_padset_defaults(&ps);
+    if (other) {
+        if (mode != 1)
+            ps.dbl_rate = 2u, ps.dbl_mode = DBL_SPEED, ps.dbl_pitch = 7.0f;
+        if (mode != 0)
+            ps.half_speed = 0.3f, brk_half_pitch_ctx(test_engine, -5);
+        if (mode != 2)
+            brk_stretch(32.0f), brk_stretch_time(16.0f);
+    }
+    if (mode == 2)
+        brk_stretch(6.0f);
+    brk_padset(&ps);
+    brk_half_mode(mode);
+    brk_play(1);
+    render(o, sl * 2u, 0, 0, 0);
+    brk_pad(PAD_HALF, 1);
+    render(o, sl * 8u, 0, 0, 0);
+    brk_pad(PAD_HALF, 0);
+}
+static void test_half_modes_apart(void)
+{
+    static const char *const NAME[3] = {"HALF", "DOUBLE", "STRETCH"};
+    static float a[8192u * 8u], b[8192u * 8u];
+    uint32_t i, diff;
+    int m;
+    for (m = 0; m < 3; m++) {
+        uint32_t len;
+        half_settings(a, m, 0);
+        len = brk_step_len_samples() * 8u;
+        half_settings(b, m, 1);
+        for (i = diff = 0; i < len; i++)
+            diff += a[i] != b[i];
+        CHECK(!diff, "%s doesn't hear the other modes' settings (%u samples differ)", NAME[m], diff);
+    }
+    brk_stretch(1.0f);
+    brk_stretch_time(0.0f);
+}
+
+/* A white key's loop and STRETCH: held before the pad or pressed under it, the key loops its own slice, the whole of it
+ * each time and the ratio as slowly; the pad let go, the loop is back on the grid it was on; the key let go, the
+ * sequence's own slice */
+static void test_stretch_keys(void)
+{
+    int under;
+    for (under = 0; under < 2; under++) {
+        brk_status_t st;
+        uint32_t sl, n0, k, out = 0u;
+        float far = 0.0f, first, w, ph;
+        int32_t on;
+        fresh(1);
+        sl = brk_step_len_samples();
+        first = (float)brk.slice[9];
+        w = (float)brk.len / 16.0f;
+        brk_half_mode(2);
+        brk_stretch(4.0f);
+        brk_play(1);
+        render(buf, sl * 2u + sl / 2u, 0, 0, 0);
+        if (under)
+            brk_pad(PAD_HALF, 1);
+        brk_key(9, 1);
+        render(buf, sl * 2u, 0, 0, 0);
+        if (!under)
+            brk_pad(PAD_HALF, 1);
+        render(buf, sl / 2u, 0, 0, 0);
+        brk_status(&st);
+        on = st.key;
+        n0 = st.key_n;
+        for (k = 0; k < 128u; k++) {     /* 32 steps, a quarter at a time */
+            render(buf, sl / 4u, 0, 0, 0);
+            brk_status(&st);
+            if (st.slice != 9 || st.pos < first - 1.0f || st.pos > first + w * 1.1f)
+                out++;
+            if (st.pos - first > far)
+                far = st.pos - first;
+        }
+        CHECK(on == 9 && !out && st.key_n - n0 >= 7u && st.key_n - n0 <= 9u,
+              "STRETCH 4x %s a key: its slice loops on, %u times in 32 steps, %u looks outside it", under ? "before" : "after",
+              st.key_n - n0, out);
+        CHECK(far > w * 0.85f, "the whole slice each time (%.0f of %.0f samples)", (double)far, (double)w);
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        ph = st.key_phase - st.phase;    /* (a step a repeat on this break) */
+        CHECK(st.key == 9 && fabsf(ph) < 0.08f, "the pad let go: the key's loop on the grid again (%.2f of a step off)", (double)ph);
+        brk_key(9, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        CHECK(st.slice == st.step, "the key let go: the sequence's own slice again (%d, step %d)", (int)st.slice, (int)st.step);
+    }
+    brk_stretch(1.0f);
 }
 
 static void test_double_scratch(void)
@@ -3998,6 +4196,9 @@ int main(int argc, char **argv)
     test_stretch_pad_ratio();
     test_keys_no_gap();
     test_stretch_time();
+    test_stretch_slow();
+    test_half_modes_apart();
+    test_stretch_keys();
     test_double_scratch();
     test_glitch();
     test_fx();

@@ -33,7 +33,8 @@ void brk_scheduler_begin_step(brk_engine_context_t *ctx, const brk_break_t *b)
         ctx->scheduler.bar++;
 
     ctx->timing.step_age = 0.0f;
-    ctx->repeat.ratchet_count = 0u;
+    if (!ctx->slow.on)                   /* (STRETCH's steps have theirs) */
+        ctx->repeat.ratchet_count = 0u;
     ctx->repeat.step_pitch = 0.0f;
     if (ctx->control.padset.gate_div != 0u || !(ctx->scheduler.step & 1))
         ctx->repeat.gate_pos = 0.0f;
@@ -77,11 +78,61 @@ int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *
 }
 
 
+/* the loop's slice at scheduler.step, whoever picks it: the drum lanes (at: the bar's place), RANDOM, the pattern and
+ * the generator */
+static void sound_step(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t at)
+{
+    const brk_step_t *p = &ctx->control.pattern[ctx->scheduler.step];
+    int32_t s;
+    int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
+    if ((s = brk_pad_drum_slice(ctx, b, at & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
+        ctx->repeat.step_pitch = 0.0f;
+    } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {
+        s = brk_modifier_random_roll(ctx, b, &rev);           /* a random slice (by the MODE), a random pitch for it */
+    } else {
+        s = brk_scheduler_pattern_hit(ctx, b, p, &rev);
+        if (s < 0)
+            return;
+    }
+    ctx->voice.lanes[0].pitch = 0.0f;                    /* the loop's own sound now, not a key's */
+    {
+        float keep = ctx->repeat.step_pitch;         /* (brk_voice_trigger leaves it; the random ctx->scheduler.step set its own) */
+        brk_voice_trigger(ctx, b, s, rev);
+        ctx->repeat.step_pitch = keep;
+    }
+    if (ctx->repeat.roll_arm)
+        brk_voice_roll_begin(ctx, b);
+}
+
+/* STRETCH's next step: the loop's, a half latched staying in it, as the transport's go; sounding as any step does */
+void brk_scheduler_slow_step(brk_engine_context_t *ctx, const brk_break_t *b, float sl, float sw)
+{
+    uint32_t n = scheduler_loop_steps(b), half = n / 2u, total = ctx->event.steps_total, bar = ctx->scheduler.bar;
+    int32_t v = (int32_t)(((uint32_t)(ctx->slow.step + 1)) % n), step = ctx->scheduler.step;
+    if (half && !((uint32_t)v % half) && ctx->split.active_half >= 0 && (uint32_t)v / half != (uint32_t)ctx->split.active_half)
+        v = (int32_t)((uint32_t)ctx->split.active_half * half);
+    ctx->slow.step = v;
+    if (v == (ctx->split.active_half > 0 ? (int32_t)half : 0))
+        ctx->slow.bar++;
+    ctx->slow.left += 2.0f * sl * ((v & 1) ? 1.0f - sw : sw);
+    ctx->repeat.ratchet_count = 0u;
+    if (brk_voice_suppressed(ctx) || ctx->voice.lanes[0].slice >= 0)
+        return;                          /* (a roll, the tape or a key has the voice) */
+    ctx->scheduler.step = v;
+    ctx->scheduler.bar = ctx->slow.bar;
+    ctx->event.steps_total = (uint32_t)v;
+    ctx->slow.now = 1u;
+    sound_step(ctx, b, (uint32_t)v);
+    ctx->slow.now = 0u;
+    ctx->scheduler.step = step;
+    ctx->scheduler.bar = bar;
+    ctx->event.steps_total = total;
+    ctx->repeat.ratchet_len *= ctx->slow.x;
+    ctx->repeat.ratchet_left *= ctx->slow.x;
+}
+
 void brk_scheduler_on_step(brk_engine_context_t *ctx, const brk_break_t *b)
 {
-    const brk_step_t *p;
-    int32_t s = BRK_NO_SLICE;
-    int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
     brk_scheduler_begin_step(ctx, b);
     if (ctx->voice.lanes[1].pending != BRK_NO_SLICE && ctx->voice.lanes[1].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[1].pending_at)
         brk_voice_key_snapped(ctx, &ctx->voice.lanes[1], b);              /* the layer's snap point (the pads leave it alone) */
@@ -108,7 +159,6 @@ void brk_scheduler_on_step(brk_engine_context_t *ctx, const brk_break_t *b)
         ctx->glitch.on = 0u;
     if (brk_voice_suppressed(ctx))
         return;
-    p = &ctx->control.pattern[ctx->scheduler.step];
     if (ctx->voice.lanes[0].pending != BRK_NO_SLICE && ctx->voice.lanes[0].pending_wait < 0.0f && ctx->event.steps_total >= ctx->voice.lanes[0].pending_at) {   /* the snap */
         brk_voice_key_snapped(ctx, &ctx->voice.lanes[0], b);
         if (ctx->repeat.roll_arm)
@@ -120,21 +170,10 @@ void brk_scheduler_on_step(brk_engine_context_t *ctx, const brk_break_t *b)
             brk_voice_roll_begin(ctx, b);
         return;
     }
-    if ((s = brk_pad_drum_slice(ctx, b, ctx->event.steps_total & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
-        ctx->repeat.step_pitch = 0.0f;
-    } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {
-        s = brk_modifier_random_roll(ctx, b, &rev);           /* a random slice (by the MODE), a random pitch for it */
-    } else {
-        s = brk_scheduler_pattern_hit(ctx, b, p, &rev);
-        if (s < 0)
-            return;
+    if (STR_HELD(ctx) && ctx->slow.on) { /* STRETCH: the loop goes by its own steps (brk_scheduler_slow_step) */
+        if (ctx->repeat.roll_arm)
+            brk_voice_roll_begin(ctx, b);
+        return;
     }
-    ctx->voice.lanes[0].pitch = 0.0f;                    /* the loop's own sound now, not a key's */
-    {
-        float keep = ctx->repeat.step_pitch;         /* (brk_voice_trigger leaves it; the random ctx->scheduler.step set its own) */
-        brk_voice_trigger(ctx, b, s, rev);
-        ctx->repeat.step_pitch = keep;
-    }
-    if (ctx->repeat.roll_arm)
-        brk_voice_roll_begin(ctx, b);
+    sound_step(ctx, b, ctx->event.steps_total);
 }
