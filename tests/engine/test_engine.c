@@ -446,7 +446,12 @@ static void test_stretch_range(void)
     CHECK(at_2 > 100.0f && at_32 > 0.0f && at_32 < at_2 * 0.15f,
           "pitch-preserving stretch reaches 32X (2X advanced %.1f samples, 32X %.1f)",
           (double)at_2, (double)at_32);
-    CHECK(stretch_advance(64.0f) > 0.0f, "stretch ratios above the supported maximum are safely clamped");
+    {
+        float above_max = stretch_advance(64.0f);
+        CHECK(fabsf(above_max - at_32) < 1.0f,
+              "stretch ratios above 32X clamp to 32X (32X %.1f, 64X request %.1f)",
+              (double)at_32, (double)above_max);
+    }
 }
 
 static void test_double_scratch(void)
