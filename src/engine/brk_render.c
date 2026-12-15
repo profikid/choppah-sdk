@@ -520,19 +520,13 @@ void brk_engine_context_render(brk_engine_context_t *ctx, float *out, uint32_t n
         return;
     u.k = *k;
     ctx->control.keys[key] = u.w;                   /* one word: the render never sees half of it */
-    /* Apply loop edits to a held key immediately; do not wait for its previous loop boundary. */
+    /* Refresh a live held-key lane immediately when its settings change. */
     {
         uint32_t j;
         const brk_break_t *b = ctx->lifecycle.current_break;
-        if (b && b->len && b->nslices && key < b->nslices) {
-            for (j = 0; j < 2u; j++) {
-                lane_t *lane = &ctx->voice.lanes[j];
-                if (lane->slice == (int32_t)key) {
-                    lane->n = 0u;
-                    brk_voice_key_begin(ctx, lane, b, (int32_t)key);
-                    lane->left = lane->steps * brk_voice_step_len(ctx);
-                }
-            }
-        }
+        if (b && b->len && b->nslices && key < b->nslices)
+            for (j = 0; j < 2u; j++)
+                if (ctx->voice.lanes[j].slice == (int32_t)key)
+                    brk_voice_key_refresh(ctx, &ctx->voice.lanes[j], b, (int32_t)key);
     }
 }
