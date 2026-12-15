@@ -70,6 +70,9 @@ void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_
  * (brk_half_mode_ctx 2). A setting like the pad's others: never heard without the pad, so there is nothing to switch
  * off. At 1x (as a reset leaves it) the pad plays its own rate, 2x..8x (brk_padset_t.dbl_rate). */
 void brk_stretch_ctx(brk_engine_context_t *ctx, float ratio);
+/* How long STRETCH takes from the press to its ratio, in 16ths at the tempo (32: two bars); 0, as a reset leaves it:
+ * there at once. Every doubling takes as long as the one before. brk_status_t.stretch says how far it has got. */
+void brk_stretch_time_ctx(brk_engine_context_t *ctx, float steps);
 void brk_half_ctx(brk_engine_context_t *ctx, int h);
 void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
 int brk_get_half_ctx(brk_engine_context_t *ctx);

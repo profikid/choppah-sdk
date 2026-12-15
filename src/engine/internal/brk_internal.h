@@ -51,7 +51,7 @@ typedef struct {
     volatile int playing;
     volatile uint32_t pads, reset;
     volatile int keep;
-    volatile float gate, snap, grain, stretch;
+    volatile float gate, snap, grain, stretch, stretch_steps;
     brk_gen_t generator;
     brk_padset_t padset;
     brk_step_t pattern[BRK_MAX_STEPS];
@@ -110,6 +110,7 @@ typedef struct {
 
 typedef struct {
     float tape_speed;
+    float stretch_x, stretch_at;         /* STRETCH: the ratio sounding this block (1 none); how far on its way, 0..1 */
     uint8_t half_double_latched;
 } brk_modifier_state_t;
 
@@ -347,23 +348,25 @@ struct brk_engine_context {
 
 
 
-/* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then the ratio set with brk_stretch_ctx,
- * or without one the pad's own rate (dbl_rate, 2X..8X). Read, never stored: the pad let go, it is off again. */
-static inline float brk_stretch_now(const brk_engine_context_t *ctx)
+/* STRETCH's ratio as set: brk_stretch_ctx's, or without one the pad's own rate (dbl_rate, 2X..8X) */
+static inline float brk_stretch_set(const brk_engine_context_t *ctx)
 {
     float r = ctx->control.stretch;
     uint32_t d = ctx->control.padset.dbl_rate;
-    if (ctx->control.half_mode != 2 || !((ctx->scheduler.pads_now >> PAD_HALF) & 1u))
-        return 1.0f;
     return r > 1.0001f ? r : (float)(2u + (d > 6u ? 6u : d));
 }
+/* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then that ratio, or with a time set
+ * (brk_stretch_time_ctx) as far as it has got towards it. Worked out once a block (brk_stretch_block). */
+static inline float brk_stretch_now(const brk_engine_context_t *ctx) { return ctx->modifier.stretch_x; }
 /* HALF SPEED's hits a step: DOUBLE's rate. STRETCH chops the loop too, by its ratio: 2X..8X as its seven rates always
- * did (2 3 4 2 3 4 2), and 2 from there on up. */
+ * did (2 3 4 2 3 4 2), and 2 from there on up. On its way there and under 2X still, the loop keeps its own pace. */
 static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)
 {
     uint32_t d = ctx->control.padset.dbl_rate;
     if (ctx->control.half_mode == 2) {
-        float r = brk_stretch_now(ctx);
+        float r = brk_stretch_set(ctx);
+        if (ctx->modifier.stretch_at < 1.0f && ctx->modifier.stretch_x < 2.0f)
+            return 1u;
         d = r >= 8.0f ? 6u : r > 2.0f ? (uint32_t)(r - 1.5f) : 0u;   /* (to the nearest whole ratio) */
     }
     return 2u + d % BRK_DBL_RATES;
@@ -373,6 +376,7 @@ static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)
 
 
 
+void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl);
 void brk_context_bind(brk_engine_context_t *ctx);
 void brk_context_defaults(brk_engine_context_t *ctx);
 

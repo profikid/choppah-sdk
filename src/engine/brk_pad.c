@@ -89,6 +89,25 @@ void brk_pad_double_hit(brk_engine_context_t *ctx, const brk_break_t *b)
 const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
                                              3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
 
+/* STRETCH, once a block of n samples (sl: a 16th's): how far from 1 to its ratio, a doubling always taking as long.
+ * There, it follows the ratio as it is turned; the pad let go, it is off at once */
+void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
+{
+    float steps = ctx->control.stretch_steps, r = brk_stretch_set(ctx);
+    if (ctx->control.half_mode != 2 || !((ctx->scheduler.pads_now >> PAD_HALF) & 1u)) {
+        ctx->modifier.stretch_at = 0.0f;
+        ctx->modifier.stretch_x = 1.0f;
+        return;
+    }
+    if (ctx->modifier.stretch_at < 1.0f)
+        ctx->modifier.stretch_at = steps > 0.01f ? ctx->modifier.stretch_at + (float)n / (steps * sl) : 1.0f;
+    if (ctx->modifier.stretch_at >= 1.0f) {
+        ctx->modifier.stretch_at = 1.0f;
+        ctx->modifier.stretch_x = r;
+    } else
+        ctx->modifier.stretch_x = brk_exp2f_c(brk_log2f_c(r) * ctx->modifier.stretch_at);
+}
+
 void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t now, float sl)
 {
     uint32_t on = now & ~ctx->scheduler.pads_now, off = ctx->scheduler.pads_now & ~now;

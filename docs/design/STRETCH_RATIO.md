@@ -14,8 +14,9 @@ Replace the current discrete 2x–8x stretch selection with a smooth, high-resol
 
 ## Implementation status
 
-- Implemented: `brk_stretch_ctx` takes 2x to 32x. It is a setting of HALF SPEED's STRETCH, heard only while that pad is held; `brk_stretch_now` (internal) is the one place that decides it. At 1x the pad plays its own `dbl_rate`, 2x to 8x.
+- Implemented: `brk_stretch_ctx` takes 2x to 32x. It is a setting of HALF SPEED's STRETCH, heard only while that pad is held; `brk_stretch_block` (internal) is the one place that decides it. At 1x the pad plays its own `dbl_rate`, 2x to 8x.
 - The chops a step while STRETCH is held (`brk_dbl_hits`): 2 3 4 2 3 4 2 for 2x to 8x, as `dbl_rate` gave them when it was the ratio, and 2 above 8x.
+- A time to get there (`brk_stretch_time_ctx`, 15 Dec 2026): worked out once a block (`brk_stretch_block`), the voices' own smoothing between blocks. Under 2x on the way, the loop keeps its own pace; from there on the chops are those of the ratio set. Engine test: `test_stretch_time`.
 - The grains, their window and the ratio's smoothing are the ones of the first version (`4c29942`), untouched.
 - Host checks, 15 Dec 2026: 490 renders (five breaks, 2x to 8x, 140 and 170 BPM, the loop, keys with and without the pad, stopped, let go) are the same sample for sample as `4c29942`. Engine tests: `test_stretch_pad_ratio`, `test_keys_no_gap`, `test_stretch`.
 - What went wrong in between (#177, #178): the pad going down wrote `dbl_rate` over the ratio, and a key held choked the break until its snap point.
