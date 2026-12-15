@@ -2268,6 +2268,45 @@ static void test_stop_choke(void)
     CHECK(render(buf, BLOCK * 4u, 0, 0, 0) > 0.02f, "CHOKE: release fades the break back in");
 }
 
+/* A held white key must mute only the backing voices. Compare its output with the same key
+ * under explicit TAPE STOP CHOKE: the key voices bypass choke_amp, while the ordinary break
+ * voices do not. Identical steady-state audio proves the held key isolates the loop. */
+static void test_key_isolates_break(void)
+{
+    float key_only[BLOCK * 4u], peak = 0.0f, worst = 0.0f;
+    uint32_t i, n;
+
+    fresh(1);
+    n = brk_step_len_samples() * 2u;
+    brk_play(1);
+    render(buf, n, 0, 0, 0);
+    brk_key(3, 1);
+    render(buf, brk_step_len_samples() * 5u, 0, 0, 0);
+    peak = render(key_only, BLOCK * 4u, 0, 0, 0);
+    CHECK(peak > 0.05f, "held white key remains audible while isolating the break (%.3f)", peak);
+
+    fresh(1);
+    brk_padset_t ps;
+    brk_padset_defaults(&ps);
+    ps.stop_mode = STOP_CHOKE;
+    brk_padset(&ps);
+    brk_play(1);
+    render(buf, n, 0, 0, 0);
+    brk_key(3, 1);
+    brk_pad(PAD_TAPESTOP, 1);
+    render(buf, brk_step_len_samples() * 5u, 0, 0, 0);
+    render(buf, BLOCK * 4u, 0, 0, 0);
+    for (i = 0; i < BLOCK * 4u; i++) {
+        float d = fabsf(key_only[i] - buf[i]);
+        if (d > worst)
+            worst = d;
+    }
+    CHECK(worst < 1e-4f,
+          "white-key isolation matches explicit CHOKE (max difference %.6f)", (double)worst);
+    brk_key(3, 0);
+    brk_pad(PAD_TAPESTOP, 0);
+}
+
 /* the DELAY slot: a click comes back on the left at the time, then on the right, ping-pong; and the slices' own
  * effects: a level of 0 silences that slice alone, a LO-PASS darkens it, an ECHO throws it alone into the delay */
 static void test_delay_slices(void)
