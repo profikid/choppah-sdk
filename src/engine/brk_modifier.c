@@ -14,7 +14,7 @@
 int brk_modifier_glitch_free(brk_engine_context_t *ctx)
 {
     return !(ctx->scheduler.pads_now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32 | 1u << PAD_TAPESTOP)) &&
-           !DBL_HELD(ctx) && ctx->voice.lanes[0].slice < 0 && ctx->voice.lanes[0].pending == BRK_NO_SLICE;
+           !DBL_HELD(ctx) && !STR_HELD(ctx) && ctx->voice.lanes[0].slice < 0 && ctx->voice.lanes[0].pending == BRK_NO_SLICE;
 }
 
 

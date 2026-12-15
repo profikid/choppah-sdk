@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- HALF SPEED's modes are apart: STRETCH no longer runs DOUBLE's path. The sequencer keeps its slices, its steps and the tempo while STRETCH is held (the loop ran through them two to four times as fast), a white key's loop goes on looping, each repeat stretched, and a key pressed under the pad starts at its snap point. Neither HALF's nor DOUBLE's settings are heard in STRETCH, nor its own in theirs. A stretched slice never runs on into the loop, so letting go leaves nothing late.
+- STRETCH is the break in slow motion: held, its steps, its slices and a white key's loop last the ratio times as long and go round as ever. It ran on DOUBLE's path, through the loop two to four times too fast, and a key held stopped looping. The transport's steps, the clock and the pack's loops keep their tempo, and let go, the break and a key's loop are where they would have been. A key pressed under the pad starts at its snap point.
+- HALF SPEED's modes are apart: no mode hears another's settings.
 - Add `brk_stretch_time_ctx`: how long STRETCH takes from the press to its ratio, in 16ths, each doubling as long as the one before; 0 (a reset's) is at once, as it was. `brk_status_t.stretch`, appended, is the ratio sounding. Asked for by the maintainer on 15 December 2026 for the FM-1's TIME knob.
 - Fix the holes between slices played on the keys: a white key held no longer mutes the break bus. Its loop takes the break's own voice at the snap point, and what was sounding now sounds until then, as before #178.
 - STRETCH plays the ratio set with `brk_stretch_ctx`. HALF SPEED going down, or its mode being sent again, no longer puts DOUBLE's 2x..8x rate in its place.
