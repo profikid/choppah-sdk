@@ -427,6 +427,28 @@ static int32_t slice_changes(uint32_t n, int32_t *first, int32_t *last)
     return c;
 }
 
+static float stretch_advance(float ratio)
+{
+    brk_status_t st;
+    fresh(1);
+    brk_pitch_mode(1, 40.0f);
+    brk_stretch(ratio);
+    brk_play(1);
+    render(buf, 4096u, 0, 0, 0);       /* stay inside the first slice while the smoothed ratio settles */
+    brk_status(&st);
+    return st.pos;
+}
+
+static void test_stretch_range(void)
+{
+    float at_2 = stretch_advance(2.0f);
+    float at_32 = stretch_advance(32.0f);
+    CHECK(at_2 > 100.0f && at_32 > 0.0f && at_32 < at_2 * 0.15f,
+          "pitch-preserving stretch reaches 32X (2X advanced %.1f samples, 32X %.1f)",
+          (double)at_2, (double)at_32);
+    CHECK(stretch_advance(64.0f) > 0.0f, "stretch ratios above the supported maximum are safely clamped");
+}
+
 static void test_double_scratch(void)
 {
     brk_padset_t ps;
@@ -3755,6 +3777,7 @@ int main(int argc, char **argv)
     test_generator();
     test_pads();
     test_random_modes();
+    test_stretch_range();
     test_double_scratch();
     test_glitch();
     test_fx();
