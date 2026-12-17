@@ -48,7 +48,7 @@ static float fast_sine(float phase)
     float x;
     float y;
     phase -= (float)(int)phase;
-    x = phase < 0.5f ? phase * 4.0f - 1.0f : 3.0f - phase * 4.0f;
+    x = 1.0f - phase * 2.0f;
     y = 4.0f * x * (1.0f - (x < 0.0f ? -x : x));
     return 0.225f * (y * (y < 0.0f ? -y : y) - y) + y;
 }
