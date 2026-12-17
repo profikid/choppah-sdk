@@ -16,3 +16,6 @@ target_link_libraries(choppah_external_sample_tools PRIVATE choppah::sample_tool
 
 add_executable(choppah_external_pack ../components/pack.c)
 target_link_libraries(choppah_external_pack PRIVATE choppah::pack)
+
+add_executable(choppah_external_synth synth.c)
+target_link_libraries(choppah_external_synth PRIVATE choppah::synth)
