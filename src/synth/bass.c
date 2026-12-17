@@ -2,7 +2,6 @@
 /* Original CHOPPAH bass voice. No third-party DSP source is incorporated. */
 #include "choppah/synth/bass.h"
 
-#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -79,9 +78,20 @@ static float soft_clip(float x)
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
 
+/* C4..B4 reference frequencies. Octaves are exact binary shifts, so note-on
+ * needs no libm, table allocation or expensive power function on the target. */
 static float midi_hz(uint8_t note)
 {
-    return 440.0f * powf(2.0f, ((float)note - 69.0f) * (1.0f / 12.0f));
+    static const float octave4[12] = {
+        261.625565f, 277.182631f, 293.664768f, 311.126984f,
+        329.627557f, 349.228231f, 369.994423f, 391.995436f,
+        415.304698f, 440.000000f, 466.163762f, 493.883301f
+    };
+    int octave = (int)(note / 12u) - 5;
+    float hz = octave4[note % 12u];
+    while (octave > 0) { hz *= 2.0f; octave--; }
+    while (octave < 0) { hz *= 0.5f; octave++; }
+    return hz;
 }
 
 static float param_or(float value, float fallback)
