@@ -55,7 +55,7 @@ void bass_get_params(const bass_context_t *context, bass_params_t *params);
 void bass_note_on(bass_context_t *context, uint8_t midi_note, uint8_t velocity);
 void bass_note_off(bass_context_t *context);
 
-/* Additive mono float render at 44.1 kHz. Output is overwritten, not mixed. */
+/* Mono float render at 44.1 kHz. Output is overwritten, not mixed. */
 void bass_render(bass_context_t *context, float *output, size_t frames);
 
 #ifdef __cplusplus
