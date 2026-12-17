@@ -257,7 +257,7 @@ static float envelope_next(bass_context_t *ctx)
 
 static float filter_sv(float input, float cutoff, float resonance, bass_context_t *ctx)
 {
-    float f = 2.0f * sinf(BASS_PI * cutoff * BASS_INV_SR);
+    float f = BASS_TWO_PI * cutoff * BASS_INV_SR;
     float damping = 1.92f - resonance * 1.72f;
     float high;
     if (f > 0.42f) f = 0.42f;
@@ -267,12 +267,18 @@ static float filter_sv(float input, float cutoff, float resonance, bass_context_
     return ctx->filter_low;
 }
 
+static float fast_floor(float x)
+{
+    int whole = (int)x;
+    return (float)(whole - (x < (float)whole));
+}
+
 static float fold_sample(float x, float amount)
 {
     float drive = 1.0f + amount * 9.0f;
     float y = x * drive;
     /* Triangle-wave fold; bounded arithmetic and no lookup table. */
-    y = y - 2.0f * floorf((y + 1.0f) * 0.5f);
+    y -= 2.0f * fast_floor((y + 1.0f) * 0.5f);
     return (y < 0.0f ? -y : y) * 2.0f - 1.0f;
 }
 
