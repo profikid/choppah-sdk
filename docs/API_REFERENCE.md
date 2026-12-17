@@ -14,6 +14,7 @@ declarations, comments, constants, types, ownership rules and C/C++ linkage deta
 | [brk_math.h](../include/choppah/engine/brk_math.h) | Public declarations and header-level contract comments. |
 | [brk_split.h](../include/choppah/engine/brk_split.h) | Public declarations and header-level contract comments. |
 | [pack.h](../include/choppah/pack/pack.h) | Public declarations and header-level contract comments. |
+| [bass.h](../include/choppah/synth/bass.h) | Public declarations and header-level contract comments. |
 
 ## Integration contract
 
@@ -21,4 +22,5 @@ declarations, comments, constants, types, ownership rules and C/C++ linkage deta
 - FX state is caller-owned and accessed through the context API in brk_fx.h.
 - brk.h supplies shared engine data types and stateless helpers; do not build new integrations around legacy default-instance calls.
 - pack.h reads CHOPPAH's packs from memory (choppah::pack); it is stateless and stands beside the engine.
+- bass.h exposes the optional caller-owned mono bass voice (choppah::synth), separate from break playback and FX.
 - Platform I/O, opening and installing packs, storage, MIDI, UI and lifecycle remain the device application's responsibility.

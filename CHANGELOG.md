@@ -34,3 +34,8 @@ This preview release establishes the context-only public runtime boundary. The A
 - Initial public C99 SDK package and complete `choppah::core` target.
 - C and C++ smoke tests, installed-consumer test and AArch64 cross-compilation.
 - Architecture, API contract, module and device integration documentation.
+
+## Unreleased
+
+- Add optional caller-owned mono bass synthesis component with SUB, 808, REESE, ACID, FM and FOLD engines.
+- Export the independent `choppah::synth` CMake target and add synthesis component regression coverage and provenance documentation.
