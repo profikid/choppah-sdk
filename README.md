@@ -75,3 +75,14 @@ The package version is declared in the root CMake project. Preview tags use `sdk
 ## License
 
 MPL-2.0. See [LICENSE](LICENSE).
+
+## Optional bass synthesis
+
+A compact mono bass synthesizer is available as the independently linkable `choppah::synth` target. It provides SUB, 808, REESE, ACID, FM and FOLD engines without changing the break playback/FX context contract:
+
+```cmake
+find_package(ChoppahSDK CONFIG REQUIRED)
+target_link_libraries(my_device_app PRIVATE choppah::synth)
+```
+
+See [Bass synthesis](docs/BASS_SYNTH.md) for caller-owned memory, controls, engine behavior and the firmware EDIT-page integration boundary.

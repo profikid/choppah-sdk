@@ -38,6 +38,15 @@ set_target_properties(choppah_sample_tools PROPERTIES EXPORT_NAME sample_tools)
 choppah_configure_library(choppah_sample_tools)
 target_link_libraries(choppah_sample_tools PUBLIC choppah::math)
 
+# Optional mono bass synthesis. It is separate from the frozen break playback/FX context API.
+add_library(choppah_synth STATIC src/synth/bass.c)
+add_library(choppah::synth ALIAS choppah_synth)
+set_target_properties(choppah_synth PROPERTIES EXPORT_NAME synth)
+choppah_configure_library(choppah_synth)
+if(NOT MSVC)
+    target_link_libraries(choppah_synth PUBLIC m)
+endif()
+
 # CHOPPAH's packs read: bytes in, checked views out. It stands beside the engine and links only the ADPCM decoder.
 add_library(choppah_pack STATIC src/pack/pack.c src/pack/pack_meta.c)
 add_library(choppah::pack ALIAS choppah_pack)
@@ -84,12 +93,12 @@ if(NOT MSVC)
     target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_pack choppah_engine
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_pack choppah_engine choppah_synth
     EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(DIRECTORY include/choppah/engine include/choppah/pack
+install(DIRECTORY include/choppah/engine include/choppah/pack include/choppah/synth
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/choppah
 )
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/ChoppahSDK)
@@ -159,6 +168,10 @@ if(BUILD_TESTING)
     target_compile_features(choppah_sdk_cpp_smoke PRIVATE cxx_std_20)
     target_link_libraries(choppah_sdk_cpp_smoke PRIVATE choppah::engine)
     add_test(NAME choppah_sdk_cpp_smoke COMMAND choppah_sdk_cpp_smoke)
+
+    add_executable(choppah_sdk_synth_component tests/components/synth.c)
+    target_link_libraries(choppah_sdk_synth_component PRIVATE choppah::synth)
+    add_test(NAME choppah_sdk_synth_component COMMAND choppah_sdk_synth_component)
 
     add_executable(choppah_sdk_adpcm_component tests/components/adpcm.c)
     target_link_libraries(choppah_sdk_adpcm_component PRIVATE choppah::adpcm)

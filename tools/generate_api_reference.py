@@ -5,7 +5,7 @@ import argparse
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-INCLUDE = [ROOT / "include" / "choppah" / d for d in ("engine", "pack")]
+INCLUDE = [ROOT / "include" / "choppah" / d for d in ("engine", "pack", "synth")]
 OUTPUT = ROOT / "docs" / "API_REFERENCE.md"
 
 
@@ -35,6 +35,7 @@ def render() -> str:
         "- FX state is caller-owned and accessed through the context API in brk_fx.h.",
         "- brk.h supplies shared engine data types and stateless helpers; do not build new integrations around legacy default-instance calls.",
         "- pack.h reads CHOPPAH's packs from memory (choppah::pack); it is stateless and stands beside the engine.",
+        "- bass.h exposes the optional caller-owned mono bass voice (choppah::synth), separate from break playback and FX.",
         "- Platform I/O, opening and installing packs, storage, MIDI, UI and lifecycle remain the device application's responsibility.",
         "",
     ]

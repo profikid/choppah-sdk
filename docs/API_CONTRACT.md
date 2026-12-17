@@ -89,3 +89,14 @@ Before declaring a stable 1.0 contract, the project must decide and document:
 6. device-independent regression fixtures for musical behaviour and long-run playback+FX integration.
 
 The API freeze does not waive these readiness gates. Until they are met, consumers should pin preview versions and avoid depending on undocumented implementation details.
+
+## Optional bass synthesizer component
+
+The SDK also exposes an additive, independently linkable `choppah::synth` target through `choppah/synth/bass.h`. It is not part of the break playback/FX context pair and does not change that API contract.
+
+- Bass voice memory is caller-owned and queried with `bass_context_size()` / `bass_context_alignment()`.
+- One context is one mono voice. Separate contexts are independent.
+- Rendering is fixed at 44,100 Hz and writes caller-owned mono float output.
+- Control calls and rendering must be serialized by the consumer; live UI changes should be handed to the audio thread through the application's existing command mechanism.
+- The render path is allocation-free and contains no platform I/O, locks or device dependencies.
+- See [Bass synthesis](BASS_SYNTH.md) for engine and parameter details.
