@@ -220,6 +220,8 @@ void bass_note_on(bass_context_t *ctx, uint8_t midi_note, uint8_t velocity)
     ctx->pitch_drop = 1.0f;
     ctx->envelope = 0.0f;
     ctx->release_start = 0.0f;
+    ctx->filter_low = 0.0f;
+    ctx->filter_band = 0.0f;
     ctx->env_stage = ENV_ATTACK;
     ctx->gate = 1u;
     if (ctx->engine != BASS_ENGINE_808)
@@ -366,6 +368,11 @@ void bass_render(bass_context_t *ctx, float *output, size_t frames)
     size_t i;
     if (!output) return;
     if (!ctx || ctx->magic != BASS_MAGIC) {
+        for (i = 0u; i < frames; ++i) output[i] = 0.0f;
+        return;
+    }
+    /* Do not run oscillator and filter DSP while the monophonic voice is idle. */
+    if (!ctx->gate && ctx->env_stage == ENV_OFF) {
         for (i = 0u; i < frames; ++i) output[i] = 0.0f;
         return;
     }
