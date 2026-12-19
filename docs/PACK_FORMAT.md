@@ -155,7 +155,7 @@ A number outside its range is moved to its nearest end.
 
 `SHEX` plays them as notes: the same count, then 8 bytes for each: 1 when it is on, root note, attack, decay, sustain, release (0 to 127), 2 zeros. Without it: off, 60, 0, 24, 96, 24.
 
-### `PADS` (616), `FXCH` (852 or 1,224), `SLCE` (176): the SDK's own types
+### `PADS` (616), `FXCH` (852 or 1,224), `SLCE` (176 legacy or 212 current): the SDK's own types
 
 These hold SDK types as they are in memory, floats included (IEEE, 32 bits).
 
@@ -164,9 +164,9 @@ These hold SDK types as they are in memory, floats included (IEEE, 32 bits).
 | `PADS` | 11 times `brk_fxslot_t` (20) and `brk_fxx_t` (36). `rsv[0]` of the slot is what the pad works on: 0 the mix, 1 the layer, 2 the break |
 | `FXCH` | `brk_fx_t` (116: slots 1 to 4), `brk_mbc_t` x 4 (320), `brk_fxx_t` x 4 (144), then slots 5 and 6: `brk_fxslot_t` x 2 (40), `brk_mbc_t` x 2 (160), `brk_fxx_t` x 2 (72) |
 | `FXCH`, 1,224 | and then 1, seven preset numbers, and `brk_dub_params_t` x 7 (364): the DUB of each slot, and the DUB pad's |
-| `SLCE` | `brk_keyset_t` x 16 (64), `brk_slicefx_t` x 16 (64), `brk_padset_t` (48) |
+| `SLCE` | `brk_keyset_t` x 16 (64), `brk_slicefx_t` x 16 (64), `brk_padset_t` (84). A 176-byte legacy chunk has the former 48-byte padset; readers accept it and use default independent roll settings. |
 
-So these types can't change their layout. `src/pack/pack.c` stops the build when one changes its size. A device must still check the values: an effect it doesn't have, a float that is no number.
+These types are stored in memory layout. Changing a stored type changes its chunk length; readers accept the previous 176-byte `SLCE` layout and the current 212-byte layout. `src/pack/pack.c` stops the build when a stored type's expected size changes. A device must still check the values: an effect it doesn't have, a float that is no number. A device must still check the values: an effect it doesn't have, a float that is no number.
 
 ### `KMAP` (44), `PATN`, `MIDI`, `THMB`
 
