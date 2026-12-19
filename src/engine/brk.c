@@ -48,10 +48,11 @@ BRK_COLD void brk_play_ctx(brk_engine_context_t *ctx, int on)
     if (on && !ctx->control.playing)
         ctx->control.reset++;                       /* play starts at the pattern's first ctx->scheduler.step */
     ctx->control.playing = on ? 1 : 0;
-}BRK_COLD void brk_reset_ctx(brk_engine_context_t *ctx) { ctx->control.reset++; }BRK_COLD void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm) { ctx->control.tempo = brk_clampf(bpm, 40.0f, 300.0f); }float brk_get_tempo_ctx(brk_engine_context_t *ctx) { return ctx->control.tempo; }BRK_COLD void brk_pitch_ctx(brk_engine_context_t *ctx, float st) { ctx->control.pitch = brk_clampf(st, -24.0f, 24.0f); }BRK_COLD void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms)
+}BRK_COLD void brk_reset_ctx(brk_engine_context_t *ctx) { ctx->control.reset++; }BRK_COLD void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm) { ctx->control.tempo = brk_clampf(bpm, 40.0f, 300.0f); }float brk_get_tempo_ctx(brk_engine_context_t *ctx) { return ctx->control.tempo; }BRK_COLD void brk_pitch_ctx(brk_engine_context_t *ctx, float st) { ctx->control.pitch = brk_clampf(st, -24.0f, 24.0f); }BRK_COLD void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int mode, float grain_ms)
 {
     ctx->control.grain = brk_clampf(grain_ms, 10.0f, 80.0f) * ((float)BRK_SR / 1000.0f);
-    ctx->control.keep = keep_length != 0;
+    ctx->control.keep = mode != 0;                  /* 1 KEEP LENGTH, 2 RESAMPLE: granular pitch (length kept) */
+    ctx->control.resample = mode == 2;              /* RESAMPLE also keeps the break's pitch at any tempo */
 }BRK_COLD void brk_stretch_ctx(brk_engine_context_t *ctx, float ratio)
 {
     ctx->control.stretch = brk_clampf(ratio, 1.0f, 32.0f);

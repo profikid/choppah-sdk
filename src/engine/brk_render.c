@@ -114,7 +114,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     const brk_break_t *b;
     uint32_t i, pads = ctx->control.pads, chg_at = n;
     float sl = brk_voice_step_len(ctx), inc, pf, half, ratio, sw = brk_clampf(ctx->control.swing, 0.5f, 0.75f);
-    int playing = ctx->control.playing, keep = ctx->control.keep;
+    int playing = ctx->control.playing, keep = ctx->control.keep, resample = ctx->control.resample;
     ctx->lifecycle.render_count++;
     for (i = 0; i < 2u; i++) {
         ctx->handoff.guard_snapshot_break[i] = ctx->handoff.guard_break[i];
@@ -460,16 +460,16 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             }
             if (ctx->glitch.on && ctx->glitch.kind == GK_CRUSH) {   /* GLITCH's crush: held ~7 kHz, 4 bits and the sign */
                 float a = 0.0f;
-                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &a, &ea, &va);
-                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &a, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, resample, &a, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, resample, &a, &ea, &va);
                 if (++ctx->glitch.crush_counter >= 6u) {
                     ctx->glitch.crush_counter = 0u;
                     ctx->glitch.held_sample = (float)(int32_t)(a * (1.0f / 2048.0f)) * 2048.0f;
                 }
                 acc += ctx->glitch.held_sample;
             } else {
-                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, &acc, &ea, &va);
-                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, &acc, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[0], di, dp, resample, &acc, &ea, &va);
+                brk_voice_tick(ctx, b, &ctx->voice.voices[1], di, dp, resample, &acc, &ea, &va);
             }
         }
         if (ctx->voice.layer_voices[0].active | ctx->voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
@@ -478,8 +478,8 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
                 linc *= lpf;
                 lpf = 1.0f;
             }
-            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[0], linc, lpf, &acc, &ea, &va);
-            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[1], linc, lpf, &acc, &ea, &va);
+            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[0], linc, lpf, resample, &acc, &ea, &va);
+            brk_voice_tick(ctx, b, &ctx->voice.layer_voices[1], linc, lpf, resample, &acc, &ea, &va);
         }
         /* the gate pad: open for gate_len of each 1/8, 1/16 or 1/32 */
         g = 1.0f;

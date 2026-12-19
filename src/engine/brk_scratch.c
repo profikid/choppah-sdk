@@ -28,7 +28,7 @@ void brk_scratch_tick(brk_engine_context_t *ctx, const brk_break_t *b, float nor
     dx = dxf + ctx->scratch.velocity;
     for (k = 0; k < 2u; k++) {
         voice_t *o = &ctx->voice.voices[k];
-        brk_voice_tick(ctx, b, o, dx, 1.0f, &a, &e, &w);
+        brk_voice_tick(ctx, b, o, dx, 1.0f, 0, &a, &e, &w);   /* SCRATCH stays a speed effect */
         while (o->pos < 0.0f)            /* round the break, either way */
             o->pos += n;
         while (o->pos >= n)

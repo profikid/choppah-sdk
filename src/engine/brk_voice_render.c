@@ -77,7 +77,7 @@ static float voice_fx_run(voice_t *o, float x)
     x *= o->lvl;
     return x;
 }
-void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va)
+void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, int resample, float *acc, float *ea, float *va)
 {
     float x;
     if (!o->active)
@@ -98,13 +98,25 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
         o->stretch_on = (uint8_t)stretching;
         if (o->stretch > 1.05f)
             o->late = 1u;
-        if (!stretching && pf > 0.9999f && pf < 1.0001f)
+        float corr = 1.0f;                 /* RESAMPLE: the tempo moves the anchor, not the pitch */
+        if (resample && b->bpm_x100 > 0u && ctx->control.tempo > 0.01f)
+            corr = (float)b->bpm_x100 / (ctx->control.tempo * 100.0f);
+        if (!stretching && pf > 0.9999f && pf < 1.0001f && corr > 0.9999f && corr < 1.0001f) {
+            o->grain_on = 0u;
             x = brk_hermite(ctx, b, o->pos);
-        else {
-        float g = ctx->control.grain, half = 0.5f * g, ph0 = o->g_age / g, ph1 = ph0 + 0.5f;
+        } else {
+        float g = ctx->control.grain, half = 0.5f * g, ph0, ph1;
+        if (!o->grain_on) {              /* leaving direct playback: start the grains at the current sample */
+            o->g_pos[0] = o->g_pos[1] = o->pos;
+            o->g_age = 0.0f;
+            o->grain_on = 1u;
+        }
+        ph0 = o->g_age / g;
+        ph1 = ph0 + 0.5f;
         /* Stretch decouples the source-anchor advance from grain read speed. Each grain
-         * reads at the normal rate (stable pitch) while the anchor advances 1/N as fast. */
-        float grain_step = inc * (stretching ? 1.0f : pf) * o->dir;
+         * reads at the normal rate (stable pitch) while the anchor advances 1/N as fast;
+         * RESAMPLE's corr takes the tempo's repitch out of the grains' read rate the same way. */
+        float grain_step = inc * (stretching ? 1.0f : pf) * corr * o->dir;
         float w0, w1, age;
         if (ph1 >= 1.0f)
             ph1 -= 1.0f;
