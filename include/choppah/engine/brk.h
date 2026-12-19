@@ -65,6 +65,12 @@ typedef struct {
 #define BRK_ROLL_DIVS 12u                /* IDs 0..7 stay stable; 8..11 add 3/16 3/8 1/2 1/4T */
 #define BRK_GATE_DIVS 3u                 /* 1/8 1/16 1/32 */
 typedef struct {
+    uint8_t level;                      /* 5..100 percent */
+    uint8_t rsv[3];
+    float decay;                         /* -0.9..0.9 */
+    float pitch;                         /* -12..+12 semitones per repeat */
+} brk_roll_params_t;
+typedef struct {
     uint8_t roll_div[3];                 /* each roll pad's rate (0..BRK_ROLL_DIVS-1): 1/8, 1/16, 1/32 by default */
     uint8_t dbl_mode;                    /* HALF SPEED's DOUBLE (was FREEZE's length: bit 0 read): DBL_CHOP the loop
                                           * twice as fast, its slices cut short (the pitch kept), DBL_SPEED faster and
@@ -86,6 +92,7 @@ typedef struct {
     float gate_len;                      /* 0.1..0.9 of each gate */
     float rnd_amount;                    /* 0..1: the chance a step plays a random slice */
     float rnd_pitch;                     /* 0..12 semitones of random pitch */
+    brk_roll_params_t roll[3];           /* independent 1/8, 1/16 and 1/32 roll settings */
 } brk_padset_t;
 extern const char *const BRK_ROLL_DIV_NAME[BRK_ROLL_DIVS];
 enum { DBL_CHOP, DBL_SPEED, BRK_DBL_MODES };
