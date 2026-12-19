@@ -279,7 +279,11 @@ void brk_voice_roll_begin(brk_engine_context_t *ctx, const brk_break_t *b)   /* 
     ctx->repeat.roll_pos = c->dir > 0.0f ? (float)b->slice[c->slice] : (float)b->slice[c->slice + 1] - 1.0f;
     ctx->repeat.roll_left = ctx->repeat.roll_len;                /* this hit has just started: the next one a roll's length on */
     ctx->repeat.roll_count = 0u;
-    ctx->repeat.roll_gain = (float)(ctx->control.padset.roll_level ? ctx->control.padset.roll_level : 100u) * 0.01f;   /* the repeats begin at the level */
+    {
+        uint32_t pad = ctx->repeat.roll_pad >= 0 && ctx->repeat.roll_pad < 3 ? (uint32_t)ctx->repeat.roll_pad : 0u;
+        uint8_t level = ctx->control.padset.roll[pad].level;
+        ctx->repeat.roll_gain = (float)(level ? level : 100u) * 0.01f;   /* this roll's repeats begin at its own level */
+    }
     if (ctx->repeat.roll_gain > 1.0f)
         ctx->repeat.roll_gain = 1.0f;
 }

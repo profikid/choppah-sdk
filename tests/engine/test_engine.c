@@ -1276,7 +1276,7 @@ static void test_pad_settings(void)
     fresh(1);
     brk_padset_defaults(&ps);
     ps.roll_div[1] = 1u;                 /* R16 pad at 1/8: one repeat every two steps */
-    ps.roll_decay = 0.5f;
+    ps.roll[1].decay = 0.5f;
     brk_padset(&ps);
     brk_play(1);
     render(buf, s * 2u + 10u, 0, 0, 0);
@@ -1293,7 +1293,7 @@ static void test_pad_settings(void)
         fresh(1);
         brk_padset_defaults(&ps);
         ps.roll_div[1] = 1u;
-        ps.roll_level = 25u;
+        ps.roll[1].level = 25u;
         brk_padset(&ps);
         brk_play(1);
         render(buf, s * 2u + 10u, 0, 0, 0);
@@ -1305,7 +1305,7 @@ static void test_pad_settings(void)
         CHECK(g[1] > full * 0.18f && g[1] < full * 0.32f, "roll level 25%%: the repeats a quarter as loud (%.3f of %.3f)",
               g[1], full);
         fresh(1);
-        ps.roll_decay = -0.5f;
+        ps.roll[1].decay = -0.5f;
         brk_padset(&ps);
         brk_play(1);
         render(buf, s * 2u + 10u, 0, 0, 0);

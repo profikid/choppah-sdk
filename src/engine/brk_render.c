@@ -347,7 +347,8 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             ctx->repeat.roll_left -= 1.0f;
             if (ctx->repeat.roll_left <= 0.0f) {
                 ctx->repeat.roll_left += ctx->repeat.roll_len;
-                float dc = brk_clampf(ctx->control.padset.roll_decay, -0.9f, 0.9f);
+                const brk_roll_params_t *rp = &ctx->control.padset.roll[ctx->repeat.roll_pad >= 0 ? ctx->repeat.roll_pad : 0];
+                float dc = brk_clampf(rp->decay, -0.9f, 0.9f);
                 ctx->repeat.roll_count++;                /* each repeat at the level, then quieter (the decay) or louder (a swell) */
                 brk_voice_start(ctx, b, ctx->repeat.roll_slice, (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u, ctx->repeat.roll_pos, ctx->repeat.roll_gain);
                 if (dc >= 0.0f)
@@ -370,8 +371,11 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         {
             float fxp = 0.0f;            /* the pads' own pitch: HALF, DOUBLE, GLITCH and the roll's ramp */
-            if (ctx->repeat.roll_slice >= 0)
-                fxp += brk_clampf((float)ctx->repeat.roll_count * ctx->control.padset.roll_pitch, -36.0f, 36.0f);
+            if (ctx->repeat.roll_slice >= 0) {
+                int32_t pad = ctx->repeat.roll_pad >= 0 && ctx->repeat.roll_pad < 3 ? ctx->repeat.roll_pad : 0;
+                const brk_roll_params_t *rp = &ctx->control.padset.roll[pad];
+                fxp += brk_clampf((float)ctx->repeat.roll_count * rp->pitch, -36.0f, 36.0f);
+            }
             if (DBL_HELD(ctx))
                 fxp += ctx->control.padset.dbl_pitch;
             else if (HALF_IS(ctx, 0u))
