@@ -43,7 +43,30 @@ All values are normalized to 0..1. Unused parameters are ignored by the selected
 | fold | Wavefolder depth |
 | sub | SUB sine/triangle blend |
 
+The context is 196 bytes on a 64-bit host: give it 256 (the example below) and check `bass_context_size()`.
+
 Call `bass_set_engine()` to select an engine. It loads that engine's useful starting values. Call `bass_get_params()` to read them, then `bass_set_params()` to replace the complete parameter set. MIDI note-on uses note 0..127 and velocity 1..127; velocity zero is note-off.
+
+## Modulation (`bass_mod_t`)
+
+Additive since the FM-1's SUBWAY bass page (approved by the maintainer, 18 December 2026). It lives beside
+`bass_params_t`, which keeps its layout. A context that never receives `bass_set_mod()` sounds exactly as before.
+
+| Field | Range | Purpose |
+| --- | --- | --- |
+| attack | 0..1 | The amplitude attack, 1.5 ms .. 0.5 s (before, the attack followed `tone`) |
+| sub_octave | 0..1 | A sine an octave below the note, on any engine |
+| lfo_hz | 0..40 Hz | The LFO's rate. Tempo sync is the caller's: give the rate in Hz from its tempo and lock the phase to its bar with `bass_set_lfo_phase()` before each render |
+| lfo_depth | 0..1 | 0: the LFO off |
+| lfo_target | `bass_lfo_target_t` | TONE (the engine's brightness: REESE / ACID cutoff, FM index, FOLD fold, SUB shape, 808 drop), PITCH (up to ±7 semitones), AMP (the level, down to silence at full depth) |
+| lfo_shape | `bass_lfo_shape_t` | SINE, SAW (falling), SQUARE, RANDOM (a new value each cycle) |
+| legato | 0 / 1 | A note-on while a note is held moves the pitch (gliding with `glide`) without a new attack |
+
+Once a context has a `bass_mod_t`, two engines read `tone` and `accent` differently, so every engine has three
+useful controls without new fields: **SUB**'s `tone` is PUNCH (a short pitch blip on the attack), **808**'s `tone`
+is the pitch fall's time (`decay` set it before) and its `accent` the attack's overtone (CLICK). The LFO runs every
+16 samples (its value held between), so it costs little; `bass_context_reset()` and `bass_set_engine()` keep the
+modulation.
 
 ## Example
 

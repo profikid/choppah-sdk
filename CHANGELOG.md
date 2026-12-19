@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `bass_mod_t`, `bass_set_mod`, `bass_get_mod` and `bass_set_lfo_phase` to `choppah::synth`: an explicit attack, legato without a new attack, a sub octave on every engine and an LFO (SINE, SAW, SQUARE, RANDOM) on the tone, the pitch or the level, its phase lockable to the caller's bar. A context that never receives a `bass_mod_t` sounds as before. Asked for by the maintainer on 18 December 2026 for the FM-1's SUBWAY bass page. The context grows to 196 bytes (64-bit host).
+- Fix the bass's sine for a negative phase: FM at a high index could leave the sine's range (peaks to 18).
 - STRETCH is the break in slow motion: held, its steps, its slices and a white key's loop last the ratio times as long and go round as ever. It ran on DOUBLE's path, through the loop two to four times too fast, and a key held stopped looping. The transport's steps, the clock and the pack's loops keep their tempo, and let go, the break and a key's loop are where they would have been. A key pressed under the pad starts at its snap point.
 - HALF SPEED's modes are apart: no mode hears another's settings.
 - Add `brk_stretch_time_ctx`: how long STRETCH takes from the press to its ratio, in 16ths, each doubling as long as the one before; 0 (a reset's) is at once, as it was. `brk_status_t.stretch`, appended, is the ratio sounding. Asked for by the maintainer on 15 December 2026 for the FM-1's TIME knob.
