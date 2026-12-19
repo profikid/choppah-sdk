@@ -43,6 +43,15 @@ BRK_COLD void brk_padset_defaults(brk_padset_t *p)
     p->gate_len = 0.5f;
     p->rnd_amount = 1.0f;
     p->rnd_pitch = 0.0f;
+    {
+        uint32_t i;
+        for (i = 0; i < 3u; i++) {
+            p->roll[i].level = 100u;
+            p->roll[i].rsv[0] = p->roll[i].rsv[1] = p->roll[i].rsv[2] = 0u;
+            p->roll[i].decay = 0.0f;
+            p->roll[i].pitch = 0.0f;
+        }
+    }
 }
 BRK_COLD void brk_slicefx_defaults(brk_slicefx_t *f)
 {
