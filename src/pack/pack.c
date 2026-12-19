@@ -15,7 +15,8 @@
 #define SLOT 168u                        /* a break in a bank's table */
 #define PADS_BYTES 616u
 #define KEYS_BYTES 44u
-#define SLICES_BYTES 176u
+#define SLICES_LEGACY_BYTES 176u
+#define SLICES_BYTES 212u
 #define FX_BYTES 852u                    /* CHOPPAH 1.11's chain */
 #define FX_DUB_BYTES 1224u               /* and with every DUB's own settings */
 #define PATTERNS_TABLE 272u
@@ -37,7 +38,7 @@ STORED(brk_fx_t, 116u);
 STORED(brk_dub_params_t, 52u);
 STORED(brk_keyset_t, 4u);
 STORED(brk_slicefx_t, 4u);
-STORED(brk_padset_t, 48u);
+STORED(brk_padset_t, 84u);
 typedef char stored_pads[CHPK_PADS * (sizeof(brk_fxslot_t) + sizeof(brk_fxx_t)) == PADS_BYTES ? 1 : -1];
 typedef char stored_slices[16u * (sizeof(brk_keyset_t) + sizeof(brk_slicefx_t)) + sizeof(brk_padset_t) == SLICES_BYTES ? 1 : -1];
 typedef char stored_fx[sizeof(brk_fx_t) + 6u * (sizeof(brk_mbc_t) + sizeof(brk_fxx_t)) + 2u * sizeof(brk_fxslot_t) == FX_BYTES ? 1 : -1];
@@ -431,7 +432,7 @@ static chpk_err_t chunks_read(chpk_t *p, const chunks_t *c)
         return CHPK_E_SHOT;
     /* A longer one than this reader knows: the part it knows. A shorter one is wrong. */
     if ((v[C_PADS].data && v[C_PADS].len < PADS_BYTES) || (v[C_KMAP].data && v[C_KMAP].len < KEYS_BYTES) ||
-        (v[C_SLCE].data && v[C_SLCE].len < SLICES_BYTES) || (v[C_FXCH].data && v[C_FXCH].len < FX_BYTES))
+        (v[C_SLCE].data && v[C_SLCE].len < SLICES_LEGACY_BYTES) || (v[C_FXCH].data && v[C_FXCH].len < FX_BYTES))
         return CHPK_E_SOUND;
     if (v[C_PATN].data && !patterns_chunk(p, v[C_PATN].data, v[C_PATN].len))
         return CHPK_E_PATTERNS;
@@ -440,7 +441,7 @@ static chpk_err_t chunks_read(chpk_t *p, const chunks_t *c)
 #define VIEW(to, k, n) if (v[k].data) { p->to.data = v[k].data; p->to.len = (n); }
     VIEW(pads, C_PADS, PADS_BYTES)
     VIEW(keys, C_KMAP, KEYS_BYTES)
-    VIEW(slices, C_SLCE, SLICES_BYTES)
+    VIEW(slices, C_SLCE, v[C_SLCE].len)
     VIEW(fx, C_FXCH, v[C_FXCH].len >= FX_DUB_BYTES ? FX_DUB_BYTES : FX_BYTES)
     VIEW(patterns, C_PATN, PATTERNS_TABLE + 4u * p->npatterns)
     VIEW(midi, C_MIDI, v[C_MIDI].len)
