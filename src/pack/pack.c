@@ -441,7 +441,7 @@ static chpk_err_t chunks_read(chpk_t *p, const chunks_t *c)
 #define VIEW(to, k, n) if (v[k].data) { p->to.data = v[k].data; p->to.len = (n); }
     VIEW(pads, C_PADS, PADS_BYTES)
     VIEW(keys, C_KMAP, KEYS_BYTES)
-    VIEW(slices, C_SLCE, v[C_SLCE].len)
+    VIEW(slices, C_SLCE, v[C_SLCE].len >= SLICES_BYTES ? SLICES_BYTES : SLICES_LEGACY_BYTES)
     VIEW(fx, C_FXCH, v[C_FXCH].len >= FX_DUB_BYTES ? FX_DUB_BYTES : FX_BYTES)
     VIEW(patterns, C_PATN, PATTERNS_TABLE + 4u * p->npatterns)
     VIEW(midi, C_MIDI, v[C_MIDI].len)
