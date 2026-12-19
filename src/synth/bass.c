@@ -24,6 +24,17 @@ struct bass_context {
     float pitch_drop;
     float velocity;
     float accent_level;
+    /* bass_mod_t's state (zero until bass_set_mod) */
+    bass_mod_t mod;
+    bass_params_t live;       /* params with the LFO's TONE on it, made again at each LFO step */
+    float phase3;             /* the sub octave's */
+    float lfo_phase;
+    float lfo_value;          /* -1..1 */
+    float lfo_pitch;          /* the frequency's factor from the LFO */
+    float lfo_amp;            /* the level's */
+    uint32_t lfo_seed;
+    uint8_t lfo_count;
+    uint8_t mod_on;
     uint8_t env_stage;
     uint8_t gate;
 };
@@ -46,7 +57,8 @@ static float fast_sine(float phase)
 {
     float x;
     float y;
-    phase -= (float)(int)phase;
+    int whole = (int)phase;
+    phase -= (float)(whole - (phase < (float)whole));   /* (floor: a negative phase, FM's at a high index, wraps too) */
     x = 1.0f - phase * 2.0f;
     y = 4.0f * x * (1.0f - (x < 0.0f ? -x : x));
     return 0.225f * (y * (y < 0.0f ? -y : y) - y) + y;
@@ -92,6 +104,12 @@ static float midi_hz(uint8_t note)
     while (octave > 0) { hz *= 2.0f; octave--; }
     while (octave < 0) { hz *= 0.5f; octave++; }
     return hz;
+}
+
+/* 2^x for |x| <= 1 (the LFO's pitch): no libm */
+static float exp2_small(float x)
+{
+    return 1.0f + x * (0.6931472f + x * (0.2402265f + x * (0.0555041f + x * 0.0096181f)));
 }
 
 static float param_or(float value, float fallback)
@@ -157,6 +175,10 @@ bass_context_t *bass_context_init(void *memory, size_t bytes)
     ctx->magic = BASS_MAGIC;
     ctx->engine = BASS_ENGINE_SUB;
     params_default(&ctx->params, ctx->engine);
+    ctx->live = ctx->params;
+    ctx->lfo_pitch = 1.0f;
+    ctx->lfo_amp = 1.0f;
+    ctx->lfo_seed = 0x2545F491u;
     return ctx;
 }
 
@@ -174,6 +196,8 @@ void bass_context_reset(bass_context_t *ctx)
     ctx->pitch_drop = 0.0f;
     ctx->velocity = 0.0f;
     ctx->accent_level = 0.0f;
+    ctx->phase3 = 0.0f;
+    ctx->lfo_count = 0u;
     ctx->env_stage = ENV_OFF;
     ctx->gate = 0u;
 }
@@ -184,6 +208,8 @@ void bass_set_engine(bass_context_t *ctx, bass_engine_t engine)
         return;
     ctx->engine = engine;
     params_default(&ctx->params, engine);
+    ctx->live = ctx->params;
+    ctx->lfo_count = 0u;
     ctx->filter_low = 0.0f;
     ctx->filter_band = 0.0f;
 }
@@ -198,6 +224,40 @@ void bass_set_params(bass_context_t *ctx, const bass_params_t *params)
     if (!ctx || ctx->magic != BASS_MAGIC || !params) return;
     ctx->params = *params;
     sanitize_params(&ctx->params);
+    ctx->live = ctx->params;
+    ctx->lfo_count = 0u;      /* the LFO's TONE made again at the next sample */
+}
+
+void bass_set_mod(bass_context_t *ctx, const bass_mod_t *mod)
+{
+    if (!ctx || ctx->magic != BASS_MAGIC || !mod) return;
+    ctx->mod.attack = param_or(mod->attack, 0.0f);
+    ctx->mod.sub_octave = param_or(mod->sub_octave, 0.0f);
+    ctx->mod.lfo_hz = mod->lfo_hz == mod->lfo_hz ? (mod->lfo_hz < 0.0f ? 0.0f : mod->lfo_hz > 40.0f ? 40.0f : mod->lfo_hz) : 0.0f;
+    ctx->mod.lfo_depth = param_or(mod->lfo_depth, 0.0f);
+    ctx->mod.lfo_target = mod->lfo_target < (uint8_t)BASS_LFO_TARGET_COUNT ? mod->lfo_target : (uint8_t)BASS_LFO_TONE;
+    ctx->mod.lfo_shape = mod->lfo_shape < (uint8_t)BASS_LFO_SHAPE_COUNT ? mod->lfo_shape : (uint8_t)BASS_LFO_SINE;
+    ctx->mod.legato = mod->legato ? 1u : 0u;
+    ctx->mod.reserved = 0u;
+    ctx->mod_on = 1u;
+    ctx->lfo_count = 0u;
+}
+
+void bass_get_mod(const bass_context_t *ctx, bass_mod_t *mod)
+{
+    if (!ctx || ctx->magic != BASS_MAGIC || !mod) return;
+    *mod = ctx->mod;
+}
+
+void bass_set_lfo_phase(bass_context_t *ctx, float phase)
+{
+    if (!ctx || ctx->magic != BASS_MAGIC || !(phase == phase)) return;
+    phase -= (float)(int)phase;
+    if (phase < 0.0f) phase += 1.0f;
+    if (phase < ctx->lfo_phase - 0.5f && ctx->mod.lfo_shape == (uint8_t)BASS_LFO_RANDOM)
+        ctx->lfo_seed = ctx->lfo_seed * 1664525u + 1013904223u;   /* (it went round: a new random value) */
+    ctx->lfo_phase = phase;
+    ctx->lfo_count = 0u;
 }
 
 void bass_get_params(const bass_context_t *ctx, bass_params_t *params)
@@ -212,6 +272,12 @@ void bass_note_on(bass_context_t *ctx, uint8_t midi_note, uint8_t velocity)
     if (!ctx || ctx->magic != BASS_MAGIC || midi_note > 127u) return;
     if (velocity == 0u) { bass_note_off(ctx); return; }
     hz = midi_hz(midi_note);
+    if (ctx->mod_on && ctx->mod.legato && ctx->gate) {   /* legato: the pitch moves, the envelope goes on */
+        if (ctx->params.glide <= 0.001f)
+            ctx->current_hz = hz;
+        ctx->target_hz = hz;
+        return;
+    }
     if (ctx->current_hz <= 0.0f || ctx->params.glide <= 0.001f)
         ctx->current_hz = hz;
     ctx->target_hz = hz;
@@ -238,7 +304,7 @@ void bass_note_off(bass_context_t *ctx)
 
 static float envelope_next(bass_context_t *ctx)
 {
-    const float attack = 0.0015f + ctx->params.tone * 0.035f;
+    const float attack = ctx->mod_on ? 0.0015f + ctx->mod.attack * 0.4985f : 0.0015f + ctx->params.tone * 0.035f;
     const float decay = 0.025f + ctx->params.decay * 1.35f;
     const float release = 0.008f + ctx->params.release * 1.1f;
     if (ctx->env_stage == ENV_ATTACK) {
@@ -296,7 +362,8 @@ static float fold_sample(float x, float amount)
 
 static float render_voice(bass_context_t *ctx, float env)
 {
-    float hz = ctx->current_hz;
+    const bass_params_t *p = &ctx->live;
+    float hz = ctx->current_hz * ctx->lfo_pitch;
     float increment;
     float increment2;
     float sample = 0.0f;
@@ -307,60 +374,114 @@ static float render_voice(bass_context_t *ctx, float env)
     increment = hz * BASS_INV_SR;
     increment2 = increment;
     if (ctx->engine == BASS_ENGINE_REESE) {
-        float spread = ctx->params.detune * 0.018f;
+        float spread = p->detune * 0.018f;
         increment2 = hz * (1.0f + spread) * BASS_INV_SR;
     }
     if (ctx->engine == BASS_ENGINE_808) {
         float drop = ctx->pitch_drop;
-        float thz = hz * (1.0f + drop * (0.18f + ctx->params.modulation * 1.35f));
+        float thz = hz * (1.0f + drop * (0.18f + p->modulation * 1.35f));
         float ti = thz * BASS_INV_SR;
         sample = fast_sine(ctx->phase) * 0.92f;
-        sample += fast_sine(ctx->phase * 2.01f) * (0.035f + velocity * 0.06f);
-        ctx->pitch_drop *= 0.99935f + ctx->params.decay * 0.00055f;
+        if (ctx->mod_on) {   /* v2: tone the fall's time, accent the attack's overtone (CLICK) */
+            sample += fast_sine(ctx->phase * 2.01f) * (0.035f + velocity * 0.06f + p->accent * 0.45f * drop);
+            ctx->pitch_drop *= 0.9988f + p->tone * 0.00118f;
+        } else {
+            sample += fast_sine(ctx->phase * 2.01f) * (0.035f + velocity * 0.06f);
+            ctx->pitch_drop *= 0.99935f + p->decay * 0.00055f;
+        }
         ctx->phase += ti;
     } else if (ctx->engine == BASS_ENGINE_SUB) {
-        float sine = fast_sine(ctx->phase);
-        float tri = 1.0f - 4.0f * (ctx->phase < 0.5f ? ctx->phase : 1.0f - ctx->phase);
-        sample = sine * (1.0f - ctx->params.sub) + tri * ctx->params.sub;
-        ctx->phase += increment;
+        float sine;
+        float tri;
+        float inc = increment;
+        if (ctx->mod_on && p->tone > 0.001f) {   /* v2: PUNCH, a pitch blip on the attack */
+            inc *= 1.0f + ctx->pitch_drop * p->tone * 1.5f;
+            ctx->pitch_drop *= 0.9975f;
+        }
+        sine = fast_sine(ctx->phase);
+        tri = 1.0f - 4.0f * (ctx->phase < 0.5f ? ctx->phase : 1.0f - ctx->phase);
+        sample = sine * (1.0f - p->sub) + tri * p->sub;
+        ctx->phase += inc;
     } else if (ctx->engine == BASS_ENGINE_REESE) {
         float a = saw(ctx->phase, increment);
         float b = saw(ctx->phase2, increment2);
         sample = (a + b) * 0.5f;
-        cutoff = 90.0f + ctx->params.tone * 8500.0f;
-        sample = filter_sv(sample, cutoff, ctx->params.resonance * 0.65f, ctx);
+        cutoff = 90.0f + p->tone * 8500.0f;
+        sample = filter_sv(sample, cutoff, p->resonance * 0.65f, ctx);
         ctx->phase += increment;
         ctx->phase2 += increment2;
     } else if (ctx->engine == BASS_ENGINE_ACID) {
         float accent = ctx->accent_level;
-        float env_cut = env * (0.15f + ctx->params.modulation * 0.85f);
+        float env_cut = env * (0.15f + p->modulation * 0.85f);
         float saw_sample = saw(ctx->phase, increment);
-        cutoff = 80.0f + ctx->params.tone * 9000.0f + env_cut * 7500.0f + accent * 2500.0f;
-        sample = filter_sv(saw_sample, cutoff, 0.12f + ctx->params.resonance * 0.86f, ctx);
+        cutoff = 80.0f + p->tone * 9000.0f + env_cut * 7500.0f + accent * 2500.0f;
+        sample = filter_sv(saw_sample, cutoff, 0.12f + p->resonance * 0.86f, ctx);
         ctx->phase += increment;
     } else if (ctx->engine == BASS_ENGINE_FM) {
-        float ratio = 1.0f + ctx->params.tone * 3.0f;
-        float index = ctx->params.modulation * (0.5f + env * 7.0f);
+        float ratio = 1.0f + p->tone * 3.0f;
+        float index = p->modulation * (0.5f + env * 7.0f);
         float mod = fast_sine(ctx->phase2 * ratio) * index;
         sample = fast_sine(ctx->phase + mod * 0.16f);
         ctx->phase += increment;
         ctx->phase2 += increment * ratio;
     } else { /* BASS_ENGINE_FOLD */
         float tri = 1.0f - 4.0f * (ctx->phase < 0.5f ? ctx->phase : 1.0f - ctx->phase);
-        sample = fold_sample(tri, ctx->params.fold + ctx->params.modulation * 0.35f);
+        sample = fold_sample(tri, p->fold + p->modulation * 0.35f);
         ctx->phase += increment;
     }
     if (ctx->phase >= 1.0f) ctx->phase -= (float)(int)ctx->phase;
     if (ctx->phase2 >= 1.0f) ctx->phase2 -= (float)(int)ctx->phase2;
+    if (ctx->mod.sub_octave > 0.001f) {   /* the sub octave: a sine at half the note */
+        sample = sample * (1.0f - ctx->mod.sub_octave * 0.35f) + fast_sine(ctx->phase3) * ctx->mod.sub_octave * 0.75f;
+        ctx->phase3 += increment * 0.5f;
+        if (ctx->phase3 >= 1.0f) ctx->phase3 -= 1.0f;
+    }
     if (ctx->engine == BASS_ENGINE_808) {
         /* The 808 has a deliberately short transient pitch fall and a longer body. */
         sample *= 0.92f + env * 0.08f;
     }
-    if (ctx->params.drive > 0.001f) {
-        float gain = 1.0f + ctx->params.drive * 5.0f;
+    if (p->drive > 0.001f) {
+        float gain = 1.0f + p->drive * 5.0f;
         sample = soft_clip(sample * gain) / soft_clip(gain);
     }
-    return sample * env * velocity * 0.82f;
+    return sample * env * velocity * ctx->lfo_amp * 0.82f;
+}
+
+/* the LFO, every 16 samples: its value, and what it does to the tone, the pitch or the level */
+static void lfo_step(bass_context_t *ctx)
+{
+    const bass_mod_t *m = &ctx->mod;
+    float v;
+    float ph = ctx->lfo_phase;
+    float depth = m->lfo_depth;
+    if (m->lfo_shape == (uint8_t)BASS_LFO_SAW) v = 1.0f - 2.0f * ph;
+    else if (m->lfo_shape == (uint8_t)BASS_LFO_SQUARE) v = ph < 0.5f ? 1.0f : -1.0f;
+    else if (m->lfo_shape == (uint8_t)BASS_LFO_RANDOM) v = (float)(ctx->lfo_seed >> 8) * (2.0f / 16777216.0f) - 1.0f;
+    else v = fast_sine(ph);
+    ctx->lfo_value = v;
+    ctx->live = ctx->params;
+    ctx->lfo_pitch = 1.0f;
+    ctx->lfo_amp = 1.0f;
+    if (depth > 0.0005f) {
+        if (m->lfo_target == (uint8_t)BASS_LFO_PITCH) {
+            ctx->lfo_pitch = exp2_small(v * depth * (7.0f / 12.0f));
+        } else if (m->lfo_target == (uint8_t)BASS_LFO_AMP) {
+            ctx->lfo_amp = 1.0f - depth * (0.5f - 0.5f * v);   /* (v 1: full, -1: down by the depth) */
+        } else {
+            float d = v * depth * 0.5f;
+            if (ctx->engine == BASS_ENGINE_REESE || ctx->engine == BASS_ENGINE_ACID) ctx->live.tone = clamp01(ctx->live.tone + d);
+            else if (ctx->engine == BASS_ENGINE_FM || ctx->engine == BASS_ENGINE_808) ctx->live.modulation = clamp01(ctx->live.modulation + d);
+            else if (ctx->engine == BASS_ENGINE_FOLD) ctx->live.fold = clamp01(ctx->live.fold + d);
+            else ctx->live.sub = clamp01(ctx->live.sub + d);
+        }
+    }
+    /* on to the next step: 16 samples on */
+    ph += m->lfo_hz * (16.0f * BASS_INV_SR);
+    if (ph >= 1.0f) {
+        ph -= (float)(int)ph;
+        ctx->lfo_seed = ctx->lfo_seed * 1664525u + 1013904223u;
+    }
+    ctx->lfo_phase = ph;
 }
 
 void bass_render(bass_context_t *ctx, float *output, size_t frames)
@@ -378,7 +499,10 @@ void bass_render(bass_context_t *ctx, float *output, size_t frames)
     }
     for (i = 0u; i < frames; ++i) {
         float glide = ctx->params.glide;
-        float env = envelope_next(ctx);
+        float env;
+        if (ctx->mod_on && (ctx->lfo_count++ & 15u) == 0u)
+            lfo_step(ctx);
+        env = envelope_next(ctx);
         if (glide > 0.001f) {
             float coefficient = 1.0f / (1.0f + glide * 0.08f * (float)BASS_SAMPLE_RATE);
             ctx->current_hz += (ctx->target_hz - ctx->current_hz) * coefficient;
