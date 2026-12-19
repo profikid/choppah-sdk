@@ -133,6 +133,7 @@ void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
 void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t now, float sl)
 {
     uint32_t on = now & ~ctx->scheduler.pads_now, off = ctx->scheduler.pads_now & ~now;
+    int32_t previous_roll_pad = ctx->repeat.roll_pad;
     voice_t *c = &ctx->voice.voices[ctx->voice.current];
     uint32_t rolls = now & (1u << PAD_ROLL8 | 1u << PAD_ROLL16 | 1u << PAD_ROLL32), k;
     ctx->scheduler.pads_now = now;
@@ -144,6 +145,10 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
             if ((rolls >> k) & 1u)
                 ctx->repeat.roll_pad = (int32_t)k;
     if (rolls) {
+        if (ctx->repeat.roll_slice >= 0 && ctx->repeat.roll_pad != previous_roll_pad) {
+            uint8_t level = ctx->control.padset.roll[ctx->repeat.roll_pad].level;
+            ctx->repeat.roll_gain = (float)(level ? level : 100u) * 0.01f;
+        }
         ctx->repeat.roll_len = BRK_ROLL_STEPS[ctx->control.padset.roll_div[ctx->repeat.roll_pad] % BRK_ROLL_DIVS] * sl;
         if (ctx->repeat.roll_slice < 0 && !ctx->repeat.roll_arm) {
             if (ctx->control.playing)
