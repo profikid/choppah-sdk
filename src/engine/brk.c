@@ -69,7 +69,21 @@ BRK_COLD void brk_half_ctx(brk_engine_context_t *ctx, int h) { ctx->control.half
     if (i < BRK_MAX_STEPS)
         *s = ctx->control.pattern[i];
 }void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel);
-BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }BRK_COLD void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel)
+BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_key_vel_ctx(ctx, slice, down, 16u); }BRK_COLD int brk_key_at_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel, uint32_t at)
+{
+    tkev_t *e;
+    if (ctx->event.timed_write - ctx->event.timed_read >= TQLEN)
+        return 0;                        /* full: the caller sends it again on its next pass */
+    e = &ctx->event.timed[ctx->event.timed_write % TQLEN];
+    e->slice = (int8_t)(slice < 0 ? -1 : slice);
+    e->down = (uint8_t)(down != 0);
+    e->vel = (uint8_t)(vel < 1u ? 1u : vel > 16u ? 16u : vel);
+    e->rsv = 0u;
+    e->at = at;
+    __asm__ volatile("" ::: "memory");   /* the event before its index */
+    ctx->event.timed_write++;
+    return 1;
+}BRK_COLD void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel)
 {
     if (ctx->event.key_write - ctx->event.key_read >= QLEN)
         return;                          /* full: the press is dropped rather than a queue overrun */

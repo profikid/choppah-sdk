@@ -27,6 +27,88 @@ static const brk_break_t *swap_now(brk_engine_context_t *ctx)
     return ctx->lifecycle.current_break;
 }
 
+/* a key let go (brk_key's, a timed one's): the key looping let go, another still held takes over, or none */
+static void key_up(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, int playing, float sl)
+{
+    uint32_t j;
+    ctx->scheduler.held_mask &= ~(1u << s);
+    for (j = 0; j < 2u; j++) {
+        lane_t *k = &ctx->voice.lanes[j], *o = &ctx->voice.lanes[j ^ 1u];
+        uint32_t m = ctx->scheduler.held_mask;
+        if (s != k->slice)
+            continue;
+        brk_voice_key_let_go(ctx, k, b);
+        if (o->slice >= 0)               /* (not the other lane's key) */
+            m &= ~(1u << o->slice);
+        if (o->pending >= 0)
+            m &= ~(1u << o->pending);
+        if (j) {                         /* the layer: a key of its own half */
+            int32_t t;
+            for (t = 0; t < 32; t++)
+                if (brk_voice_half_of(b, t) != brk_voice_half_of(b, s))
+                    m &= ~(1u << t);
+        }
+        if (m) {
+            int32_t t = 0;
+            while (!((m >> t) & 1u))
+                t++;
+            brk_voice_key_press(ctx, k, b, t, playing, sl);
+        }
+    }
+}
+
+/* the timed keys (brk_key_at_ctx): each in the block it falls in, a down on its own sample there, never snapped.
+ * Behind a flush, stopped or not begun: the ups applied, the downs dropped. One a bar or more ahead is stale too. */
+static void timed_keys(brk_engine_context_t *ctx, const brk_break_t *b, int playing, float sl, uint32_t n)
+{
+    uint32_t r = ctx->event.timed_read, w = ctx->event.timed_write, f = r, j, base = 0u;
+    float len = (float)ctx->repeat.step_length, into = 0.0f;
+    int begun = playing && ctx->event.steps_total && ctx->repeat.step_length;
+    for (j = r; j != w; j++)             /* (the last flush: what is before it no longer comes) */
+        if (ctx->event.timed[j % TQLEN].slice < 0)
+            f = j + 1u;
+    if (begun) {
+        into = len - ctx->timing.to_next;  /* (the step's start in whole ticks, how far into it in samples) */
+        into = into < 0.0f ? 0.0f : into > len ? len : into;
+        base = (ctx->event.steps_total - 1u) * BRK_KEY_TPS;
+    }
+    for (; r != w; r++) {
+        tkev_t e = ctx->event.timed[r % TQLEN];
+        float wait = 0.0f;
+        if (e.slice < 0)
+            continue;
+        if ((uint32_t)e.slice >= b->nslices || e.slice >= 32)
+            continue;
+        if (begun && r >= f) {
+            int32_t d = (int32_t)(e.at - base);   /* (ticks from the step's start) */
+            float t16 = (float)d / (float)BRK_KEY_TPS - into / len, left = ctx->timing.to_next / len;
+            if (d > (int32_t)(32u * BRK_KEY_TPS))
+                t16 = 0.0f;              /* (stale) */
+            if (t16 > 0.0f) {            /* samples to it: the rest of this step, then steps at the straight 16th
+                                          * the swing shares with this one (2 sl - this step's) */
+                if (t16 <= left)
+                    wait = t16 * len;
+                else {
+                    float other = 2.0f * sl - len;
+                    wait = ctx->timing.to_next + (t16 - left) * (other > 0.0f ? other : sl);
+                }
+                if (wait >= (float)n)
+                    break;               /* a later block's (they come in order) */
+            }
+        } else if (e.down)
+            continue;                    /* (flushed, stopped: the down never comes) */
+        if (e.down) {
+            lane_t *k = brk_voice_lane_for(ctx, b, e.slice);
+            ctx->scheduler.held_mask |= 1u << e.slice;
+            k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);
+            brk_voice_key_press_at(ctx, k, e.slice, wait);
+        } else
+            key_up(ctx, b, e.slice, playing, sl);
+    }
+    __asm__ volatile("" ::: "memory");
+    ctx->event.timed_read = r;
+}
+
 void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
 {
     const brk_break_t *b;
@@ -130,34 +212,10 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             ctx->scheduler.held_mask |= 1u << e.slice;
             k->vel = (float)(e.vel * e.vel) * (1.0f / 256.0f);   /* (its velocity, squared: 8 of 16 is -12 dB) */
             brk_voice_key_press(ctx, k, b, e.slice, playing, sl);
-        } else {
-            uint32_t j;
-            ctx->scheduler.held_mask &= ~(1u << e.slice);
-            for (j = 0; j < 2u; j++) {   /* the key looping let go: another still held takes over, or none */
-                lane_t *k = &ctx->voice.lanes[j], *o = &ctx->voice.lanes[j ^ 1u];
-                uint32_t m = ctx->scheduler.held_mask;
-                if (e.slice != k->slice)
-                    continue;
-                brk_voice_key_let_go(ctx, k, b);
-                if (o->slice >= 0)       /* (not the other lane's key) */
-                    m &= ~(1u << o->slice);
-                if (o->pending >= 0)
-                    m &= ~(1u << o->pending);
-                if (j) {                 /* the layer: a key of its own half */
-                    int32_t t;
-                    for (t = 0; t < 32; t++)
-                        if (brk_voice_half_of(b, t) != brk_voice_half_of(b, e.slice))
-                            m &= ~(1u << t);
-                }
-                if (m) {
-                    int32_t t = 0;
-                    while (!((m >> t) & 1u))
-                        t++;
-                    brk_voice_key_press(ctx, k, b, t, playing, sl);
-                }
-            }
-        }
+        } else
+            key_up(ctx, b, e.slice, playing, sl);
     }
+    timed_keys(ctx, b, playing, sl, n);
     if (pads != ctx->scheduler.pads_now)
         brk_pad_state_changed(ctx, b, pads, sl);
     brk_stretch_block(ctx, n, sl);

@@ -327,6 +327,14 @@ static void key_snap(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b,
         k->pending_wait = (target - pos) * brk_voice_step_len(ctx);
 }
 
+/* a timed key down on lane k (brk_key_at_ctx): no snap, it begins wait samples into this block */
+void brk_voice_key_press_at(brk_engine_context_t *ctx, lane_t *k, int32_t s, float wait)
+{
+    (void)ctx;
+    k->pending = s;
+    k->pending_wait = wait > 0.0f ? wait : 0.0f;
+}
+
 /* a key down on lane k: playing, at its snap point; stopped (free play), now, looping while held */
 void brk_voice_key_press(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b, int32_t s, int playing, float sl)
 {
