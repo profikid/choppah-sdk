@@ -175,6 +175,7 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
             ctx->control.slice_fx[k] = fu.w;
     }
     ctx->event.key_read = ctx->event.key_write;
+    ctx->event.timed_read = ctx->event.timed_write;
     ctx->event.chromatic_read = ctx->event.chromatic_write;
     ctx->event.chromatic_sample = -1;
     ctx->glitch.chromatic_active = 0u;

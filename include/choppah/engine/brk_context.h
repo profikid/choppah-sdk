@@ -85,6 +85,14 @@ void brk_step_set_ctx(brk_engine_context_t *ctx, uint32_t i, const brk_step_t *s
 void brk_step_get_ctx(brk_engine_context_t *ctx, uint32_t i, brk_step_t *s);
 void brk_key_vel_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel);
 void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down);
+/* A key at its own time, for a sequence played back (a recorder's events): not snapped (brk_snap_ctx is for hands),
+ * each down its own hit even when several fall in one snap or one step. at is the transport's place in
+ * BRK_KEY_TPS ticks a 16th, as brk_status_t counts it: (steps - 1) * BRK_KEY_TPS + phase * BRK_KEY_TPS. Send it a
+ * little ahead and the down begins on its sample in the block it falls in; at or behind now, at the next block. Keys
+ * go in time order; slice < 0 drops the downs still waiting (a seek: their ups are applied), stopped or not begun
+ * the downs are dropped and the ups applied. 0: the queue is full (TQLEN, a few), send it again on a later pass. */
+#define BRK_KEY_TPS 120u
+int brk_key_at_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel, uint32_t at);
 void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down);
 void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents);
 /* HALF SPEED pad mode: 0 HALF, 1 DOUBLE, 2 STRETCH. */

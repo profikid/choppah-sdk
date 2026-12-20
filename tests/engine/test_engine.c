@@ -2522,6 +2522,51 @@ static void test_snap(void)
     brk_snap(1.0f);
 }
 
+/* brk_key_at: a sequence's keys at their own ticks, not the snap's: one on a step begins on it (not a snap later),
+ * two in one step each sound on their sample, and a flush drops a down still waiting */
+static int32_t timed_find(int32_t slice, uint32_t until, uint32_t *done)
+{
+    brk_status_t st;
+    while (*done < until) {               /* (its block's start: it began in the 16 samples after) */
+        brk_render(buf, 16);
+        brk_status(&st);
+        *done += 16u;
+        if (st.slice == slice)
+            return (int32_t)*done - 16;
+    }
+    return -1;
+}
+static void test_timed_keys(void)
+{
+    const uint32_t T = BRK_KEY_TPS;
+    uint32_t sl, done = 0u;
+    int32_t at;
+    fresh(1);
+    sl = brk_step_len_samples();
+    brk_snap(2.0f);                      /* (a hand's key would wait two slices) */
+    brk_play(1);
+    brk_render(buf, 16);
+    done = 16u;
+    CHECK(brk_key_at_ctx(test_engine, 9, 1, 16u, 2u * T), "timed: queued");
+    CHECK(brk_key_at_ctx(test_engine, 9, 0, 16u, 2u * T + 10u), "timed: up queued");
+    CHECK(brk_key_at_ctx(test_engine, 5, 1, 16u, 4u * T + T / 4u), "timed: 2nd queued");
+    CHECK(brk_key_at_ctx(test_engine, 5, 0, 16u, 4u * T + T / 4u + 5u), "timed: 2nd up");
+    CHECK(brk_key_at_ctx(test_engine, 6, 1, 16u, 4u * T + 3u * T / 4u), "timed: 3rd queued");
+    CHECK(brk_key_at_ctx(test_engine, 6, 0, 16u, 4u * T + 3u * T / 4u + 5u), "timed: 3rd up");
+    at = timed_find(9, 8u * sl, &done);
+    CHECK(at >= (int32_t)(2u * sl) - 16 && at <= (int32_t)(2u * sl), "timed: on step 2, not a snap later (%d, want %u)", at, 2u * sl);
+    at = timed_find(5, 8u * sl, &done);
+    CHECK(at >= (int32_t)(4u * sl + sl / 4u) - 16 && at <= (int32_t)(4u * sl + sl / 4u) + 2, "timed: a quarter into step 4 (%d, want %u)", at, 4u * sl + sl / 4u);
+    at = timed_find(6, 8u * sl, &done);
+    CHECK(at >= (int32_t)(4u * sl + 3u * sl / 4u) - 16 && at <= (int32_t)(4u * sl + 3u * sl / 4u) + 2, "timed: both hits in one step sound (%d, want %u)", at, 4u * sl + 3u * sl / 4u);
+    /* a flush: the down waiting for step 7 never comes */
+    CHECK(brk_key_at_ctx(test_engine, 12, 1, 16u, 7u * T), "timed: 4th queued");
+    CHECK(brk_key_at_ctx(test_engine, -1, 0, 0u, 0u), "timed: flush queued");
+    at = timed_find(12, 8u * sl, &done);
+    CHECK(at < 0, "timed: flushed, it doesn't sound (%d)", at);
+    brk_snap(1.0f);
+}
+
 /* the reverb: an impulse rings on, decays, comes out different left and right; a bigger size rings longer; a second
  * REVERB slot passes the sound on */
 static float rv_energy(float size, uint32_t from, uint32_t to, int two, float *corr)
@@ -4174,6 +4219,7 @@ int main(int argc, char **argv)
     test_gate();
     test_swap();
     test_snap();
+    test_timed_keys();
     test_reverb();
     test_stop();
     test_stop_choke();

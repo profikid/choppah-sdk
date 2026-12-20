@@ -77,6 +77,8 @@ typedef struct { int8_t slice; uint8_t down; uint8_t vel; } kev_t;
 
 
 typedef struct { uint8_t key; int8_t pitch; uint8_t down; } chrom_ev_t;
+#define TQLEN 8u                         /* the timed keys waiting (brk_key_at_ctx): a few ms of a sequence's ahead */
+typedef struct { int8_t slice; uint8_t down; uint8_t vel; uint8_t rsv; uint32_t at; } tkev_t;   /* slice < 0: a flush */
 
 
 
@@ -240,6 +242,8 @@ typedef struct {
     volatile uint32_t key_write, key_read;
     chrom_ev_t chromatic[QLEN];
     volatile uint32_t chromatic_write, chromatic_read;
+    tkev_t timed[TQLEN];                 /* brk_key_at_ctx's keys, in time order, each taken in the block it falls in */
+    volatile uint32_t timed_write, timed_read;
     volatile int chromatic_sample;
     uint16_t clock_offsets[CLK_MAX];
     uint32_t clock_count;
@@ -428,6 +432,7 @@ int brk_voice_suppressed(brk_engine_context_t *context);
 void brk_voice_roll_begin(brk_engine_context_t *context, const brk_break_t *break_data);
 void brk_voice_key_snapped(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data);
 void brk_voice_key_press(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice, int playing, float slice_length);
+void brk_voice_key_press_at(brk_engine_context_t *context, lane_t *lane, int32_t slice, float wait);
 
 lane_t *brk_voice_lane_for(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice);
 
