@@ -73,6 +73,17 @@ void brk_stretch_ctx(brk_engine_context_t *ctx, float ratio);
 /* How long STRETCH takes from the press to its ratio, in 16ths at the tempo (32: two bars); 0, as a reset leaves it:
  * there at once. Every doubling takes as long as the one before. brk_status_t.stretch says how far it has got. */
 void brk_stretch_time_ctx(brk_engine_context_t *ctx, float steps);
+/* How long STRETCH takes to come back once the pad is let go, in 16ths at the tempo (up to 64: four bars); 0, as a
+ * reset leaves it: off at once. It falls from the ratio it had to the break's own speed and bounces there twice, each
+ * lower than the last (a quarter of its doublings, then a sixteenth), in time again at the end. Pressed again on the
+ * way, it goes on from where it is. brk_status_t.stretch stays over 1 until it is back. */
+void brk_stretch_release_ctx(brk_engine_context_t *ctx, float steps);
+/* STRETCH takes the layer with it: the loops (the overlay) and the one-shots go by as slowly as the break, their pitch
+ * kept, and the loops are on their bars again once it is over. It needs the caller's memory (it outlives the context, or
+ * until 0 is given); 0, as brk_engine_context_init leaves it: the layer keeps the tempo. A shot that lands a break
+ * change (brk_cut_swap_ctx) is never slowed. Give it while nothing renders. */
+#define BRK_STRETCH_LAYER_BYTES 3336u
+void brk_stretch_layer_buffer_ctx(brk_engine_context_t *ctx, void *mem);   /* BRK_STRETCH_LAYER_BYTES, 4-byte aligned */
 void brk_half_ctx(brk_engine_context_t *ctx, int h);
 void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
 int brk_get_half_ctx(brk_engine_context_t *ctx);

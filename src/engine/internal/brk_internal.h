@@ -51,7 +51,7 @@ typedef struct {
     volatile int playing;
     volatile uint32_t pads, reset;
     volatile int keep;
-    volatile float gate, snap, grain, stretch, stretch_steps;
+    volatile float gate, snap, grain, stretch, stretch_steps, stretch_release;
     brk_gen_t generator;
     brk_padset_t padset;
     brk_step_t pattern[BRK_MAX_STEPS];
@@ -194,6 +194,8 @@ typedef struct {
     float left;                          /* samples of its own time to the next */
     float x;                             /* the ratio, eased as the voices ease it */
     float grid[2];                       /* each key lane: samples to its repeat had STRETCH not been held */
+    uint8_t back;                        /* let go and on its way back (brk_stretch_release_ctx); held stays 1 until there */
+    float from, back_at;                 /* the doublings it was let go at; how far back, 0..1 */
 } brk_slow_state_t;
 
 
@@ -292,7 +294,21 @@ typedef struct {
 } ly_shot_t;
 
 
+/* STRETCH on a layer voice (brk_stretch_layer_buffer_ctx): two grains reading at the tempo's own speed, sown in turn where the
+ * voice has slowly got to. Each has a decoder of its own, copied from the voice's, so nothing is decoded again from a mark */
 typedef struct {
+    ly_dec_t dec[2];
+    float g[2], age;                     /* their places; samples into the cycle */
+    float at;                            /* a loop's slow place (its pos stays on the bars; a shot's pos is its slow place) */
+    float mix;                           /* leaving: how much of the grains is left */
+    float tick;                          /* a shot's envelope, in slow motion too */
+    uint8_t on;                          /* 0 none, 1 stretched, 2 leaving */
+} ly_grain_t;
+typedef struct { ly_grain_t loop[BRK_LY_LV], shot[BRK_LY_SV]; } ly_stretch_t;
+
+
+typedef struct {
+    ly_stretch_t *stretch;               /* the caller's, 0: STRETCH leaves the layer alone */
     ly_src_t source[BRK_LY_LOOPS];
     adpcm_state_t checkpoints[LY_NCK];
     volatile uint32_t generation, stop, loop_config[BRK_LY_LOOPS], loop_want[BRK_LY_LOOPS], loop_restart[BRK_LY_LOOPS], shot_config[BRK_LY_SHOTS];
@@ -375,7 +391,7 @@ static inline float brk_stretch_set(const brk_engine_context_t *ctx)
     return r > 1.0001f ? r : (float)(2u + (d > 6u ? 6u : d));
 }
 /* The time stretch sounding now: 1 (none) unless HALF SPEED is held in STRETCH, then that ratio, or with a time set
- * (brk_stretch_time_ctx) as far as it has got towards it. Worked out once a block (brk_stretch_block). */
+ * (brk_stretch_time_ctx) as far as it has got towards it; let go with a release set, on its way back. Worked out once a block (brk_stretch_block). */
 static inline float brk_stretch_now(const brk_engine_context_t *ctx) { return ctx->modifier.stretch_x; }
 static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)   /* DOUBLE's hits a step */
 {

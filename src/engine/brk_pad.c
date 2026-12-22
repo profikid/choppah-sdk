@@ -89,30 +89,9 @@ void brk_pad_double_hit(brk_engine_context_t *ctx, const brk_break_t *b)
 const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
                                              3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
 
-/* STRETCH, once a block of n samples (sl: a 16th's): how far from 1 to its ratio, a doubling always taking as long.
- * There, it follows the ratio as it is turned; the pad let go, it is off at once. Its own steps begin where the
- * transport's are, and a key's loop goes back to the grid it left */
-void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
+/* STRETCH's own steps begin where the transport's are (again after a stop or a break change) */
+static void slow_steps(brk_engine_context_t *ctx)
 {
-    float steps = ctx->control.stretch_steps, r = brk_stretch_set(ctx);
-    uint32_t j;
-    if (!STR_HELD(ctx)) {
-        if (ctx->slow.held)
-            for (j = 0; j < 2u; j++)
-                if (ctx->voice.lanes[j].slice >= 0)
-                    ctx->voice.lanes[j].left = ctx->slow.grid[j];
-        ctx->slow.held = ctx->slow.on = 0u;
-        ctx->slow.x = 1.0f;
-        ctx->modifier.stretch_at = 0.0f;
-        ctx->modifier.stretch_x = 1.0f;
-        return;
-    }
-    if (!ctx->slow.held) {
-        ctx->slow.held = 1u;
-        ctx->slow.x = 1.0f;
-        for (j = 0; j < 2u; j++)
-            ctx->slow.grid[j] = ctx->voice.lanes[j].left;
-    }
     if (!ctx->control.playing)
         ctx->slow.on = 0u;
     else if (!ctx->slow.on && ctx->scheduler.step >= 0 && ctx->event.steps_total) {
@@ -121,6 +100,67 @@ void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
         ctx->slow.bar = ctx->scheduler.bar;
         ctx->slow.left = ctx->timing.to_next;
     }
+}
+/* How high it still is, `at` (0..1) of the way back: dropped from 1, a bounce to a quarter, one to a sixteenth, down */
+static float bounce(float at)
+{
+    float u = at * 2.5f, d;
+    if (u < 1.0f)
+        return 1.0f - u * u;
+    d = u < 2.0f ? u - 1.5f : u - 2.25f;
+    return (u < 2.0f ? 0.25f : 0.0625f) - d * d;
+}
+/* The pad let go: another block of the way back, 0 once there is none (no release set, nothing stretched yet, the pad
+ * pressed in another mode, or it has landed) */
+static int stretch_back(brk_engine_context_t *ctx, uint32_t n, float sl)
+{
+    float steps = ctx->control.stretch_release, h;
+    if (!ctx->slow.held || steps <= 0.01f || ((ctx->scheduler.pads_now >> PAD_HALF) & 1u))
+        return 0;
+    if (!ctx->slow.back) {
+        ctx->slow.back = 1u;
+        ctx->slow.from = brk_log2f_c(ctx->modifier.stretch_x);
+        ctx->slow.back_at = 0.0f;
+    }
+    ctx->slow.back_at += (float)n / (steps * sl);
+    if (ctx->slow.back_at >= 1.0f || ctx->slow.from < 0.01f)
+        return 0;
+    h = ctx->slow.from * bounce(ctx->slow.back_at);
+    ctx->modifier.stretch_x = brk_exp2f_c(h > 0.001f ? h : 0.001f);   /* (over 1 where it touches: the grains run on) */
+    slow_steps(ctx);
+    return 1;
+}
+/* STRETCH, once a block of n samples (sl: a 16th's): how far from 1 to its ratio, a doubling always taking as long.
+ * There, it follows the ratio as it is turned; the pad let go, it bounces back (stretch_back) or is off at once. Its
+ * own steps begin where the transport's are, and a key's loop goes back to the grid it left */
+void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
+{
+    float steps = ctx->control.stretch_steps, r = brk_stretch_set(ctx);
+    uint32_t j;
+    if (!STR_HELD(ctx)) {
+        if (stretch_back(ctx, n, sl))
+            return;
+        if (ctx->slow.held)
+            for (j = 0; j < 2u; j++)
+                if (ctx->voice.lanes[j].slice >= 0)
+                    ctx->voice.lanes[j].left = ctx->slow.grid[j];
+        ctx->slow.held = ctx->slow.on = ctx->slow.back = 0u;
+        ctx->slow.x = 1.0f;
+        ctx->modifier.stretch_at = 0.0f;
+        ctx->modifier.stretch_x = 1.0f;
+        return;
+    }
+    if (ctx->slow.back) {                /* pressed again on its way back: on from there */
+        ctx->slow.back = 0u;
+        ctx->modifier.stretch_at = brk_clampf(brk_log2f_c(ctx->modifier.stretch_x) / brk_log2f_c(r), 0.0f, 1.0f);
+    }
+    if (!ctx->slow.held) {
+        ctx->slow.held = 1u;
+        ctx->slow.x = 1.0f;
+        for (j = 0; j < 2u; j++)
+            ctx->slow.grid[j] = ctx->voice.lanes[j].left;
+    }
+    slow_steps(ctx);
     if (ctx->modifier.stretch_at < 1.0f)
         ctx->modifier.stretch_at = steps > 0.01f ? ctx->modifier.stretch_at + (float)n / (steps * sl) : 1.0f;
     if (ctx->modifier.stretch_at >= 1.0f) {

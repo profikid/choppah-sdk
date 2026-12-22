@@ -170,7 +170,7 @@ void brk_scheduler_on_step(brk_engine_context_t *ctx, const brk_break_t *b)
             brk_voice_roll_begin(ctx, b);
         return;
     }
-    if (STR_HELD(ctx) && ctx->slow.on) { /* STRETCH: the loop goes by its own steps (brk_scheduler_slow_step) */
+    if (ctx->slow.on) {                  /* STRETCH (held, or on its way back): the loop goes by its own steps (brk_scheduler_slow_step) */
         if (ctx->repeat.roll_arm)
             brk_voice_roll_begin(ctx, b);
         return;

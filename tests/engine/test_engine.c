@@ -55,6 +55,8 @@ static brk_fx_context_t *test_fx_context;
 #define brk_sync(...) brk_sync_ctx(test_engine, __VA_ARGS__)
 #define brk_pitch_mode(...) brk_pitch_mode_ctx(test_engine, __VA_ARGS__)
 #define brk_stretch(...) brk_stretch_ctx(test_engine, __VA_ARGS__)
+#define brk_stretch_release(...) brk_stretch_release_ctx(test_engine, __VA_ARGS__)
+#define brk_stretch_layer_buffer(...) brk_stretch_layer_buffer_ctx(test_engine, __VA_ARGS__)
 #define brk_stretch_time(...) brk_stretch_time_ctx(test_engine, __VA_ARGS__)
 #define brk_gate(...) brk_gate_ctx(test_engine, __VA_ARGS__)
 #define brk_mute(...) brk_mute_ctx(test_engine, __VA_ARGS__)
@@ -624,6 +626,117 @@ static void test_stretch_time(void)
     CHECK(longest < (uint32_t)(0.005f * BRK_SR), "on the way to 32x nothing goes quiet (%.1f ms)",
           (double)longest * 1000.0 / BRK_SR);
     brk_stretch_time(0.0f);
+}
+
+/* STRETCH let go with a release: it falls to the break's own speed, bounces twice, lower each time, and is off at the end,
+ * the break and a key's loop where they would have been. Heard as shown, never quiet; pressed again on the way it goes on
+ * from there; HALF pressed on the way ends it; without a release it is off at once (test_stretch_time). */
+static void test_stretch_release(void)
+{
+    static const brk_gen_t AS_IS = {0.0f, 1.0f, 0.0f, 0.0f, 0u};
+    uint32_t key;
+    for (key = 0; key < 2u; key++) {
+        brk_status_t st;
+        uint32_t sl, i, j, quiet = 0u, longest = 0u, tops = 0u, n0, n1, end = 0u;
+        float x[256], top[4] = {0.0f, 0.0f, 0.0f, 0.0f}, first, heard, shown, at, want, again, half;
+        uint32_t n = 0u;
+        fresh(1);
+        sl = brk_step_len_samples();
+        for (i = 0; i < brk.len; i++)
+            pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
+        brk_gen(&AS_IS);
+        brk_half_mode(2);
+        brk_stretch(16.0f);
+        brk_stretch_release(16.0f);
+        brk_play(1);
+        render(buf, sl * 2u, 0, 0, 0);
+        if (key) {
+            long_key(2u);
+            brk_key(2, 1);
+        }
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_pad(PAD_HALF, 1);
+        render(buf, sl * 5u, 0, 0, 0);
+        brk_pad(PAD_HALF, 0);
+        render(buf, BLOCK, 0, 0, 0);
+        brk_status(&st);
+        first = st.stretch;
+        for (i = 0; i < 17u * sl / BLOCK; i++) {
+            render(buf, BLOCK, 0, 0, 0);
+            brk_status(&st);
+            if (n < 256u && !(i & 7u))
+                x[n++] = st.stretch;
+            if (st.stretch > 1.0f)
+                end = i + 1u;
+            for (j = 0; j < BLOCK; j++) {
+                quiet = fabsf(buf[j]) < 0.01f ? quiet + 1u : 0u;
+                longest = quiet > longest ? quiet : longest;
+            }
+        }
+        for (i = 1; i + 1u < n; i++)
+            if (x[i] > x[i - 1u] && x[i] >= x[i + 1u] && tops < 4u)
+                top[tops++] = x[i];
+        CHECK(first > 15.0f && first <= 16.0f, "%s let go at 16x: still %.2fx", key ? "a key's STRETCH" : "STRETCH", (double)first);
+        CHECK(tops == 2u && top[0] > 1.9f && top[0] < 2.05f && top[1] > 1.1f && top[1] < 1.2f,
+              "it bounces twice: %.2fx, then %.2fx (%u)", (double)top[0], (double)top[1], tops);
+        CHECK(fabsf((float)(end + 1u) * (float)BLOCK / (float)sl - 16.0f) < 0.1f && st.stretch == 1.0f,
+              "and is back after %.2f of its 16 steps", (double)((float)(end + 1u) * (float)BLOCK / (float)sl));
+        CHECK(longest < (uint32_t)(0.005f * BRK_SR), "nothing goes quiet on the way back (%.1f ms)",
+              (double)longest * 1000.0 / BRK_SR);
+        if (!key) {                      /* on the transport's place again, as without the pad */
+            render(buf, sl * 2u, 0, 0, 0);
+            brk_status(&st);
+            want = ((float)st.step + st.phase) / 16.0f * (float)brk.len;
+            at = fmodf(st.pos - want + 1.5f * (float)brk.len, (float)brk.len) - 0.5f * (float)brk.len;
+            CHECK(fabsf(at) < (float)brk.len / 64.0f, "back: the break where it would have been (%.0f samples off)", (double)at);
+        }
+        brk_pad(PAD_HALF, 1);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl * 3u, 0, 0, 0);
+        brk_status(&st);
+        shown = st.stretch;              /* (three of its 16: high in the fall) */
+        brk_stretch_time(8.0f);
+        brk_pad(PAD_HALF, 1);
+        render(buf, BLOCK, 0, 0, 0);
+        brk_status(&st);
+        again = st.stretch;
+        CHECK(again > shown * 0.95f && again < shown * 1.1f, "pressed again on its way back at %.2fx: on from %.2fx",
+              (double)shown, (double)again);
+        brk_stretch_time(0.0f);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_stretch_release(64.0f);
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        shown = st.stretch;
+        if (key) {
+            heard = stretch_heard(4096u);
+            CHECK(heard > shown * 0.85f && heard < shown * 1.05f, "on its way back it is heard (%.2fx) as shown (%.2fx)",
+                  (double)heard, (double)shown);
+        }
+        brk_half_mode(0);
+        brk_pad(PAD_HALF, 1);
+        render(buf, BLOCK, 0, 0, 0);
+        brk_status(&st);
+        half = st.stretch;
+        brk_pad(PAD_HALF, 0);
+        render(buf, sl, 0, 0, 0);
+        brk_status(&st);
+        CHECK(half == 1.0f && st.stretch == 1.0f, "HALF pressed on the way ends it (%.2fx, let go %.2fx)", (double)half,
+              (double)st.stretch);
+        if (key) {
+            brk_status(&st);
+            n0 = st.key_n;
+            render(buf, sl * 32u, 0, 0, 0);
+            brk_status(&st);
+            n1 = st.key_n;
+            CHECK(st.key == 2 && n1 > n0, "and the key loops on (%u more)", n1 - n0);
+            brk_key(2, 0);
+        }
+        brk_stretch(1.0f);
+        brk_stretch_release(0.0f);
+    }
 }
 
 /* STRETCH is the break in slow motion: held, it goes by its ratio times as slowly, from where it was, every slice in
@@ -3905,6 +4018,113 @@ static void test_layer(void)
     brk_ly_voices(1u, 3u);
 }
 
+/* STRETCH and the layer: given memory, a loop and a shot go by as slowly as the break, their pitch kept, come back with its
+ * release, and the loop is then sample for sample where it would have been; without memory they keep the tempo. */
+static uint32_t ov_ups(const float *o, uint32_t n)   /* the tone's periods */
+{
+    uint32_t i, c = 0u;
+    int low = 0;
+    for (i = 0; i < n; i++)
+        if (o[i] < -0.05f)
+            low = 1;
+        else if (o[i] > 0.05f && low)
+            low = 0, c++;
+    return c;
+}
+static void test_stretch_layer(void)
+{
+    static uint32_t mem[BRK_STRETCH_LAYER_BYTES / 4u];
+    static uint8_t ov[60000], sh[8000];
+    static float out[330000], a[330000], none[330000], kept[8192];
+    uint32_t len = 4u * (uint32_t)(RATE * 240.0f / BPM), i, m, bar = (uint32_t)(BRK_SR * 240.0f / BPM + 0.5f);
+    float loud = 0.0f, diff = 0.0f, base = 0.0f, ph0[3], ph1[3], step = 0.0f;
+    uint32_t ups[3];
+    int16_t pred = 0;
+    uint8_t idx = 0;
+    if (len > 2u * sizeof ov)
+        len = 2u * (uint32_t)sizeof ov;
+    memset(ov, 0, sizeof ov);
+    memset(sh, 0, sizeof sh);
+    for (i = 0; i < len; i++)            /* 400 Hz at its own tempo, a little louder every bar */
+        ov[i >> 1] |= (uint8_t)(ov_enc((int16_t)((8000.0f + 8000.0f * (float)i / (float)len) *
+                                                 sinf(6.2831853f * 400.0f * (float)i / RATE)), &pred, &idx) << (4u * (i & 1u)));
+    pred = 0, idx = 0;
+    for (i = 0; i < 16000u; i++)
+        sh[i >> 1] |= (uint8_t)(ov_enc((int16_t)(12000.0f * sinf(6.2831853f * 400.0f * (float)i / 22050.0f)), &pred, &idx) << (4u * (i & 1u)));
+    for (m = 0; m < 3u; m++) {           /* 0 no STRETCH, 1 STRETCH without the memory, 2 with it */
+        brk_ly_status_t ls;
+        float *o = m == 2u ? a : none;
+        fresh(2u);
+        brk_stretch_layer_buffer(m == 2u ? mem : 0);
+        brk_half_mode(2);
+        brk_stretch(4.0f);
+        brk_stretch_release(m ? 8.0f : 0.0f);
+        brk_overlay(ov, len, 4u);
+        brk_overlay_on(1);
+        brk_overlay_out(o);
+        brk_play(1);
+        ov_render(out, o, 256u);
+        if (m)
+            brk_pad(PAD_HALF, 1);
+        ov_render(out, o, 4096u);
+        brk_ly_status(&ls);
+        ph0[m] = (float)ls.ph[0];
+        ov_render(out, o, 2u * bar - bar / 4u);
+        brk_ly_status(&ls);
+        ph1[m] = (float)ls.ph[0];
+        ups[m] = ov_ups(o, 2u * bar - bar / 4u);
+        for (i = 1; m == 2u && i < 2u * bar - bar / 4u; i++)
+            step = fmaxf(step, fabsf(o[i] - o[i - 1u]));
+        brk_pad(PAD_HALF, 0);
+        ov_render(out, o, bar);          /* (the release is half a bar) */
+        ov_render(out, o, 8192u);
+        if (!m)
+            memcpy(kept, o, 8192u * sizeof *o);
+        else
+            for (i = 0; i < 8192u; i++) {
+                diff = fmaxf(diff, fabsf(o[i] - kept[i]));
+                loud = fmaxf(loud, fabsf(kept[i]));
+            }
+        base = ph1[0] - ph0[0];
+        brk_overlay_out(0);
+        brk_play(0);
+    }
+    CHECK(base > 80.0f && fabsf(ph1[1] - ph0[1] - base) < 2.0f, "without memory the overlay keeps the tempo under STRETCH (%.0f of %.0f)",
+          (double)(ph1[1] - ph0[1]), (double)base);
+    CHECK(fabsf((ph1[2] - ph0[2]) * 4.0f - base) < 9.0f, "STRETCH 4x: the overlay went %.0f where it goes %.0f",
+          (double)(ph1[2] - ph0[2]), (double)base);
+    CHECK(ups[2] > ups[0] * 85u / 100u && ups[2] < ups[0] * 115u / 100u, "its pitch kept (%u periods, %u without)", ups[2], ups[0]);
+    CHECK(step < 0.15f && loud > 0.1f, "and without a click (%.3f a sample at most)", (double)step);
+    CHECK(diff < 1e-3f, "the stretch over: the overlay where it would have been, sample for sample (off by %g)", (double)diff);
+    for (m = 0; m < 2u; m++) {           /* a shot: 0.73 s, at 4x 2.9 s */
+        brk_ly_status_t ls;
+        fresh(2u);
+        brk_stretch_layer_buffer(mem);
+        brk_half_mode(2);
+        brk_stretch(4.0f);
+        brk_stretch_release(0.0f);
+        brk_ly_shot(0u, sh, 16000u, 22050u, 0u);
+        brk_ly_shot_cfg(0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 0u));
+        brk_play(1);
+        brk_pad(PAD_HALF, (int)m);
+        render(buf, 4096u, 0, 0, 0);
+        brk_ly_hit(0u, 1);
+        for (i = 0; i < 200000u; i += BLOCK) {
+            render(buf, BLOCK, 0, 0, 0);
+            brk_ly_status(&ls);
+            if (!ls.shots)
+                break;
+        }
+        ups[m] = i;
+        brk_pad(PAD_HALF, 0);
+        brk_play(0);
+    }
+    CHECK(ups[0] > 31000u && ups[0] < 33000u && ups[1] > 4u * 31000u && ups[1] < 4u * 33000u,
+          "a one-shot lasts %u samples, at STRETCH 4x %u", ups[0], ups[1]);
+    brk_stretch_layer_buffer(0);
+    brk_stretch_release(0.0f);
+    brk_stretch(1.0f);
+}
 static void test_overlay(void)
 {
     static uint8_t ov[60000];
@@ -4242,6 +4462,7 @@ int main(int argc, char **argv)
     test_stretch_pad_ratio();
     test_keys_no_gap();
     test_stretch_time();
+    test_stretch_release();
     test_stretch_slow();
     test_half_modes_apart();
     test_stretch_keys();
@@ -4255,6 +4476,7 @@ int main(int argc, char **argv)
     test_styles();
     test_pad_fx();
     test_overlay();
+    test_stretch_layer();
     test_route();
     test_layer();
     printf("%d of %d checks passed\n", checks - fails, checks);
