@@ -27,10 +27,12 @@ void brk_context_defaults(brk_engine_context_t *ctx)
     ctx->control.grain = 1323.0f;
     ctx->control.stretch = 1.0f;
     ctx->control.stretch_steps = 0.0f;
+    ctx->control.stretch_release = 0.0f;
     ctx->modifier.stretch_x = 1.0f;
     ctx->modifier.stretch_at = 0.0f;
     ctx->slow.held = ctx->slow.on = ctx->slow.now = 0u;
     ctx->slow.x = 1.0f;
+    ctx->slow.back = 0u;
     ctx->control.random_config = RND_SHUFFLE | 2u << 8 | 50u << 16;
     ctx->control.glitch_config = 1u | 0u << 8 | 60u << 16 | 1u << 24;
     ctx->control.half_request = -1;
@@ -132,10 +134,12 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
     }
     ctx->control.stretch = 1.0f;          /* brk_engine_context_reset must leave Stretch bypassed */
     ctx->control.stretch_steps = 0.0f;
+    ctx->control.stretch_release = 0.0f;
     ctx->modifier.stretch_x = 1.0f;
     ctx->modifier.stretch_at = 0.0f;
     ctx->slow.held = ctx->slow.on = ctx->slow.now = 0u;
     ctx->slow.x = 1.0f;
+    ctx->slow.back = 0u;
     ctx->control.half_mode = 0u;
     ctx->control.half_pitch = 0;
     ctx->control.half_request = ctx->split.active_half = -1;

@@ -81,6 +81,18 @@ void brk_ly_clear_ctx(brk_engine_context_t *ctx) {
         ctx->layer.shot_sources[i].d = 0;
     ctx->layer.generation++;
 }
+_Static_assert(sizeof(ly_stretch_t) <= BRK_STRETCH_LAYER_BYTES, "BRK_STRETCH_LAYER_BYTES holds the layer's grains");
+void brk_stretch_layer_buffer_ctx(brk_engine_context_t *ctx, void *mem) {
+    uint32_t v;
+    ctx->layer.stretch = 0;
+    if (!mem)
+        return;
+    for (v = 0; v < BRK_LY_LV; v++)
+        ((ly_stretch_t *)mem)->loop[v].on = 0u;
+    for (v = 0; v < BRK_LY_SV; v++)
+        ((ly_stretch_t *)mem)->shot[v].on = 0u;
+    ctx->layer.stretch = (ly_stretch_t *)mem;
+}
 void brk_ly_status_ctx(brk_engine_context_t *ctx, brk_ly_status_t *s) { *s = ctx->lifecycle.layer_status; }
 void brk_overlay_ctx(brk_engine_context_t *ctx, const uint8_t *adpcm, uint32_t len, uint32_t bars) {
     brk_ly_loop_cfg_ctx(ctx, 0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 1u));
