@@ -82,7 +82,7 @@ void brk_stretch_release_ctx(brk_engine_context_t *ctx, float steps);
  * kept, and the loops are on their bars again once it is over. It needs the caller's memory (it outlives the context, or
  * until 0 is given); 0, as brk_engine_context_init leaves it: the layer keeps the tempo. A shot that lands a break
  * change (brk_cut_swap_ctx) is never slowed. Give it while nothing renders. */
-#define BRK_STRETCH_LAYER_BYTES 3360u
+#define BRK_STRETCH_LAYER_BYTES 3336u
 void brk_stretch_layer_buffer_ctx(brk_engine_context_t *ctx, void *mem);   /* BRK_STRETCH_LAYER_BYTES, 4-byte aligned */
 void brk_half_ctx(brk_engine_context_t *ctx, int h);
 void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
