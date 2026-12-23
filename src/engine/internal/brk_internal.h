@@ -51,6 +51,7 @@ typedef struct {
     volatile int playing;
     volatile uint32_t pads, reset;
     volatile int keep;
+    volatile int resample;                /* 1: the tempo moves the anchor but not the pitch (pitch mode 2) */
     volatile float gate, snap, grain, stretch, stretch_steps, stretch_release;
     brk_gen_t generator;
     brk_padset_t padset;
@@ -88,7 +89,7 @@ typedef struct {
     float lo, hi;                        /* bounds: it stops (or loops) there */
     float amp, amp_to, amp_step;
     int32_t slice;
-    uint8_t active, loop, stretch_on;
+    uint8_t active, loop, stretch_on, grain_on;
     uint8_t choke_bypass;                /* manually played white-key slices stay audible over CHOKE */
     uint8_t late;                        /* STRETCH played it: it is behind the loop, so once let go nothing runs on from it */
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
@@ -419,7 +420,7 @@ int brk_layer_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note);
 
 float brk_hermite(brk_engine_context_t *ctx, const brk_break_t *b, float pos);
 void brk_scratch_tick(brk_engine_context_t *ctx, const brk_break_t *b, float norm, float sl, float *acc, float *ea, float *va);
-void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, float *acc, float *ea, float *va);
+void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float inc, float pf, int resample, float *acc, float *ea, float *va);
 
 void brk_handoff_read_span(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t *lo, uint32_t *hi);
 void brk_scheduler_begin_step(brk_engine_context_t *ctx, const brk_break_t *b);

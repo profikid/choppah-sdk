@@ -211,10 +211,11 @@ void roles_feed(roles_acc_t *a, const int16_t *x, uint32_t at, uint32_t cnt);
 void roles_end(roles_acc_t *a, uint8_t *roles);
 
 
-/* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer), or KEEP LENGTH: the voices
+/* how pitch sounds (PRD E-9): SPEED, the classic repitch (up is shorter, down longer); KEEP LENGTH: the voices
  * run at the tempo's speed and two overlapping grains of grain_ms (10..80) read them at the pitch, so a slice keeps
- * its length. Applies to every pitch in semitones (OCT, steps, a key's, the roll's and the freeze's); the tempo's
- * repitch, HALF, REVERSE's speed and the tape stop stay speed */
+ * its length; RESAMPLE: as KEEP LENGTH, and the grains read at the break's own rate, so the tempo still moves the
+ * anchor and the loop stays on the grid but the break's pitch stays the same at any BPM. Applies to every pitch in
+ * semitones (OCT, steps, a key's, the roll's and the freeze's); HALF, REVERSE's speed and the tape stop stay speed */
 /* a split break (brk_break_t.split, PRD S-030 to S-032): a white key held in the half the key looping isn't in layers
  * on voices of its own (one key a half; within a half the last pressed wins). brk_half keeps the loop to one half
  * (0, 1; -1 both, the default): the change waits for the next bar line, and the loop's own slices (the pattern's,

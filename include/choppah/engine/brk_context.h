@@ -65,7 +65,10 @@ void brk_reset_ctx(brk_engine_context_t *ctx);
 void brk_tempo_ctx(brk_engine_context_t *ctx, float bpm);
 float brk_get_tempo_ctx(brk_engine_context_t *ctx);
 void brk_pitch_ctx(brk_engine_context_t *ctx, float st);
-void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int keep_length, float grain_ms);
+/* how pitch sounds (brk.h): mode 0 SPEED (repitch; the tempo repitches too), 1 KEEP LENGTH (granular: semitone
+ * pitches keep their length; the tempo still repitches), 2 RESAMPLE (as KEEP LENGTH, and the tempo no longer changes
+ * the pitch: the break is stretched to the BPM with its own pitch kept); grain_ms 10..80 */
+void brk_pitch_mode_ctx(brk_engine_context_t *ctx, int mode, float grain_ms);
 /* STRETCH's ratio, 2x..32x: how much longer the break lasts, its pitch kept, while HALF SPEED is held in STRETCH
  * (brk_half_mode_ctx 2). A setting like the pad's others: never heard without the pad, so there is nothing to switch
  * off. At 1x (as a reset leaves it) the pad plays its own rate, 2x..8x (brk_padset_t.dbl_rate). */

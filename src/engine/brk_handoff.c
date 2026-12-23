@@ -10,8 +10,8 @@ static void read_span_of(brk_engine_context_t *ctx, const voice_t *o, float ahea
         return;
     if ((o->loop || o->dir < 0.0f) && o->lo < x)
         x = o->lo;                       /* (it turns back to its window's start) */
-    if (ctx->control.keep) {                        /* KEEP LENGTH's grains (pitched) lag the voice by a grain at most; left
-                                          * further behind they're idle (no pitch: the voice reads at pos) */
+    if (ctx->control.keep) {             /* KEEP LENGTH / RESAMPLE grains lag the voice by a grain at most; left further
+                                          * behind they're idle (no pitch: the voice reads at pos) */
         if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * ctx->control.grain)
             x = o->g_pos[0];
         if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * ctx->control.grain)

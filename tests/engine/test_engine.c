@@ -2466,6 +2466,54 @@ static void test_keep_length(void)
           "pitch KEEP LENGTH: +12 runs at its own speed (%.2f) but sounds at 2 kHz (%u crossings)", adv[1], zc[1]);
 }
 
+/* pitch RESAMPLE: a tempo change moves the anchor (the loop stays on the grid) but the break keeps its own pitch */
+static void test_resample(void)
+{
+    static brk_break_t tone;
+    static const float TEMPO[3] = {120.0f, 180.0f, 180.0f};
+    static const int MODE[3] = {1, 0, 2};            /* keep length, speed, resample */
+    uint32_t i, c, n = 22050u, zc[3];
+    float adv[3];
+    for (i = 0; i < n; i++)
+        pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (1000.0f / 22050.0f)));
+    for (c = 0; c < 3u; c++) {
+        brk_status_t st;
+        float p0;
+        uint32_t k;
+        brk_init();
+        tone.pcm = pcm;
+        tone.len = n;
+        tone.rate = 22050u;
+        tone.bpm_x100 = 12000u;                      /* the break was played at 120 BPM */
+        tone.bars = 1u;
+        tone.nslices = 1u;
+        tone.slice[0] = 0u;
+        tone.slice[1] = n;
+        brk_set_break(&tone);
+        brk_tempo(TEMPO[c]);
+        brk_pitch(0.0f);
+        brk_pitch_mode(MODE[c], 30.0f);
+        brk_key(0, 1);
+        render(buf, 4096u, 0, 0, 0);
+        brk_status(&st);
+        p0 = st.pos;
+        render(buf, 8192u, 0, 0, 0);
+        brk_status(&st);
+        adv[c] = (st.pos - p0) / (8192.0f * 0.5f);   /* 1: the break's own speed */
+        for (k = 1, zc[c] = 0; k < 8192u; k++)
+            if ((buf[k - 1] < 0.0f) != (buf[k] < 0.0f))
+                zc[c]++;
+        brk_key(0, 0);
+    }
+    brk_pitch_mode(0, 30.0f);
+    CHECK(adv[0] > 0.95f && adv[0] < 1.05f && zc[0] > 340u && zc[0] < 400u,
+          "pitch KEEP LENGTH at 120 BPM: the anchor at the tempo (%.2f), 1 kHz (%u crossings)", adv[0], zc[0]);
+    CHECK(adv[1] > 1.45f && adv[1] < 1.55f && zc[1] > 520u && zc[1] < 600u,
+          "pitch SPEED at 180 BPM: the anchor faster (%.2f) and the pitch higher (%u crossings)", adv[1], zc[1]);
+    CHECK(adv[2] > 1.45f && adv[2] < 1.55f && zc[2] > 340u && zc[2] < 400u,
+          "pitch RESAMPLE at 180 BPM: the anchor follows the tempo (%.2f) but the pitch stays 1 kHz (%u crossings)", adv[2], zc[2]);
+}
+
 /* Zeptocore-style Stretch: source position advances slowly while grain read speed (and pitch) stays fixed. */
 static void test_stretch(void)
 {
@@ -4435,6 +4483,7 @@ int main(int argc, char **argv)
     test_change();
     test_clock();
     test_keep_length();
+    test_resample();
     test_stretch();
     test_gate();
     test_swap();
