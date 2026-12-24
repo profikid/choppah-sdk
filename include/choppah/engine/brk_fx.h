@@ -287,6 +287,26 @@ void brk_fx_slot_defaults(brk_fxslot_t *s, int type);   /* an effect put into a 
  * a trim into the limiter (1: none). With no sources and no route given the chain is as it was (thru, post below).
  * A pad's TARGET LAYER, with no brk_fx_layer, is LOOPS + SHOTS */
 #define BRK_SRC 4u
+/* BUSES: the six slots shared out over four buses, A to D (0..3), and MASTER (4), which every bus ends in. In place of
+ * brk_fx_route's slot order; its wet, dj, pads and out hold as before. Bytes, so a caller can keep it in its settings:
+ *   src       each source's bus (4: MASTER, no bus of its own)
+ *   send_to   the bus a source is sent to beside it, by send (0..100, below); 4 and up: none
+ *   slot      each slot's bus in the high 4 bits, its place on it in the low 3 (0 first; each place once)
+ *   slot_to   where the slot's own sound goes, without the sound that went in: 0 on down its bus with it, else 1 + a bus
+ *   into      the bus each of A to D runs into (4: MASTER)
+ *   level     A to D, 0..100; wet: how much of what goes in comes out through the bus's effects, 0..100
+ *   nodry     bit k: slot k takes the sound that went in out of its bus
+ * The buses are worked out in an order that has each one ready before what it feeds. Where they feed each other in a
+ * ring there is none: the sound sent to a bus already done is left out, so nothing can feed back */
+#define BRK_BUSES 4u
+typedef struct {
+    uint8_t src[BRK_SRC], send_to[BRK_SRC], slot[BRK_FX_SLOTS], slot_to[BRK_FX_SLOTS];
+    uint8_t into[BRK_BUSES], level[BRK_BUSES], wet[BRK_BUSES], nodry, rsv[3];
+} brk_fx_buses_t;
+/* the buses that sound as brk_fx_route's at does: the chain cut where a source comes in, each part running into the next */
+void brk_fx_buses_from_route(brk_fx_buses_t *b, const uint8_t *at);
+/* b: the buses from the next block on, copied; 0: brk_fx_route's slot order again. send: BRK_SRC amounts, 0..100 */
+void brk_fx_buses_ctx(brk_fx_context_t *ctx, const brk_fx_buses_t *b, const uint8_t *send);
 /* the DUB pool: 16-bit samples in the caller's RAM (the app's pool), holding both DUBs' state and lines, a fixed
  * half each (the chain's first, the pad's last) */
 /* in: the break, through the DJ filter, then the chain; thru: joins it after the DJ filter, into the chain (the drums

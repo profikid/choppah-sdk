@@ -306,22 +306,33 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
 {
     uint32_t i, k;
     for (i = 0; i < n; i++) {
-        float x = thru ? thru[i] : 0.0f, xl, xr, lp, ec = echo ? echo[i] : 0.0f, vb = verb ? verb[i] : 0.0f, ev[BRK_SRC],
-              dry = 0.0f, lys = 0.0f;
-        uint32_t s, sn = 0u;
+        float x = thru ? thru[i] : 0.0f, xl = 0.0f, xr = 0.0f, il = 0.0f, ir = 0.0f, lp, ec = echo ? echo[i] : 0.0f,
+              vb = verb ? verb[i] : 0.0f, dry = 0.0f, lys = 0.0f, bus[BRK_BUSES + 1u][2];
+        uint32_t s, j;
         (void)in;                        /* (the break comes in as ROUTE's first source) */
         q->block->sample_index = i;
-        xl = xr = x;
-        for (s = 0; s < q->ns; s++) {    /* ROUTE: each source's share through (ev, in at its slot), the rest around */
-            float v = q->sp[s][i];
-            lys += v * (float)(q->lay_m >> s & 1u);   /* (LOOPS + SHOTS: a pad's LAYER) */
+        for (s = 1; s <= BRK_BUSES; s++)
+            bus[s][0] = bus[s][1] = 0.0f;
+        bus[0][0] = bus[0][1] = x;
+        for (s = 0; s < BRK_SRC; s++) {  /* ROUTE: each source's share onto its bus, the rest around */
+            float v, w;
+            if (!q->sp[s])
+                continue;
+            v = q->sp[s][i];
+            if (s >= 2u)                 /* (LOOPS + SHOTS: a pad's LAYER) */
+                lys += v;
             if (q->sf[s]) {              /* the DJ filter, on the sources that take it */
                 float h = svf_run(q->sf[s], &q->djc, v, &lp);
                 v = q->dj_hp ? h : lp;
             }
-            ev[s] = v * q->sw[s];
-            x += ev[s];                  /* (all that goes in: the dry sound the chain's wet is set against) */
-            dry += v * q->sd[s];
+            w = v * q->sw[s];
+            x += w;                      /* (all that goes in: the dry sound the chain's wet is set against) */
+            dry += v - w;
+            bus[q->sb[s]][0] += w;
+            bus[q->sb[s]][1] += w;
+            w = v * q->sn[s];            /* (its SEND to a second bus) */
+            bus[q->st[s]][0] += w;
+            bus[q->st[s]][1] += w;
         }
         if (q->djb) {                    /* (the break's throws with it) */
             float h = svf_run(&q->runtime->master->dj_echo, &q->djc, ec, &lp);
@@ -332,15 +343,11 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
         q->block->cur_throw = ec + q->runtime->dub->vsend;      /* the throws: ECHO, and the black keys' DELAY (from the sample before) */
         q->runtime->dub->vsend = 0.0f;
         q->block->cur_verb = vb;
-        for (k = 0; k < BRK_FX_ALL; k++) {   /* the chain, slot by slot; then the pads' voices on the whole mix */
-            float dl0 = 0.0f, dr0 = 0.0f, ul = 0.0f, ur = 0.0f, gw = 1.0f;
+        for (j = 0; j < q->nseq; j++) {  /* the buses, each with its slots; MASTER; then the pads' voices on the whole mix */
+            float dl0, dr0, ul = 0.0f, ur = 0.0f, gw = 1.0f;
             uint32_t tr;
-            while (sn < q->ns && q->sa[sn] <= k) {   /* ROUTE: the sources that go in here (sorted by slot) */
-                xl += ev[sn];
-                xr += ev[sn];
-                sn++;
-            }
-            if (k == BRK_FX_SLOTS) {
+            k = q->seq[j];
+            if (k == FXO_POST) {
                 if (q->wet < 0.999f) {      /* the MIXER's FX: the chain against the dry sound */
                     xl = x + (xl - x) * q->wet;
                     xr = x + (xr - x) * q->wet;
@@ -365,14 +372,28 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
                         xr += er * d->s.mix_s;
                     }
                 }
-            }
-            if (!q->runtime->slots->config[k].on)
                 continue;
+            }
+            if (k == FXO_MUTE) {
+                xl = xr = 0.0f;
+                continue;
+            }
+            if (k >= FXO_END) {          /* a bus done: its effects against what went in, its level, on into the next */
+                k -= FXO_END;
+                bus[q->into[k]][0] += (il + (xl - il) * q->bw[k]) * q->bl[k];
+                bus[q->into[k]][1] += (ir + (xr - ir) * q->bw[k]) * q->bl[k];
+                continue;
+            }
+            if (k >= FXO_BUS) {
+                xl = il = bus[k - FXO_BUS][0];
+                xr = ir = bus[k - FXO_BUS][1];
+                continue;
+            }
+            dl0 = xl;
+            dr0 = xr;
             if (k >= BRK_FX_SLOTS) {     /* a pad: its gate eased (~5 ms); REVERB and DELAY gate what goes in */
                 uint32_t v = k - BRK_FX_SLOTS;
                 float g = q->runtime->slots->pad_gate[v] += (q->pad_on[v] - q->runtime->slots->pad_gate[v]) * 0.005f, ly = q->lay ? q->lay[i] : lys;
-                dl0 = xl;
-                dr0 = xr;
                 if (q->pad_to[v] == 1u)  /* its TARGET (LY-035): the layer alone, or all but the layer; what it adds
                                           * (or takes) joins the whole mix below */
                     xl = xr = ly;
@@ -408,6 +429,15 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
                     q->runtime->slots->pad_peak[v] = a;
                 xl = dl0 + wl;
                 xr = dr0 + wr;
+            } else if (q->apart[k]) {    /* the slot's own sound apart from what went in: on down the bus, or to another */
+                xl -= dl0 * q->kd[k];
+                xr -= dr0 * q->kd[k];
+                if (q->to[k]) {
+                    bus[q->to[k] - 1u][0] += xl;
+                    bus[q->to[k] - 1u][1] += xr;
+                    xl = q->nodry[k] ? 0.0f : dl0;
+                    xr = q->nodry[k] ? 0.0f : dr0;
+                }
             }
             if (tr) {
                 float a = brk_absf(xl) > brk_absf(xr) ? brk_absf(xl) : brk_absf(xr);
