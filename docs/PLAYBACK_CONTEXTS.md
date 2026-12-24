@@ -76,7 +76,7 @@ void render_block(brk_engine_context_t *playback, brk_fx_context_t *fx,
 }
 ```
 
-Call `brk_fx_tempo_ctx()` when the playback tempo changes. Configure the chain with `brk_fx_set_ctx()`; use `brk_fx_route_ctx()`, `brk_fx_sources_ctx()` and `brk_fx_layer_ctx()` for the optional routing paths.
+Call `brk_fx_tempo_ctx()` when the playback tempo changes. Configure the chain with `brk_fx_set_ctx()`; use `brk_fx_route_ctx()`, `brk_fx_buses_ctx()` (four buses and MASTER in place of its slot order), `brk_fx_sources_ctx()` and `brk_fx_layer_ctx()` for the optional routing paths.
 
 For BAND GATE's STEP and SLICE triggers, read the matching playback context's events after its render and pass them to `brk_fx_hits_ctx()` before processing that block:
 

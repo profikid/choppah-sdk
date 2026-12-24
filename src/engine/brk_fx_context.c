@@ -152,6 +152,41 @@ void brk_fx_layer_ctx(brk_fx_context_t *ctx, const float *lay){
     state->route.dj = dj;
     state->route.pads = brk_clampf(pads, 0.0f, 1.0f);
     state->route.out = brk_clampf(out, 0.0f, 4.0f);
+}
+BRK_COLD void brk_fx_buses_from_route(brk_fx_buses_t *b, const uint8_t *at)
+{
+    uint32_t k, s, n = 0u;
+    *b = (brk_fx_buses_t){0};
+    for (k = 0; k < BRK_BUSES; k++) {
+        b->into[k] = BRK_BUSES;
+        b->level[k] = b->wet[k] = 100u;
+    }
+    for (k = 0; k < BRK_FX_SLOTS; k++) {
+        uint32_t in = 0u;
+        for (s = 0; s < BRK_SRC; s++)
+            in |= at[s] == k;
+        if (k && in) {                   /* (four sources: MASTER is the fifth part at most) */
+            b->into[n] = (uint8_t)(n + 1u);
+            n++;
+        }
+        b->slot[k] = (uint8_t)(n << 4 | k);
+        for (s = 0; s < BRK_SRC; s++)
+            if (at[s] == k)
+                b->src[s] = (uint8_t)n;
+    }
+    for (s = 0; s < BRK_SRC; s++)
+        b->send_to[s] = BRK_BUSES;
+}
+BRK_COLD void brk_fx_buses_ctx(brk_fx_context_t *ctx, const brk_fx_buses_t *b, const uint8_t *send)
+{
+    fx_engine_state_t *state = (fx_engine_state_t *)ctx;
+    uint32_t s;
+    if (b) {
+        state->route.buses = *b;
+        for (s = 0; s < BRK_SRC; s++)
+            state->route.send[s] = send[s] < 100u ? send[s] : 100u;
+    }
+    state->route.bused = b != 0;
 }/* Andrew Simper's state-variable EQ bands (SvfLinearTrapOptimised2): g from the frequency, k the damping, and the
  * mix of the input, band and low outputs. A = 10^(dB/40) = 2^(dB * 0.0830), sqrt(A) = 2^(dB * 0.0415) */
 /* MB COMP's detail: per slot, set from the main loop */

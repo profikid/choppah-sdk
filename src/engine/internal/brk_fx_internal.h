@@ -174,6 +174,9 @@ typedef struct {
     const float *volatile layer;
     const float *volatile sources[BRK_SRC - 1u];
     volatile uint32_t positions, dj;
+    volatile uint32_t bused;             /* BUSES given: buses and send below hold, not positions */
+    brk_fx_buses_t buses;
+    uint8_t send[BRK_SRC];
     volatile float wet[BRK_SRC], pads, out;
 } fx_route_state_t;
 
@@ -219,10 +222,16 @@ void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_state_t *b
 
 typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c djc; float wet; int dj_hp, dub_on, dub_chain; float pad_on[BRK_PAD_V]; uint8_t pad_send[BRK_PAD_V];
                  uint8_t pad_to[BRK_PAD_V]; const float *lay;
-                 /* ROUTE: the sources given, sorted by their slot: samples, slot, share through, DJ filter's state
-                  * (0: none), LOOPS or SHOTS (a pad's LAYER) */
-                 const float *sp[BRK_SRC]; uint8_t sa[BRK_SRC], ns, lay_m, djb; float sw[BRK_SRC], sd[BRK_SRC], pads, out;
-                 svf_t *sf[BRK_SRC]; } fx_q_t;
+                 /* ROUTE: the sources (0: not given): samples, bus, share through, DJ filter's state (0: none), the bus
+                  * it is sent to and how much */
+                 const float *sp[BRK_SRC]; uint8_t sb[BRK_SRC], st[BRK_SRC], djb; float sw[BRK_SRC], sn[BRK_SRC], pads, out;
+                 svf_t *sf[BRK_SRC];
+                 /* the block's work in order (FXO_*, else a slot); each bus's level, wet and where it goes; each slot's
+                  * own sound: apart from what went in or not, its bus + 1, how much of what went in is in what comes out */
+                 uint8_t seq[BRK_BUSES * 2u + 2u + BRK_FX_ALL], nseq, into[BRK_BUSES], apart[BRK_FX_SLOTS], to[BRK_FX_SLOTS],
+                         nodry[BRK_FX_SLOTS];
+                 float bl[BRK_BUSES], bw[BRK_BUSES], kd[BRK_FX_SLOTS]; } fx_q_t;
+enum { FXO_BUS = 16, FXO_END = 32, FXO_MUTE = 48, FXO_POST = 49 };   /* + the bus: it starts, it ends; silence; after MASTER */
 void brk_fx_samples(const fx_q_t *q, const float *in, const float *thru, const float *echo,
                     const float *verb, const float *post, float *left, float *right, uint32_t frames);
 

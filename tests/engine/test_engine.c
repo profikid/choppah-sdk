@@ -99,6 +99,7 @@ static brk_fx_context_t *test_fx_context;
 #define brk_fx_set_ext(...) brk_fx_set_ext_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_hits(...) brk_fx_hits_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_route(...) brk_fx_route_ctx(test_fx_context, __VA_ARGS__)
+#define brk_fx_buses(...) brk_fx_buses_ctx(test_fx_context, __VA_ARGS__)
 #define brk_fx_sources(...) brk_fx_sources_ctx(test_fx_context, __VA_ARGS__)
 #define brk_change_lead(...) brk_change_lead_ctx(test_engine, __VA_ARGS__)
 #define brk_guard(...) brk_guard_ctx(test_engine, __VA_ARGS__)
@@ -4352,6 +4353,96 @@ static void test_route(void)
     brk_fx_init();
 }
 
+/* BUSES: half a second of a 6 kHz tone on BREAK (src 0) or LOOPS (2), slot 1 its effect, the rest empty; the RMS out over
+ * the last quarter second, and *early the first 20 ms' */
+static float bus_run(uint32_t src, int type, float p0, const brk_fx_buses_t *b, const uint8_t *send, float *early)
+{
+    static float zero[BLOCK];
+    static int16_t line[61440 / 2];
+    brk_fx_t p;
+    float e = 0.0f, e0 = 0.0f;
+    uint32_t i, n = BRK_SR / 2u;
+    brk_fx_init();
+    memset(line, 0, sizeof line);
+    brk_fx_delay_buffer_ctx(test_fx_context, line, sizeof line / 2u);
+    brk_fx_defaults(&p);
+    brk_fx_slot_defaults(&p.slot[0], type);
+    p.slot[0].p[0] = p0;
+    p.slot[0].mix = 1.0f;
+    p.slot[0].on = 1u;
+    p.dj = 0.0f;
+    brk_fx_set(&p);
+    brk_fx_buses(b, send);
+    for (i = 0; i < n; i++)
+        buf[i] = 0.3f * sinf(6.2831853f * 6000.0f * (float)i / (float)BRK_SR);
+    for (i = 0; i + BLOCK <= n; i += BLOCK) {
+        brk_fx_sources(0, src == 2u ? buf + i : 0, 0);
+        brk_fx_process(src ? zero : buf + i, 0, 0, 0, 0, bl + i, br + i, BLOCK, 0u);
+    }
+    for (i = n - n / 2u; i + BLOCK < n; i++)
+        e += bl[i] * bl[i];
+    for (i = 0; i < BRK_SR / 50u; i++)
+        e0 += bl[i] * bl[i];
+    if (early)
+        *early = sqrtf(e0 / (float)(BRK_SR / 50u));
+    brk_fx_sources(0, 0, 0);
+    brk_fx_buses(0, 0);
+    brk_fx_delay_buffer_ctx(test_fx_context, 0, 0u);
+    return sqrtf(e / (float)(n / 2u));
+}
+static void test_buses(void)
+{
+    static const uint8_t at[BRK_SRC] = {0u, 5u, 2u, 2u}, none[BRK_SRC] = {0u}, all[BRK_SRC] = {100u, 100u, 100u, 100u};
+    brk_fx_buses_t b, c;
+    float a, d, e;
+    uint32_t k;
+    brk_fx_buses_from_route(&b, at);
+    CHECK(b.src[0] == 0u && b.src[2] == 1u && b.src[3] == 1u && b.src[1] == 2u && b.slot[1] == 0x01u && b.slot[2] == 0x12u &&
+          b.slot[4] == 0x14u && b.slot[5] == 0x25u && b.into[0] == 1u && b.into[1] == 2u && b.into[2] == BRK_BUSES,
+          "BUSES: a route's chain is cut where a source comes in, each part into the next");
+    brk_fx_buses_from_route(&b, none);
+    b.src[2] = 1u;                       /* LOOPS on B, with nothing on it; the low-pass is on A */
+    a = bus_run(0u, FXT_FILTER, 0.1f, &b, none, 0);
+    d = bus_run(2u, FXT_FILTER, 0.1f, &b, none, 0);
+    CHECK(a < 0.01f && d > 0.15f, "BUSES: A's low-pass is heard on A's source alone (%.4f, %.3f)", a, d);
+    b.level[1] = 50u;
+    a = bus_run(2u, FXT_FILTER, 0.1f, &b, none, 0);
+    CHECK(a > d * 0.45f && a < d * 0.55f, "BUSES: a bus's LEVEL (%.3f of %.3f)", a, d);
+    b.wet[0] = 50u;
+    a = bus_run(0u, FXT_FILTER, 0.1f, &b, none, 0);
+    CHECK(a > d * 0.45f && a < d * 0.55f, "BUSES: a bus's WET, half of what went in (%.3f of %.3f)", a, d);
+    brk_fx_buses_from_route(&b, none);
+    b.src[2] = BRK_BUSES;                /* LOOPS straight to MASTER, and sent to C too */
+    b.send_to[2] = 2u;
+    a = bus_run(2u, FXT_FILTER, 0.1f, &b, all, 0);
+    CHECK(a > d * 1.9f && a < d * 2.1f, "BUSES: a SEND of all of it to an empty bus doubles it (%.3f of %.3f)", a, d);
+    /* only what the effect makes, to another bus */
+    brk_fx_buses_from_route(&b, none);
+    b.slot_to[0] = 1u + 1u;
+    b.level[1] = 0u;
+    a = bus_run(0u, FXT_FILTER, 0.1f, &b, none, 0);
+    CHECK(fabsf(a - d) < 0.001f, "BUSES: a slot's own sound sent away leaves what went in as it was (%.4f of %.4f)", a, d);
+    b.level[1] = 100u;
+    b.nodry = 1u;
+    a = bus_run(0u, FXT_FILTER, 0.1f, &b, none, 0);
+    CHECK(a < 0.01f, "BUSES: with no dry only what the effect makes is left (%.4f)", a);
+    brk_fx_buses_from_route(&b, none);
+    b.nodry = 1u;
+    a = bus_run(0u, FXT_DELAY, 0.5f, &b, none, &e);
+    CHECK(e < 1e-6f && a > 0.001f, "BUSES: a DELAY with no dry is silent until its first echo (%.6f, then %.4f)", e, a);
+    /* buses that feed each other in a ring, and bytes that mean nothing: bounded, silence at worst */
+    brk_fx_buses_from_route(&b, none);
+    b.into[0] = 1u;
+    b.into[1] = 0u;
+    a = bus_run(0u, FXT_FILTER, 0.9f, &b, all, 0);
+    memset(&c, 0xFF, sizeof c);
+    d = bus_run(0u, FXT_FILTER, 0.9f, &c, all, 0);
+    for (k = 0, e = 0.0f; k < BRK_SR / 2u; k++)
+        e = fabsf(bl[k]) > e ? fabsf(bl[k]) : e;
+    CHECK(a < 0.5f && d < 0.5f && e <= 1.0f, "BUSES: a ring and nonsense stay bounded (%.3f, %.3f)", a, d);
+    brk_fx_init();
+}
+
 /* a break change without a gap: the Slice Map heard in a stream is roles_hear' (any pieces); the render goes
  * quiet itself just before the bar line when asked (brk_change_lead); its read span; a guarded part reads as silence */
 static void test_change(void)
@@ -4527,6 +4618,7 @@ int main(int argc, char **argv)
     test_overlay();
     test_stretch_layer();
     test_route();
+    test_buses();
     test_layer();
     printf("%d of %d checks passed\n", checks - fails, checks);
     free(engine_allocation);

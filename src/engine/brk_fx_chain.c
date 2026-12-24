@@ -32,6 +32,82 @@ static brk_fxslot_t *slot_of(fx_slot_state_pool_t *pool, uint32_t k)
 static void (*volatile fx_samples_p)(const fx_q_t *, const float *, const float *, const float *, const float *,
                                      const float *, float *, float *, uint32_t) = brk_fx_samples;
 
+/* the buses in an order that has each ready before what it feeds, with their slots; those nothing goes into left out */
+BRK_COLD static void fx_order(fx_runtime_context_t *runtime, fx_q_t *q, int thru)
+{
+    const fx_slot_state_pool_t *pool = runtime->slots;
+    const fx_route_state_t *route = runtime->route;
+    brk_fx_buses_t b;
+    uint32_t k, p, i, done = 0u, fed = thru ? 1u : 0u, out[BRK_BUSES + 1u];
+    if (route->bused)
+        b = route->buses;
+    else {
+        uint8_t at[BRK_SRC];
+        for (k = 0; k < BRK_SRC; k++)
+            at[k] = (uint8_t)(route->positions >> (k * 4u) & 7u);
+        brk_fx_buses_from_route(&b, at);
+    }
+#define BUS_OF(v) ((uint32_t)(v) < BRK_BUSES ? (uint32_t)(v) : BRK_BUSES)
+    for (k = 0; k < BRK_SRC; k++) {
+        q->sb[k] = (uint8_t)BUS_OF(b.src[k]);
+        q->st[k] = (uint8_t)BUS_OF(b.send_to[k]);
+        q->sn[k] = q->st[k] < BRK_BUSES ? (float)route->send[k] * 0.01f : 0.0f;
+        if (q->sp[k])
+            fed |= 1u << q->sb[k] | (q->sn[k] > 0.0f ? 1u << q->st[k] : 0u);
+    }
+    for (k = 0; k < BRK_BUSES; k++) {
+        q->into[k] = (uint8_t)BUS_OF(b.into[k]);
+        q->bl[k] = (float)b.level[k] * 0.01f;
+        q->bw[k] = (float)b.wet[k] * 0.01f;
+        out[k] = 1u << q->into[k];
+    }
+    out[BRK_BUSES] = 0u;
+    for (k = 0; k < BRK_FX_SLOTS; k++) {
+        uint32_t t = pool->config[k].type, in = BUS_OF(b.slot[k] >> 4);
+        q->to[k] = b.slot_to[k] <= BRK_BUSES + 1u ? b.slot_to[k] : 0u;
+        q->nodry[k] = b.nodry >> k & 1u;
+        q->apart[k] = q->to[k] || q->nodry[k];
+        /* (DUB and REVERB come beside what went in; an EQ is all its own; the others by their MIX) */
+        q->kd[k] = t == FXT_DELAY || t == FXT_REVERB ? 1.0f : t == FXT_EQ ? 0.0f : 1.0f - pool->config[k].mix;
+        if (pool->config[k].on) {
+            fed |= 1u << in;             /* (a tail rings on, a throw comes in) */
+            if (q->to[k])
+                out[in] |= 1u << (q->to[k] - 1u);
+        }
+    }
+    q->nseq = 0u;
+    for (i = 0; i <= BRK_BUSES; i++) {
+        uint32_t n = BRK_BUSES, a;
+        for (k = BRK_BUSES; k-- > 0u;) { /* the first bus left that no other one left feeds (a ring: the last looked at) */
+            uint32_t waits = 0u;
+            if (done >> k & 1u)
+                continue;
+            for (a = 0; a < BRK_BUSES; a++)
+                waits |= a != k && !(done >> a & 1u) ? out[a] >> k & 1u : 0u;
+            if (!waits || n == BRK_BUSES)
+                n = k;
+        }
+        done |= 1u << n;
+        if (n < BRK_BUSES && !(fed >> n & 1u))
+            continue;
+        fed |= out[n];
+        q->seq[q->nseq++] = (uint8_t)(FXO_BUS + n);
+        for (p = 0; p < 8u; p++)
+            for (k = 0; k < BRK_FX_SLOTS; k++)
+                if (BUS_OF(b.slot[k] >> 4) == n && (b.slot[k] & 7u) == p) {
+                    if (pool->config[k].on)
+                        q->seq[q->nseq++] = (uint8_t)k;
+                    else if (q->nodry[k] && q->kd[k] == 1.0f && pool->config[k].type)   /* DUB, REVERB bypassed: no tail */
+                        q->seq[q->nseq++] = FXO_MUTE;
+                }
+        if (n < BRK_BUSES)
+            q->seq[q->nseq++] = (uint8_t)(FXO_END + n);
+    }
+    q->seq[q->nseq++] = FXO_POST;
+    for (k = BRK_FX_SLOTS; k < BRK_FX_ALL; k++)
+        if (pool->config[k].on)
+            q->seq[q->nseq++] = (uint8_t)k;
+}
 
 void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *thru, const float *echo, const float *verb, const float *post,
                               float *l, float *r, uint32_t n, uint32_t pads)
@@ -130,31 +206,16 @@ void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *
             pool->pad_peak[k] = 0.0f;
         }
         q.lay = runtime.route->layer;
-        {                                /* ROUTE: the sources given (the break, LOOPS, SHOTS), sorted by slot */
-            uint32_t dj = runtime.master->dj_position < -0.01f || runtime.master->dj_position > 0.01f ? runtime.route->dj : 0u, j;   /* (the DJ filter only while it filters) */
-            q.ns = q.lay_m = 0u;
+        {                                /* ROUTE: the sources given (the break, the bass, LOOPS, SHOTS) */
+            uint32_t dj = runtime.master->dj_position < -0.01f || runtime.master->dj_position > 0.01f ? runtime.route->dj : 0u;   /* (the DJ filter only while it filters) */
             q.djb = (uint8_t)(dj & 1u);
             for (k = 0; k < BRK_SRC; k++) {
-                const float *sp = k ? runtime.route->sources[k - 1u] : in;
-                uint8_t at = (uint8_t)(runtime.route->positions >> (k * 4u) & 7u);
-                if (!sp)
-                    continue;
-                for (j = q.ns; j && q.sa[j - 1u] > at; j--) {   /* (insertion: a slot's sources keep their order) */
-                    q.sp[j] = q.sp[j - 1u];
-                    q.sa[j] = q.sa[j - 1u];
-                    q.sw[j] = q.sw[j - 1u];
-                    q.sd[j] = q.sd[j - 1u];
-                    q.sf[j] = q.sf[j - 1u];
-                }
-                q.lay_m = (uint8_t)(((q.lay_m & ((1u << j) - 1u)) | (q.lay_m >> j << (j + 1u))) | (k >= 2u ? 1u << j : 0u));
-                q.sp[j] = sp;
-                q.sa[j] = at;
-                q.sw[j] = runtime.route->wet[k];
-                q.sd[j] = 1.0f - runtime.route->wet[k];
-                q.sf[j] = dj >> k & 1u ? (k ? &runtime.master->dj_source[k - 1u] : &runtime.master->dj_break) : 0;
-                q.ns++;
+                q.sp[k] = k ? runtime.route->sources[k - 1u] : in;
+                q.sw[k] = runtime.route->wet[k];
+                q.sf[k] = dj >> k & 1u ? (k ? &runtime.master->dj_source[k - 1u] : &runtime.master->dj_break) : 0;
             }
         }
+        fx_order(&runtime, &q, thru != 0);
         q.pads = runtime.route->pads;
         q.out = runtime.route->out;
         fx_samples_p(&q, in, thru, echo, verb, post, l, r, n);
