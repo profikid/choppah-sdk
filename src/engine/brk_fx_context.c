@@ -36,7 +36,9 @@ void brk_fx_delay_buffer_ctx(brk_fx_context_t *ctx, int16_t *buf, uint32_t n){
     state->dub.lines = 0;
     state->dub.mem = 0;
     state->dub.total = 0u;
-    state->dub.pad_gate = state->dub.vsend = 0.0f;
+    state->dub.pad_gate = 0.0f;
+    for (i = 0; i < FXC; i++)
+        state->dub.vsend[i] = 0.0f;
     if (!buf || (uint32_t)(a - (uintptr_t)buf) + head + 4u * 64u > 2u * n)
         return;
     for (i = 0; i < n; i++)

@@ -3393,33 +3393,69 @@ static void test_fx_extras(void)
           "MOD ENV: loud %.2f (level in %.2f), silent %.2f; the drive back at %.2f", a, b, m.mod, m.p[0]);
 }
 
-/* the overload guard (PRD E-7): a render over 90 % bypasses the chain's last slot on; 2 s clear, it comes back */
+/* the overload guard (PRD E-7): two late blocks close together bypass what costs the most (here an EQ boost before a light
+ * low-pass), faded; 2 s clear, it comes back; too much again: twice as long; something taken off: back at once */
+static uint32_t ov_run(uint32_t blocks, int late, float *peak, float *step)   /* late: a late block after each */
+{
+    static float last;
+    uint32_t b, i;
+    *peak = *step = 0.0f;
+    for (b = 0; b < blocks; b++) {
+        brk_fx_process(buf, 0, 0, 0, 0, bl, br, BLOCK, 0u);
+        for (i = 0; i < BLOCK; i++) {
+            float d = brk_absf(bl[i] - last);
+            *step = d > *step ? d : *step;
+            *peak = brk_absf(bl[i]) > *peak ? brk_absf(bl[i]) : *peak;
+            last = bl[i];
+        }
+        if (late)
+            brk_fx_overload();
+    }
+    return brk_fx_shed();
+}
 static void test_overload(void)
 {
     brk_fx_t p;
-    uint32_t i, b;
-    float during, after, before;
-    tone_in(8000.0f, 0.25f, BLOCK);
+    float before, during, back, x, s0, s1, s2;
+    uint32_t one, two, clear, again, still, later, off;
+    tone_in(172.265625f, 0.25f, BLOCK);  /* (whole cycles a block: the wave runs on) */
     brk_fx_defaults(&p);
-    brk_fx_slot_defaults(&p.slot[0], FXT_FILTER);   /* a low-pass at 100 Hz: 8 kHz gone while it is on */
+    brk_fx_slot_defaults(&p.slot[0], FXT_REVERB);
     p.slot[0].on = 1u;
-    p.slot[0].p[0] = 0.2f;
+    p.slot[0].mix = 1.0f;
+    brk_fx_slot_defaults(&p.slot[1], FXT_FILTER);
+    p.slot[1].on = 1u;
+    p.slot[1].p[0] = 1.0f;
     mb_fresh();
     brk_fx_set(&p);
-    for (b = 0; b < 40u; b++)
-        brk_fx_process(buf, 0, 0, 0, 0, bl, br, BLOCK, 0u);
-    before = peak_of(bl, 0u, BLOCK);
-    brk_fx_overload();
-    for (b = 0; b < 10u; b++)
-        brk_fx_process(buf, 0, 0, 0, 0, bl, br, BLOCK, 0u);
-    during = peak_of(bl, 0u, BLOCK);
-    i = brk_fx_shed();
-    for (b = 0; b < 400u; b++)           /* 2.3 s */
-        brk_fx_process(buf, 0, 0, 0, 0, bl, br, BLOCK, 0u);
-    after = peak_of(bl, 0u, BLOCK);
-    CHECK(before < 0.01f && during > 0.2f && i == 1u && brk_fx_shed() == 0u && after < 0.01f,
-          "OVERLOAD: the slot shed (8 kHz %.3f -> %.3f, %u shed), back after 2 s (%.3f, %u)", before, during, i, after,
-          brk_fx_shed());
+    ov_run(400u, 0, &before, &s0);
+    ov_run(20u, 0, &before, &s0);
+    one = ov_run(1u, 1, &x, &s1);
+    one += ov_run(40u, 0, &x, &s1);      /* one late block: nothing */
+    ov_run(2u, 1, &x, &s1);
+    two = ov_run(3u, 0, &x, &s1);        /* two: the reverb off (not the filter after it) */
+    ov_run(20u, 0, &during, &s2);
+    CHECK(one == 0u && two == 1u && s1 < 1.5f * s0 && s2 < s0 && during < 0.8f * before,
+          "OVERLOAD: one late block %u shed, two %u; the heavy one goes (peak %.3f -> %.3f), its step %.4f of %.4f before",
+          one, two, before, during, s1, s0);
+    clear = ov_run(400u, 0, &back, &s1); /* 2 s clear: back, and heard again */
+    ov_run(20u, 0, &back, &s1);
+    ov_run(2u, 1, &x, &s1);
+    again = ov_run(400u, 0, &x, &s1);    /* too much again: still off after 2.3 s, back by 4.6 */
+    later = ov_run(400u, 0, &x, &s1);
+    ov_run(2u, 1, &x, &s1);
+    still = ov_run(800u, 0, &x, &s1);    /* and again: 8 s */
+    p.slot[1].on = 0u;
+    brk_fx_set(&p);
+    off = ov_run(4u, 0, &x, &s1);        /* the filter taken off: back at once */
+    CHECK(clear == 0u && back > during && again == 1u && later == 0u && still == 1u && off == 0u,
+          "OVERLOAD: back after 2 s (%u shed, peak %.3f), then after 4 (%u, %u), 8 (%u), or when one is taken off (%u)", clear, back,
+          again, later, still, off);
+    ov_run(80u, 1, &x, &s1);             /* always too much: everything off in half a second, and no further */
+    brk_fx_defaults(&p);
+    brk_fx_set(&p);
+    ov_run(12u, 0, &x, &s1);
+    CHECK(brk_fx_shed() == 0u, "OVERLOAD: an empty chain has nothing off (%u)", brk_fx_shed());
 }
 
 /* ------------------------------------------------------------------ MATHCORE (docs/PRD_MATHCORE.md) --- */

@@ -91,8 +91,9 @@ BRK_AUDIO_RAM void brk_fx_reverb_tick(reverb_state_t *r, float x, float decay, f
     r->ph += 0.9f / 22050.0f;            /* the tank's slow wobble: no metallic ring */
     if (r->ph >= 1.0f)
         r->ph -= 1.0f;
-    m1 = (float)BRK_RV(672) + 1.0f + exc * (0.5f + 0.5f * brk_sin_turns(r->ph));
-    m2 = (float)BRK_RV(908) + 1.0f + exc * (0.5f + 0.5f * brk_sin_turns(r->ph + 0.5f));
+    m2 = 0.5f * exc * brk_sin_turns(r->ph);
+    m1 = (float)BRK_RV(672) + 1.0f + 0.5f * exc + m2;
+    m2 = (float)BRK_RV(908) + 1.0f + 0.5f * exc - m2;      /* (half a turn on: the same sine the other way) */
     {                                    /* the left half, fed by the right's end */
         float t = rv_ap(r, RV_LMAP1, a + decay * r->last_r, m1, -0.7f), u;
         rv_put(r, RV_LDL1, t);

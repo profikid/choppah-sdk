@@ -238,7 +238,7 @@ uint32_t role_slices(const uint8_t *roles, uint32_t n, uint32_t role, uint8_t *l
 }
 
 
-static float onepole(float hz, uint32_t rate) { return 1.0f - brk_exp2f(-9.0647f * hz / (float)rate); }
+static float onepole(float hz, uint32_t rate) { return 1.0f - brk_exp2f_c(-9.0647f * hz / (float)rate); }
 /* in a stream (roles_*): the audio in order, in pieces of any length, never all of it in RAM at once (a break
  * change decodes the next break piece by piece, its map heard before it plays); roles_hear is the whole at once */
 static uint32_t mr_end(const roles_acc_t *a, uint32_t s)   /* slice s's window: its first 60 ms, at most to the next */
