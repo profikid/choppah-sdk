@@ -26,8 +26,8 @@ brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
  * over the whole mix after the chain (the drums around it too), before the limiter. BRK_PAD_V voices sound at once:
  * the main loop gives each pad sounding one (brk_fx_set_pad); a voice let go fades out in ~5 ms, REVERB's and DELAY's
  * send instead, so their tails ring on (brk_fx_pad_busy: until they are quiet). They are the engine's slots
- * BRK_FX_SLOTS .. BRK_FX_ALL - 1 for brk_fx_set_fxx, brk_fx_meter and brk_fx_watch; the overload guard sheds them
- * first. One REVERB and one DELAY in all: a pad's passes the sound on when the chain has its own */
+ * BRK_FX_SLOTS .. BRK_FX_ALL - 1 for brk_fx_set_fxx, brk_fx_meter and brk_fx_watch; the overload guard sheds
+ * the heaviest of all of them first. One REVERB and one DELAY in all: a pad's passes the sound on when the chain has its own */
 #define BRK_PAD_V 4u
 #define BRK_FX_ALL (BRK_FX_SLOTS + BRK_PAD_V)
 #define BRK_PAD_ST_BYTES 2064u           /* a slot's state (sizeof slot_st_t, a multiple of 8): brk_fx_pad_buffer wants
@@ -257,9 +257,15 @@ BRK_INL float brk_clip_curve(float u, float hard_k)
 typedef struct { float in, out, mod, ph, p[4]; } brk_fx_meter_t;
 /* the slot whose level in and out the engine follows (brk_fx_meter's in, out; the others' stay 0): the one the
  * screen shows, BRK_FX_ALL for none. Following costs the render a little on every sample */
-/* the overload guard (PRD E-7): brk_fx_overload from the audio interrupt when a render ran over 90 % of its time;
- * the chain then bypasses its last slot on (another every ~0.2 s while it keeps happening), each back after 2 s
- * clear. brk_fx_shed: how many are shed now */
+/* the overload guard (PRD E-7): brk_fx_overload from the audio interrupt when a render ran over 90 % of its time.
+ * Two such blocks within 0.2 s: the effect that costs the most is bypassed (another ~25 ms later while it keeps
+ * happening), faded out over a block and back in the same way. One comes back after 2 s clear; each time it proves too
+ * much again it stays off twice as long, up to 32 s, and all come back at once when something is taken off the chain or
+ * a pad is let go. brk_fx_shed: how many are shed now. BRK_FX_SHED_BY_COST 0: the guard until 2.0 (the last slot on,
+ * cut, back every 2 s) */
+#ifndef BRK_FX_SHED_BY_COST
+#define BRK_FX_SHED_BY_COST 1
+#endif
 
 void brk_mbc_defaults(brk_mbc_t *m);
 /* slot's MB COMP now, per band (low, mid, high): its gain (1 = no reduction) and its level in (the band's peak

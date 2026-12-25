@@ -43,6 +43,7 @@ BRK_INL float svf_run(svf_t *s, const svf_c *c, float x, float *lp)
 
 /* Private FX state model. Shared by the engine dispatcher and extracted FX modules. */
 #define FL_LEN 256u
+#define FXC 16u                          /* the samples an effect runs through at a time (brk_fx_samples) */
 typedef struct {
     volatile float bpm;
     volatile brk_fx_t settings;
@@ -152,8 +153,13 @@ typedef char pad_st_exact[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];
 #define SHED_BLOCKS 344u                 /* 2 s of blocks: a shed slot comes back after that, clear */
 typedef struct {
     volatile uint32_t overload;          /* platform signal: a render ran over 90 % */
-    uint32_t level, blocks_remaining;    /* slots shed from the chain's end; blocks till one comes back */
+    uint32_t level, blocks_remaining;    /* slots shed (the guard without BRK_FX_SHED_BY_COST: from the chain's end);
+                                          * blocks till one comes back */
+    uint32_t hold, armed, cost, off;     /* how long the next one stays off; a late block seen (> SHED_ARMED: just shed,
+                                          * its effect on the load not in yet); what was on when it was too much; which
+                                          * slots are off */
 } fx_load_state_t;
+#define SHED_ARMED 32u                   /* 0.2 s: a second late block within that sheds */
 
 typedef struct {
     float time, fb, tone, mix, input, output, drive, width, mod_rate, mod_depth, feedback_pan, duck;
@@ -166,7 +172,7 @@ typedef struct {
     dub_t *lines;
     int16_t *mem;
     uint32_t total;
-    float pad_gate, vsend;
+    float pad_gate, vsend[FXC];         /* what the black keys' DELAY threw, for the next FXC samples */
     volatile brk_dub_params_t settings[BRK_DUB_LIVE];
     uint32_t chain_slot;
 } dub_pool_t;
@@ -212,9 +218,7 @@ void brk_fx_modulation_block(fx_runtime_context_t *runtime, uint32_t slot, uint3
 
 typedef struct {
     fx_hit_state_t hits;
-    uint32_t sample_index;
     uint8_t reverb_taken;
-    float cur_throw, cur_verb;
 } fx_block_state_t;
 
 void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_state_t *block,
@@ -230,7 +234,8 @@ typedef struct { fx_runtime_context_t *runtime; fx_block_state_t *block; svf_c d
                   * own sound: apart from what went in or not, its bus + 1, how much of what went in is in what comes out */
                  uint8_t seq[BRK_BUSES * 2u + 2u + BRK_FX_ALL], nseq, into[BRK_BUSES], apart[BRK_FX_SLOTS], to[BRK_FX_SLOTS],
                          nodry[BRK_FX_SLOTS];
-                 float bl[BRK_BUSES], bw[BRK_BUSES], kd[BRK_FX_SLOTS]; } fx_q_t;
+                 float bl[BRK_BUSES], bw[BRK_BUSES], kd[BRK_FX_SLOTS];
+                 uint32_t fade_in, fade_out; } fx_q_t;   /* slots the overload guard brings back or takes off this block */
 enum { FXO_BUS = 16, FXO_END = 32, FXO_MUTE = 48, FXO_POST = 49 };   /* + the bus: it starts, it ends; silence; after MASTER */
 void brk_fx_samples(const fx_q_t *q, const float *in, const float *thru, const float *echo,
                     const float *verb, const float *post, float *left, float *right, uint32_t frames);
