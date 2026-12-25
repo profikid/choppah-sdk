@@ -160,7 +160,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
     brk_layer_block(ctx, playing);
     if (ctx->control.reset != ctx->scheduler.reset_seen) {
         for (i = 0; i < BRK_LY_LOOPS; i++)
-            ctx->layer.loops[i].pos.i = 0u, ctx->layer.loops[i].pos.f = 0.0f;
+            ctx->layer.loops[i].at = 0u, ctx->layer.loops[i].rest = 0.0f;
         ctx->scheduler.reset_seen = ctx->control.reset;
         ctx->scheduler.step = -1;
         ctx->slow.on = 0u;
