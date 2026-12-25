@@ -4174,6 +4174,54 @@ static void test_stretch_layer(void)
     brk_stretch_release(0.0f);
     brk_stretch(1.0f);
 }
+/* a long loop at a rate that is no quarter or half of BRK_SR (16 kHz): every sample of it at its own place, to the last bar.
+ * Its place was one float: from 65,536 samples on a step of 0.3628 was rounded to 0.3594, 16 cents flat, and each bar line
+ * pulled it back with a jump of up to 1 % of a bar */
+static void test_loop_pitch(void)
+{
+    static uint8_t la[260000];
+    static int16_t dec[520000];
+    static float out[8192], ovo[8192];
+    static const float rates[3] = {11025.0f, 16000.0f, 22050.0f};
+    static const uint32_t cyc[3] = {4000u, 6000u, 8000u};
+    uint32_t r, i, n;
+    for (r = 0; r < 3u; r++) {
+        uint32_t len = 8u * (uint32_t)(rates[r] * 240.0f / BPM), total = (uint32_t)(8.0 * BRK_SR * 240.0 / BPM), done = 0u;
+        double worst[8] = {0.0}, step = (double)len / (8.0 * BRK_SR * 240.0 / BPM);
+        adpcm_state_t st = {0, 0, 0};
+        ly_tone(la, len, (float)cyc[r], 9000.0f);
+        adpcm_decode(&st, la, dec, len);
+        fresh(2u);
+        brk_overlay_on(1);
+        brk_ly_voices(2u, 4u);
+        brk_ly_loop(0u, la, len, 8u);
+        brk_ly_loop_cfg(0u, BRK_LY_LCFG(100u, 0, 0u, 16u, LYQ_NOW, 0u));
+        brk_ly_want(0u, 1, LYQ_NOW);
+        brk_reset();
+        brk_play(1);
+        while (done + BLOCK <= total) {
+            ov_render(out, ovo, BLOCK);
+            for (i = 0; i < BLOCK; i++) {
+                double p = (double)(done + i) * step, e;
+                uint32_t j = (uint32_t)p;
+                if (done + i < 2048u || j + 1u >= len)
+                    continue;            /* (its fade in) */
+                e = fabs((double)ovo[i] * 32768.0 - ((double)dec[j] + ((double)dec[j + 1u] - (double)dec[j]) * (p - (double)j)));
+                n = (uint32_t)(p * 8.0 / (double)len);
+                if (n < 8u && e > worst[n])
+                    worst[n] = e;
+            }
+            done += BLOCK;
+        }
+        for (i = 0; i < 8u; i++)
+            CHECK(worst[i] < 1.5 * 9000.0 * 6.2831853 * (double)cyc[r] / (double)total,   /* (a bar line falls between two, the next bar too) */
+                  "a loop at %g Hz is at its place in bar %u (off by up to %.0f of 9000)", (double)rates[r],
+                  (unsigned)i + 1u, worst[i]);
+        brk_ly_loop(0u, 0, 0u, 0u);
+        brk_play(0);
+    }
+}
+
 static void test_overlay(void)
 {
     static uint8_t ov[60000];
@@ -4615,6 +4663,7 @@ int main(int argc, char **argv)
     test_dub_instances();
     test_styles();
     test_pad_fx();
+    test_loop_pitch();
     test_overlay();
     test_stretch_layer();
     test_route();

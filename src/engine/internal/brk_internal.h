@@ -276,7 +276,10 @@ typedef struct {
 
 
 typedef struct {
-    float pos, amp, lp;                  /* its place (samples), its fade, its filter */
+    uint32_t at;                         /* its place: whole samples, */
+    float rest, amp, lp;                 /* and what is left (0 .. 1: one float has too few bits for a long loop: from
+                                          * 65,536 samples on it holds 128ths, and a step of 0.3628 (16 kHz) became 0.3594,
+                                          * 16 cents flat); its fade, its filter */
     uint32_t age;                        /* when it came on (renders): the oldest gives up its voice */
     uint8_t on, pend, pon, pq, restart; /* on; a change waiting (pon at quantise pq); restart at default_context.scheduler.bar 1 */
     int8_t vox;                          /* its voice, or -1 */

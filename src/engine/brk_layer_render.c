@@ -45,12 +45,14 @@ static int16_t ly_at(ly_dec_t *v, const uint8_t *d, uint32_t len, uint32_t j, co
         adpcm_decode(&v->st, d + a / 2u, v->buf + OVB, len - a < OVB ? len - a : OVB);
     return v->buf[j - v->b0];
 }
-static float ly_read(ly_dec_t *v, const uint8_t *d, uint32_t len, float pos, const adpcm_state_t *ck)
-{
-    uint32_t ip = (uint32_t)pos;
-    float x = (float)ly_at(v, d, len, ip, ck);
+static float ly_read(ly_dec_t *v, const uint8_t *d, uint32_t len, uint32_t ip, float rest, const adpcm_state_t *ck)
+{                                        /* (at ip + rest; rest may hold whole samples too) */
+    uint32_t n = (uint32_t)rest;
+    float x;
+    ip += n;
+    x = (float)ly_at(v, d, len, ip, ck);
     if (ip + 1u < len)
-        x += ((float)ly_at(v, d, len, ip + 1u, ck) - x) * (pos - (float)ip);
+        x += ((float)ly_at(v, d, len, ip + 1u, ck) - x) * (rest - (float)n);
     return x;
 }
 /* the grains begin where the voice is (its decoder dv there), both, so the sound runs on */
@@ -73,7 +75,7 @@ static float ly_grains(brk_engine_context_t *ctx, ly_grain_t *s, ly_dec_t *dv, c
     uint32_t k, sow = 2u;
     if (w < 0.0f)
         w = 0.0f;                        /* (GRAIN turned shorter meanwhile) */
-    x = ly_read(&s->dec[0], d, len, s->g[0], ck) * w + ly_read(&s->dec[1], d, len, s->g[1], ck) * (1.0f - w);
+    x = ly_read(&s->dec[0], d, len, 0u, s->g[0], ck) * w + ly_read(&s->dec[1], d, len, 0u, s->g[1], ck) * (1.0f - w);
     for (k = 0; k < 2u; k++) {
         s->g[k] += inc;
         if (hi > 0.0f && s->g[k] >= hi)
@@ -106,8 +108,11 @@ static uint32_t ly_win(brk_engine_context_t *ctx, uint32_t i, uint32_t *wl)
 static void ly_bar(brk_engine_context_t *ctx, uint32_t i, uint32_t bar_n)
 {
     uint32_t wl, ws = ly_win(ctx, i, &wl);
-    if (ctx->layer.source[i].d)
-        ctx->layer.loops[i].pos = (float)(ws + bar_n % wl) * (float)ctx->layer.source[i].len / (float)ctx->layer.source[i].bars;
+    if (ctx->layer.source[i].d) {
+        float p = (float)(ws + bar_n % wl) * (float)ctx->layer.source[i].len / (float)ctx->layer.source[i].bars;
+        ctx->layer.loops[i].at = (uint32_t)p;
+        ctx->layer.loops[i].rest = p - (float)ctx->layer.loops[i].at;
+    }
 }
 static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note)
 {
@@ -383,10 +388,10 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
             if (l->amp > 0.0f) {
                 ly_dec_t *dv = &ctx->layer.loop_decoders[l->vox];
                 const adpcm_state_t *ck = ctx->layer.checkpoints + ctx->layer.source[i].ck0;
-                if (l->pos >= (float)len || l->pos < 0.0f)
-                    l->pos = 0.0f;
+                if (l->at >= len)
+                    l->at = 0u;
                 if (slow && !s->on)
-                    ly_grains_begin(s, dv, d, len, l->pos, ck);
+                    ly_grains_begin(s, dv, d, len, (float)l->at + l->rest, ck);
                 else if (s && s->on == 1u && !slow)
                     s->on = 2u;          /* over: from the grains to its place on the bars, a short fade */
                 if (s && s->on) {
@@ -402,13 +407,13 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
                             s->at -= hi - lo;
                         (void)ly_at(dv, d, len, (uint32_t)s->at, ck);   /* (its decoder comes along) */
                     } else {
-                        x = x * s->mix + ly_read(dv, d, len, l->pos, ck) * (1.0f - s->mix);
+                        x = x * s->mix + ly_read(dv, d, len, l->at, l->rest, ck) * (1.0f - s->mix);
                         s->mix -= LY_FADE;
                         if (s->mix <= 0.0f)
                             s->on = 0u;
                     }
                 } else
-                    x = ly_read(dv, d, len, l->pos, ck);
+                    x = ly_read(dv, d, len, l->at, l->rest, ck);
                 if (f) {                 /* its filter: one pole, low-pass 16 kHz .. 90 Hz, high-pass 30 Hz .. 5 kHz */
                     float a = (f < 0 ? 16000.0f : 30.0f) * brk_exp2f((float)f * 0.15f) * 1.4247e-4f;
                     l->lp += (x - l->lp) * (a < 1.0f ? a : 1.0f);
@@ -418,8 +423,13 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
             } else if (s)
                 s->on = 0u;
         }
-        if (playing)                     /* on the bars, with the tempo, HALF and the tape */
-            l->pos += (float)ctx->layer.source[i].len / ((float)ctx->layer.source[i].bars * 16.0f * sl) * half * tape_speed;
+        if (playing) {                   /* on the bars, with the tempo, HALF and the tape */
+            uint32_t n;
+            l->rest += (float)ctx->layer.source[i].len / ((float)ctx->layer.source[i].bars * 16.0f * sl) * half * tape_speed;
+            n = (uint32_t)l->rest;
+            l->at += n;
+            l->rest -= (float)n;
+        }
     }
     for (v = 0; v < BRK_LY_SV; v++) {
         ly_shot_t *o = &ctx->layer.shots[v];
@@ -484,14 +494,14 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
         if (s && s->on) {
             x = ly_grains(ctx, s, &o->dec, d, len, o->pos, 0.0f, md == SHM_LOOP ? (float)len : 0.0f, inc, 0);
             if (s->on == 2u) {
-                x = x * s->mix + ly_read(&o->dec, d, len, o->pos, 0) * (1.0f - s->mix);
+                x = x * s->mix + ly_read(&o->dec, d, len, 0u, o->pos, 0) * (1.0f - s->mix);
                 s->mix -= LY_FADE;
                 if (s->mix <= 0.0f)
                     s->on = 0u;
             } else
                 (void)ly_at(&o->dec, d, len, (uint32_t)o->pos, 0);
         } else
-            x = ly_read(&o->dec, d, len, o->pos, 0);
+            x = ly_read(&o->dec, d, len, 0u, o->pos, 0);
         ys += x * o->amp * o->env * (float)(c & 127u) * 0.01f;
         if (!o->chromatic && tick) o->env *= o->dk;
         o->pos += inc * pace;
@@ -525,7 +535,7 @@ void brk_layer_status(brk_engine_context_t *ctx)
     for (i = 0; i < BRK_LY_LOOPS; i++) {
         uint32_t ws = ly_win(ctx, i, &wl);
         float a = ctx->layer.source[i].d ? (float)ctx->layer.source[i].len / (float)ctx->layer.source[i].bars : 1.0f;
-        float pos = ctx->layer.loops[i].pos;
+        float pos = (float)ctx->layer.loops[i].at;
         if (ctx->layer.stretch && ctx->layer.loops[i].vox >= 0 && ctx->layer.stretch->loop[ctx->layer.loops[i].vox].on == 1u)
             pos = ctx->layer.stretch->loop[ctx->layer.loops[i].vox].at;   /* (what is heard) */
         ctx->lifecycle.layer_status.on |= (uint8_t)((ctx->layer.loops[i].on && ctx->layer.source[i].d) << i);
