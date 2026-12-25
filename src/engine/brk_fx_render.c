@@ -442,13 +442,16 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
                 bl = q->bl[k];
                 bi = bus[k];
                 bt = bus[q->into[k]];
-                for (i = 0; i < 2u * m; i++)
-                    bt[0][i] += (bi[0][i] + (w2[0][i] - bi[0][i]) * bw) * bl;
+                for (i = 0; i < m; i++)
+                    for (s = 0; s < 2u; s++)
+                        bt[i][s] += (bi[i][s] + (w2[i][s] - bi[i][s]) * bw) * bl;
                 continue;
             }
             if (k >= FXO_BUS) {
-                for (i = 0; i < 2u * m; i++)
-                    w2[0][i] = bus[k - FXO_BUS][0][i];
+                for (i = 0; i < m; i++) {
+                    w2[i][0] = bus[k - FXO_BUS][i][0];
+                    w2[i][1] = bus[k - FXO_BUS][i][1];
+                }
                 continue;
             }
             v = k - BRK_FX_SLOTS;        /* (a pad's voice) */
@@ -488,9 +491,11 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
             slot_run(q->runtime, k, w2, m, o, thr, vrb);
             if (fade) {                  /* (the overload guard: over this block, against what went in) */
                 float (*dr)[2] = pad ? u2 : d2, g = (float)o / (float)n;
-                for (i = 0; i < 2u * m; i++) {
-                    g += 0.5f / (float)n;
-                    w2[0][i] = dr[0][i] + (w2[0][i] - dr[0][i]) * (q->fade_out >> k & 1u ? 1.0f - g : g);
+                for (i = 0; i < m; i++) {
+                    float a = q->fade_out >> k & 1u ? 1.0f - g : g;
+                    for (s = 0; s < 2u; s++)
+                        w2[i][s] = dr[i][s] + (w2[i][s] - dr[i][s]) * a;
+                    g += 1.0f / (float)n;
                 }
             }
             if (pad)                     /* the dry sound and what the pad adds (its wet, followed for its tail) */
@@ -503,13 +508,14 @@ BRK_AUDIO_RAM void brk_fx_samples(const fx_q_t *q, const float *in, const float 
                     w2[i][1] = d2[i][1] + wr;
                 }
             else if (q->apart[k])        /* the slot's own sound apart from what went in: on down the bus, or to another */
-                for (i = 0; i < 2u * m; i++) {
-                    w2[0][i] -= d2[0][i] * q->kd[k];
-                    if (q->to[k]) {
-                        bus[q->to[k] - 1u][0][i] += w2[0][i];
-                        w2[0][i] = q->nodry[k] ? 0.0f : d2[0][i];
+                for (i = 0; i < m; i++)
+                    for (s = 0; s < 2u; s++) {
+                        w2[i][s] -= d2[i][s] * q->kd[k];
+                        if (q->to[k]) {
+                            bus[q->to[k] - 1u][i][s] += w2[i][s];
+                            w2[i][s] = q->nodry[k] ? 0.0f : d2[i][s];
+                        }
                     }
-                }
             peaks(&pool->mod[k], &pool->mod[k].pk_out, w2, m);
         }
         for (i = 0; i < m; i++) {        /* the limiter: a fast attack, a slow release, then a soft clip for what gets past */
