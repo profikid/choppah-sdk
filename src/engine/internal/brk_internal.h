@@ -262,6 +262,11 @@ typedef struct {
 } brk_event_state_t;
 
 
+/* a place in a sample: whole samples and what is left (0 .. 1). One float has too few bits for a long loop: from 65,536
+ * samples on it only holds 128ths, and a step of 0.3628 (16 kHz) became 0.3594, 16 cents flat */
+typedef struct { uint32_t i; float f; } ly_pos_t;
+
+
 typedef struct {
     adpcm_state_t st;                    /* after the two blocks in buf */
     uint32_t b0;                         /* buf[0] is sample b0 (LY_NONE: nothing yet) */
@@ -276,7 +281,8 @@ typedef struct {
 
 
 typedef struct {
-    float pos, amp, lp;                  /* its place (samples), its fade, its filter */
+    ly_pos_t pos;                        /* its place */
+    float amp, lp;                       /* its fade, its filter */
     uint32_t age;                        /* when it came on (renders): the oldest gives up its voice */
     uint8_t on, pend, pon, pq, restart; /* on; a change waiting (pon at quantise pq); restart at default_context.scheduler.bar 1 */
     int8_t vox;                          /* its voice, or -1 */
@@ -287,7 +293,8 @@ typedef struct { uint8_t chromatic, root, attack, decay, sustain, release; } ly_
 
 
 typedef struct {
-    float pos, inc, amp, env, dk, env_a, env_d, env_r;
+    ly_pos_t pos;
+    float inc, amp, env, dk, env_a, env_d, env_r;
     uint32_t age;
     int8_t shot;                         /* -1: free */
     uint8_t held, rel, cut, chromatic, env_stage, root, note, sustain;
@@ -299,8 +306,9 @@ typedef struct {
  * voice has slowly got to. Each has a decoder of its own, copied from the voice's, so nothing is decoded again from a mark */
 typedef struct {
     ly_dec_t dec[2];
-    float g[2], age;                     /* their places; samples into the cycle */
-    float at;                            /* a loop's slow place (its pos stays on the bars; a shot's pos is its slow place) */
+    ly_pos_t g[2];                       /* their places */
+    ly_pos_t at;                            /* a loop's slow place (its pos stays on the bars; a shot's pos is its slow place) */
+    float age;                           /* samples into the cycle */
     float mix;                           /* leaving: how much of the grains is left */
     float tick;                          /* a shot's envelope, in slow motion too */
     uint8_t on;                          /* 0 none, 1 stretched, 2 leaving */
