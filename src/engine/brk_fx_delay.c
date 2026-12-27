@@ -22,53 +22,58 @@
 
 static const float DLY_STEPS[BRK_DLY_DIVS] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 4.0f / 3.0f, 8.0f / 3.0f};
 
-BRK_INL float dl_read(const int16_t *buf, uint32_t n, const dl_state_t *s, uint32_t ch, float d)
-{
-    float r = (float)s->w - d, t;
-    uint32_t i;
-    if (d + 1.0f > (float)s->fill)       /* (not written since the line was placed: silence) */
-        return 0.0f;
-    if (r < 0.0f)
-        r += (float)n;
-    i = (uint32_t)r;
-    t = r - (float)i;
-    return ((float)buf[2u * (i % n) + ch] * (1.0f - t) + (float)buf[2u * ((i + 1u) % n) + ch] * t) * (1.0f / 32000.0f);
-}
-
-/* the loop's saturation: soft(x * drive) * makeup blended in by w (a quarter of DRIVE at most) over the clean x: its
+/* the loop's saturation: x / (1 + |x * drive|) blended in by w (a quarter of DRIVE at most) over the clean x: its
  * small-signal gain 1, never above |x|, a loud repeat losing a few dB at most; frozen (f 1) the loop passes untouched */
-BRK_INL float dl_sat(float x, float drive, float makeup, float w, float f)
+BRK_INL float dl_sat(float x, float drive, float w, float f)
 {
-    float y = x + (soft(x * drive) * makeup - x) * w;
+    float y = x + (x / (1.0f + brk_absf(x * drive)) - x) * w;
     return brk_clampf(y + (x - y) * f, -1.0f, 1.0f);
 }
 
 BRK_INL void dl_tick(const dl_c_t *c, dl_state_t *s, int16_t *buf, uint32_t n, float x, float *yl, float *yr)
 {
-    float ol, or_, mid, side, fb, pan, drive, makeup, input, rl, rr, fr, lp;
+    float ol = 0.0f, or_ = 0.0f, mid, side, fb, pan, rl, rr, fr, lp, wob = 0.0f, d;
+    int16_t *put;
     if (!buf || n < 64u) {
         *yl = *yr = 0.0f;
         return;
     }
+    put = &buf[2u * s->w];
     s->time_s += (c->time - s->time_s) * 0.0005f;
     s->fb_s += (c->fb - s->fb_s) * 0.0015f;
     s->tone_s += (c->tone - s->tone_s) * 0.0015f;
     s->drive_s += (c->drive - s->drive_s) * 0.0015f;
     s->width_s += (c->width - s->width_s) * 0.0015f;
     s->freeze_s += ((float)c->freeze - s->freeze_s) * 0.0015f;
-    ol = dl_read(buf, n, s, 0u, brk_clampf(s->time_s + brk_sin_turns(s->phase) * c->time * c->mod_depth * 0.08f,
-                                          DL_MIN_FRAMES, (float)(n - 4u)));
-    or_ = dl_read(buf, n, s, 1u, brk_clampf(s->time_s + brk_sin_turns(s->phase) * c->time * c->mod_depth * 0.08f,
-                                          DL_MIN_FRAMES, (float)(n - 4u)));
-    s->phase += c->mod_rate / 22050.0f;
-    if (s->phase >= 1.0f)
-        s->phase -= (float)(int32_t)s->phase;
+    if (c->mod_depth > 0.0f) {           /* (no wobble: no sine) */
+        wob = brk_sin_turns(s->phase) * c->mod_depth;
+        s->phase += c->mod_rate;
+        if (s->phase >= 1.0f)
+            s->phase -= 1.0f;
+    }
+    d = brk_clampf(s->time_s + wob * c->time * 0.08f, DL_MIN_FRAMES, (float)(n - 4u));
+    if (d + 1.0f <= (float)s->fill) {    /* both sides d frames back, between two frames (not written since the line was
+                                          * placed: silence) */
+        float t = (float)s->w - d;
+        uint32_t i;
+        const int16_t *p, *q;
+        if (t < 0.0f)
+            t += (float)n;
+        i = (uint32_t)t;
+        t -= (float)i;
+        if (i >= n)
+            i -= n;
+        p = &buf[2u * i];
+        q = i + 1u < n ? p + 2 : buf;
+        ol = ((float)p[0] + (float)(q[0] - p[0]) * t) * (1.0f / 32000.0f);
+        or_ = ((float)p[1] + (float)(q[1] - p[1]) * t) * (1.0f / 32000.0f);
+    }
     mid = 0.5f * (ol + or_);
     side = 0.5f * (ol - or_) * s->width_s;
-    ol = rl = mid + side;
-    or_ = rr = mid - side;
-    s->lp_l += (ol - s->lp_l) * s->tone_s;
-    s->lp_r += (or_ - s->lp_r) * s->tone_s;
+    rl = mid + side;
+    rr = mid - side;
+    s->lp_l += (rl - s->lp_l) * s->tone_s;
+    s->lp_r += (rr - s->lp_r) * s->tone_s;
     ol = s->lp_l + (rl - s->lp_l) * s->freeze_s;   /* (frozen: the loop as it was caught, its colour no longer taking
                                                      * from it) */
     or_ = s->lp_r + (rr - s->lp_r) * s->freeze_s;
@@ -82,19 +87,22 @@ BRK_INL void dl_tick(const dl_c_t *c, dl_state_t *s, int16_t *buf, uint32_t n, f
     fb = s->fb_s + (0.9992f - s->fb_s) * s->freeze_s;
     if (c->safe && s->freeze_s < 0.5f && fb > 0.95f)
         fb = 0.95f;
-    pan = (2.0f * c->feedback_pan - 1.0f) * 0.45f + brk_sin_turns(s->phase) * c->mod_depth * 0.25f;
-    drive = 1.0f + 6.0f * s->drive_s;
-    makeup = 1.0f / drive;
-    input = x * (1.0f - s->freeze_s);
-    buf[2u * s->w] = (int16_t)(dl_sat(input + dl_sat(fr * fb * (1.0f - pan), drive, makeup, 0.25f * s->drive_s,
-                                             s->freeze_s), 1.0f, 1.0f, 1.0f, s->freeze_s) * 32000.0f);
-    buf[2u * s->w + 1u] = (int16_t)(dl_sat(dl_sat(ol * fb * (1.0f + pan), drive, makeup, 0.25f * s->drive_s, s->freeze_s),
-                                           1.0f, 1.0f, 1.0f, s->freeze_s) * 32000.0f);
-    if (buf[2u * s->w] | buf[2u * s->w + 1u])
+    pan = (2.0f * c->feedback_pan - 1.0f) * 0.45f + wob * 0.25f;
+    fr *= fb * (1.0f - pan);
+    fb *= ol * (1.0f + pan);
+    if (s->drive_s > 0.0001f) {          /* (no DRIVE: its two divisions a side are not needed) */
+        float drive = 1.0f + 6.0f * s->drive_s, w = 0.25f * s->drive_s;
+        fr = dl_sat(fr, drive, w, s->freeze_s);
+        fb = dl_sat(fb, drive, w, s->freeze_s);
+    }
+    put[0] = (int16_t)(dl_sat(x * (1.0f - s->freeze_s) + fr, 1.0f, 1.0f, s->freeze_s) * 32000.0f);
+    put[1] = (int16_t)(dl_sat(fb, 1.0f, 1.0f, s->freeze_s) * 32000.0f);
+    if (put[0] | put[1])
         s->quiet = 0u;
     else if (s->quiet < n)
         s->quiet++;
-    s->w = (s->w + 1u) % n;
+    if (++s->w >= n)
+        s->w = 0u;
     if (s->fill < n)
         s->fill++;
     if (brk_absf(ol) > s->meter)
@@ -161,7 +169,7 @@ BRK_COLD void brk_fx_delay_settings(dl_c_t *c, const brk_dub_params_t *p, uint32
         c->filter.a2 = g * c->filter.a1;
         c->filter.a3 = g * c->filter.a2;
     }
-    c->mod_rate = 0.05f * c_exp2(brk_clampf(p->mod_rate, 0.0f, 1.0f) * 7.3219f);
+    c->mod_rate = 0.05f * c_exp2(brk_clampf(p->mod_rate, 0.0f, 1.0f) * 7.3219f) / 22050.0f;   /* turns a frame */
     c->mod_depth = brk_clampf(p->mod_depth, 0.0f, 1.0f);
     c->feedback_pan = brk_clampf(p->feedback_pan, 0.0f, 1.0f);
     c->duck = brk_clampf(p->duck, 0.0f, 1.0f);

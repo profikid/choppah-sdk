@@ -109,10 +109,73 @@ BRK_COLD static void fx_order(fx_runtime_context_t *runtime, fx_q_t *q, int thru
             q->seq[q->nseq++] = (uint8_t)k;
 }
 
-void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *thru, const float *echo, const float *verb, const float *post,
+#if BRK_FX_SHED_BY_COST
+/* the overload guard: which slots are off this block, and which fade out (still run) or in */
+BRK_COLD static void fx_guard(fx_runtime_context_t *runtime, fx_q_t *q)
+{
+    /* an effect's cost against the others' (instructions a sample / 8, measured on the host) */
+    static const uint8_t COST[BRK_NFXT] = {0, 12, 5, 12, 7, 20, 17, 14, 48, 33, 26, 0, 35, 12, 18};
+    fx_slot_state_pool_t *pool = runtime->slots;
+    fx_load_state_t *g = runtime->load;
+    uint32_t k, i, want = 0u, off = 0u, was = g->off;
+    for (k = 0; k < BRK_FX_ALL; k++)
+        if (pool->config[k].on)
+            want += COST[pool->config[k].type];
+    if (g->armed)
+        g->armed--;
+    if (g->overload) {
+        g->overload = 0u;
+        if (!g->armed)
+            g->armed = SHED_ARMED;       /* (one late block alone: a page drawn, the flash read) */
+        else if (g->armed <= SHED_ARMED) {
+            g->armed = SHED_ARMED + 4u;
+            if (g->level < BRK_FX_ALL)
+                g->level++;
+            g->hold = g->hold ? g->hold < 16u * SHED_BLOCKS ? 2u * g->hold : g->hold : SHED_BLOCKS;
+            g->blocks_remaining = g->hold;
+            g->cost = want;
+        }
+    } else if (g->hold) {
+        if (want < g->cost)              /* (something taken off: try them all) */
+            g->blocks_remaining = 1u;
+        if (!--g->blocks_remaining) {
+            g->blocks_remaining = g->hold;
+            if (g->level)
+                g->level--;
+            else
+                g->hold = 0u;
+        }
+    }
+    for (i = g->level; i; i--) {
+        uint32_t top = 0u, at = 0u;
+        for (k = 0; k < BRK_FX_ALL; k++)
+            if (pool->config[k].on && !(off >> k & 1u) && COST[pool->config[k].type] >= top) {
+                top = COST[pool->config[k].type];
+                at = 1u << k;            /* (as heavy: the later one, a pad before a slot) */
+            }
+        off |= at;
+    }
+    for (k = 0; k < BRK_FX_ALL; k++) {
+        slot_c_t *c = &pool->config[k];
+        if (!(off >> k & 1u) || !(was >> k & 1u))
+            continue;                    /* (on, or fading out: it runs) */
+        c->on = 0u;
+        slot_state(pool, k)->type = 0xFFu;   /* (back from nothing, not with the tail it had) */
+        if (k >= BRK_FX_SLOTS)
+            pool->pad_gate[k - BRK_FX_SLOTS] = 0.0f;   /* (let go meanwhile: it is quiet already) */
+        if (k < BRK_FX_SLOTS && c->type == FXT_DELAY)
+            runtime->dub->lines[BRK_DUB_CHAIN].s = (dl_state_t){0};
+    }
+    q->fade_out = off & ~was;
+    q->fade_in = was & ~off;
+    g->off = off;
+}
+#endif
+
+BRK_COLD void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *thru, const float *echo, const float *verb, const float *post,
                               float *l, float *r, uint32_t n, uint32_t pads)
 {
-    uint32_t k, i;
+    uint32_t k;
     fx_block_state_t block = {0};
     fx_runtime_context_t runtime = {&ctx->control, &ctx->slots, &ctx->master, &ctx->reverb, &ctx->dub, &ctx->load, &ctx->route};
     fx_slot_state_pool_t *pool = runtime.slots;
@@ -146,7 +209,7 @@ void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *
     runtime.master->dj_position += (dj - runtime.master->dj_position) * (throw ? 0.01f + 0.3f * brk_clampf(runtime.slots->render.flt_speed, 0.0f, 1.0f) : 0.3f);
     dj_hp = runtime.master->dj_position > 0.0f;
     /* -1 .. 0: low-pass 18 kHz down to 80 Hz; 0 .. 1: high-pass 20 Hz up to 6 kHz (exponential sweeps) */
-    dj_hz = dj_hp ? 20.0f * brk_exp2f(runtime.master->dj_position * 8.2f) : 18000.0f * brk_exp2f(runtime.master->dj_position * 7.8f);
+    dj_hz = dj_hp ? 20.0f * brk_exp2f_c(runtime.master->dj_position * 8.2f) : 18000.0f * brk_exp2f_c(runtime.master->dj_position * 7.8f);
     djc = brk_fx_svf_coef(dj_hz, throw ? brk_clampf(runtime.slots->render.flt_res, 0.0f, 0.95f) : 0.35f);
     block.reverb_taken = 0;
     pads_on = pool->pad_on;
@@ -176,6 +239,8 @@ void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *
         brk_fx_modulation_block(&runtime, k, n, xx.x, f);
         brk_fx_slot_config_block(&runtime, &block, k, xx.x, f);
     }
+#if !BRK_FX_SHED_BY_COST
+    uint32_t i;
     if (runtime.load->overload && (!runtime.load->level || runtime.load->blocks_remaining < SHED_BLOCKS - 32u)) {   /* over: one more slot off (not twice in 0.2 s) */
         if (runtime.load->level < BRK_FX_ALL)
             runtime.load->level++;
@@ -190,8 +255,13 @@ void brk_fx_process_state(fx_engine_state_t *ctx, const float *in, const float *
             pool->config[k].on = 0u;
             i--;
         }
+#endif
     {
         fx_q_t q;
+        q.fade_in = q.fade_out = 0u;
+#if BRK_FX_SHED_BY_COST
+        fx_guard(&runtime, &q);
+#endif
         q.runtime = &runtime;
         q.block = &block;
         q.djc = djc;

@@ -39,8 +39,8 @@ static void voice_fx(brk_engine_context_t *ctx, voice_t *n, const brk_break_t *b
     switch (n->fxt) {
     case SLX_LOPASS:
     case SLX_HIPASS: {                   /* LO-PASS 16 kHz down to 150 Hz, HI-PASS 30 Hz up to 5 kHz */
-        float hz = n->fxt == SLX_LOPASS ? 16000.0f * brk_exp2f(-a * 6.74f) : 30.0f * brk_exp2f(a * 7.38f);
-        float g = brk_tan_pi(hz / (float)BRK_SR);
+        float hz = n->fxt == SLX_LOPASS ? 16000.0f * brk_exp2f_c(-a * 6.74f) : 30.0f * brk_exp2f_c(a * 7.38f);
+        float g = brk_tan_pi_c(hz / (float)BRK_SR);
         n->fk = 2.0f - 1.9f * t;
         n->fa1 = 1.0f / (1.0f + g * (g + n->fk));
         n->fa2 = g * n->fa1;
@@ -48,14 +48,14 @@ static void voice_fx(brk_engine_context_t *ctx, voice_t *n, const brk_break_t *b
         break;
     }
     case SLX_CRUNCH:                     /* 16 bits at 44.1 kHz down to 3 bits at 2.8 kHz */
-        n->fq = brk_exp2f(15.0f - 12.0f * a);
-        n->fstep = brk_exp2f(-a * 4.0f);
+        n->fq = brk_exp2f_c(15.0f - 12.0f * a);
+        n->fstep = brk_exp2f_c(-a * 4.0f);
         break;
     case SLX_DRIVE:
         n->fg = 1.0f + 24.0f * a * a;
         break;
     case SLX_RING:                       /* 40 Hz .. 2 kHz, mixed by tone (0: half) */
-        n->fstep = 40.0f * brk_exp2f(a * 5.64f) / (float)BRK_SR;
+        n->fstep = 40.0f * brk_exp2f_c(a * 5.64f) / (float)BRK_SR;
         n->fq = 0.5f + 0.5f * t;
         break;
     case SLX_ECHO:
