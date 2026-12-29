@@ -26,11 +26,15 @@ Link the choppah::akai_stretch target and include choppah/engine/akai_stretch.h.
 - cycle_samples: cycle length in input samples, 20..2000.
 - width: linear crossfade width, 0..4 cycles.
 - choppah_akai_stretch_output_frames: query destination capacity.
-- choppah_akai_stretch_process: process into caller-owned output memory.
+- choppah_akai_stretch_process: prepare a complete output buffer into caller-owned memory.
+- choppah_akai_stretch_read: calculate one output sample directly from the source and output-frame position. The
+  caller advances the frame counter and wraps at the queried output length. This constant-work, allocation-free read
+  API is the intended primitive for a real-time pad renderer; it does not allocate or copy a stretched buffer.
 
-The caller owns both buffers. They must not overlap. No allocation, locks, file access, or global state are used. Run
-this operation during sample preparation, not inside the audio render callback. It returns zero for invalid parameters
-or insufficient output capacity.
+The caller owns both buffers for the offline process API; they must not overlap. No allocation, locks, file access, or
+global state are used. The real-time read API performs a bounded number of arithmetic and interpolation operations per
+sample, with no allocation or mutable shared state. Benchmark its worst-case cost on the target FM-1 before enabling it
+in the live renderer. Both APIs return zero for invalid parameters or out-of-range requests.
 
 ## Choppah UI and integration contract
 
@@ -39,9 +43,9 @@ or insufficient output capacity.
   for that page; it does not migrate or overwrite existing Stretcher settings.
 - Keep the algorithm selectable alongside the existing mode. The user can return to the original Stretcher page at
   any time and get its existing behaviour.
-- The current SDK component is an offline/sample-preparation prototype. A real-time pad implementation needs a
-  separately designed bounded-cost streaming path and must be integrated as a new mode, not by replacing the current
-  grain renderer.
+- The current SDK component is an offline/sample-preparation prototype. The `choppah_akai_stretch_read` sample-at-position API now supplies the bounded-cost read primitive for a separate
+  real-time pad mode. Firmware integration and target-device callback benchmarking remain separate work; it must not
+  replace the current grain renderer.
 
 ## Validation and next fidelity work
 
