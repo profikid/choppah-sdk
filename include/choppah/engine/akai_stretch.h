@@ -17,6 +17,12 @@ typedef struct {
 } choppah_akai_stretch_params_t;
 /* Required output frames, rounded to nearest frame. Returns 0 for invalid input or overflow. */
 size_t choppah_akai_stretch_output_frames(size_t input_frames, float ratio);
+/* Read one output sample without preparing a destination buffer. The caller advances output_frame
+ * once per rendered sample and wraps it at choppah_akai_stretch_output_frames(). This is O(1), allocation-free
+ * and suitable for a bounded real-time read path. Returns 0.0f for invalid arguments or frame index.
+ */
+float choppah_akai_stretch_read(const float *input, size_t input_frames, size_t output_frame,
+                                const choppah_akai_stretch_params_t *params);
 /* Stretch/compress mono float PCM into caller-owned output memory.
  * Returns frames written, or 0 for invalid arguments/capacity.
  * ratio > 1 inserts a repeated cycle; ratio < 1 removes a cycle. Linear crossfades smooth splices.
