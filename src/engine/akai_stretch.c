@@ -49,6 +49,8 @@ float choppah_akai_stretch_read(const float *input, size_t input_frames, size_t 
     position = (double)output_frame;
     event_index = (size_t)(position / interval);
     phase = position - (double)event_index * interval;
+    if (phase < 0.0)                     /* (rounding, just at a splice) */
+        phase = 0.0;
     source = position + (double)event_index * jump;
     a = read_linear(input, input_frames, source);
     if (event_index && phase < fade) {   /* just spliced: the head it was runs on, fading out */
