@@ -42,6 +42,7 @@ CHOPPAH SDK
 | `choppah::adpcm` | IMA ADPCM decoding into caller-provided PCM | None |
 | `choppah::math` | Shared deterministic math/DSP primitives | None |
 | `choppah::sample_tools` | PCM resampling, fades, chopping, Slice Map analysis and role-list helpers | `choppah::math` |
+| `choppah::akai_stretch` | Offline vintage Akai-style cyclic stretch/compress for caller-owned PCM | None |
 
 These targets are exported by the installed `ChoppahSDK` CMake package. A consumer can link a utility target without linking the playback engine. The `engine` target is the supported way to consume the runtime.
 
