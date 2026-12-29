@@ -54,5 +54,11 @@ int main(void)
     p.ratio = 21.0f;
     if (choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio) != 0u)
         return 11;
+    p.ratio = NAN;
+    if (choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio) != 0u)
+        return 12;
+    p.ratio = INFINITY;
+    if (choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio) != 0u)
+        return 13;
     return 0;
 }
