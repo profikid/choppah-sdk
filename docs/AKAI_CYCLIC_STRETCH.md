@@ -3,7 +3,9 @@
 ## What this is
 
 The SDK provides an independent, allocation-free C99 implementation of the classic cyclic read-head technique as an
-offline sample-preparation operation. It stretches or compresses mono floating-point audio while keeping local read
+offline sample-preparation operation. In Choppah this is an additional, separately selectable S950-style page/mode on
+the existing pad workflow. It must coexist with the current Stretcher page and its grain engine; it must never replace,
+change the defaults of, or silently alter the existing Stretcher implementation. It stretches or compresses mono floating-point audio while keeping local read
 speed (and therefore pitch) approximately constant. Its metallic/comb-like character comes from periodically
 inserting or removing a short section and crossfading the splice.
 
@@ -29,6 +31,17 @@ Link the choppah::akai_stretch target and include choppah/engine/akai_stretch.h.
 The caller owns both buffers. They must not overlap. No allocation, locks, file access, or global state are used. Run
 this operation during sample preparation, not inside the audio render callback. It returns zero for invalid parameters
 or insufficient output capacity.
+
+## Choppah UI and integration contract
+
+- Preserve the existing Stretcher page, grain engine, parameters, saved settings, and sound unchanged.
+- Add a separate S950/Cyclic page to the pad's page/mode navigation. Switching pages selects the new algorithm only
+  for that page; it does not migrate or overwrite existing Stretcher settings.
+- Keep the algorithm selectable alongside the existing mode. The user can return to the original Stretcher page at
+  any time and get its existing behaviour.
+- The current SDK component is an offline/sample-preparation prototype. A real-time pad implementation needs a
+  separately designed bounded-cost streaming path and must be integrated as a new mode, not by replacing the current
+  grain renderer.
 
 ## Validation and next fidelity work
 
