@@ -1,6 +1,7 @@
 #include "choppah/engine/akai_stretch.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #define INPUT_FRAMES 44100u
 #define OUTPUT_FRAMES 88200u
 static float input[INPUT_FRAMES];
@@ -39,6 +40,7 @@ static int splices(void)
             if (test_abs(a[i] - b[i]) > diff)
                 diff = test_abs(a[i] - b[i]);
         }
+        printf("%.1fx: at most %.2f samples from its place (400 a cycle), WIDTH 50 differs by %.0f\n", (double)p.ratio, (double)far, (double)diff);
         if (far > 402.0f)                /* never more than a cycle from its place */
             return 21;
         if (diff < 100.0f)
@@ -47,7 +49,7 @@ static int splices(void)
     p.width = 101u;
     return choppah_akai_stretch_process(ramp, 8000u, a, 160000u, &p) ? 23 : 0;
 }
-int main(void)
+static int run(void)
 {
     choppah_akai_stretch_params_t p;
     size_t n, i, crossings = 0u;
@@ -78,6 +80,7 @@ int main(void)
     for (i = 1; i < OUTPUT_FRAMES; i++)
         if (output[i - 1u] <= 0.0f && output[i] > 0.0f)
             crossings++;
+    printf("2x: %u periods of 882\n", (unsigned)crossings);
     if (crossings < 877u || crossings > 887u)
         return 6;
     p.ratio = 0.5f;
@@ -100,4 +103,11 @@ int main(void)
     if (choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio) != 0u)
         return 13;
     return splices();
+}
+int main(void)
+{
+    int code = run();
+    if (code)
+        printf("FAIL: check %d\n", code);
+    return code;
 }
