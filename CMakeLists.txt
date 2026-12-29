@@ -47,7 +47,7 @@ if(NOT MSVC)
     target_link_libraries(choppah_synth PUBLIC m)
 endif()
 
-# Vintage Akai-style cyclic stretching is an offline sample-preparation utility.
+# Akai-style cyclic stretching of a whole sample (the engine has it live: brk_cyclic_ctx).
 add_library(choppah_akai_stretch STATIC src/engine/akai_stretch.c)
 add_library(choppah::akai_stretch ALIAS choppah_akai_stretch)
 set_target_properties(choppah_akai_stretch PROPERTIES EXPORT_NAME akai_stretch)

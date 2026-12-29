@@ -100,6 +100,7 @@ static void voice_start_in(brk_engine_context_t *ctx, voice_t *pv, int *pc, cons
     n->grain_on = 0u;
     n->stretch = ctx->slow.held ? ctx->slow.x : 1.0f;
     n->stretch_on = 0u;
+    n->cyc = 0u;
     n->late = 0u;
     n->gate_left = -1.0f;
     voice_fx(ctx, n, b, s);

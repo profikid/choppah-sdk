@@ -61,6 +61,12 @@ BRK_COLD void brk_stretch_time_ctx(brk_engine_context_t *ctx, float steps)
 {
     ctx->control.stretch_steps = brk_clampf(steps, 0.0f, 64.0f);
 }
+BRK_COLD void brk_cyclic_ctx(brk_engine_context_t *ctx, float ratio, uint32_t cycle, uint32_t width)
+{
+    ctx->control.cyc_ratio = brk_clampf(ratio, 0.25f, 20.0f);
+    ctx->control.cyc_len = brk_clampf((float)cycle, 20.0f, 2000.0f);
+    ctx->control.cyc_width = brk_clampf((float)width * 0.01f, 0.0f, 1.0f);
+}
 BRK_COLD void brk_stretch_release_ctx(brk_engine_context_t *ctx, float steps)
 {
     ctx->control.stretch_release = brk_clampf(steps, 0.0f, 64.0f);
@@ -118,7 +124,7 @@ BRK_COLD void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down) { brk_
 }BRK_COLD void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents) { ctx->control.jog += detents; }BRK_COLD void brk_half_mode_ctx(brk_engine_context_t *ctx, int mode)
 {
     uint8_t old = ctx->control.half_mode;
-    ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 2 ? 2 : mode);
+    ctx->control.half_mode = (uint8_t)(mode < 0 ? 0 : mode > 3 ? 3 : mode);
     if (ctx->control.pads & (1u << PAD_HALF)) {
         if (old != ctx->control.half_mode) {
             ctx->modifier.half_latched = (uint8_t)ctx->control.half_mode;

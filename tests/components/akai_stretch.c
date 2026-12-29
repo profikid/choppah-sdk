@@ -13,15 +13,49 @@ static int finite_buffer(const float *x, size_t n)
             return 0;
     return 1;
 }
+static float test_abs(float v) { return v < 0.0f ? -v : v; }
+/* WIDTH is heard at every ratio, and a cycle comes back exactly: on a ramp the output says where the head is */
+static int splices(void)
+{
+    static float ramp[8000], a[160000], b[160000];
+    static const float RATIO[4] = {0.5f, 1.5f, 4.0f, 20.0f};
+    choppah_akai_stretch_params_t p;
+    size_t i, k, n;
+    for (i = 0; i < 8000u; i++)
+        ramp[i] = (float)i;
+    p.cycle_samples = 400u;
+    for (k = 0; k < 4u; k++) {
+        float diff = 0.0f, far = 0.0f;
+        p.ratio = RATIO[k];
+        p.width = 0u;
+        n = choppah_akai_stretch_process(ramp, 8000u, a, 160000u, &p);
+        p.width = 50u;
+        if (!n || choppah_akai_stretch_process(ramp, 8000u, b, 160000u, &p) != n)
+            return 20;
+        for (i = 0; i < n; i++) {
+            float slow = (float)i / p.ratio;
+            if (slow < 7000.0f && test_abs(a[i] - slow) > far)
+                far = test_abs(a[i] - slow);
+            if (test_abs(a[i] - b[i]) > diff)
+                diff = test_abs(a[i] - b[i]);
+        }
+        if (far > 402.0f)                /* never more than a cycle from its place */
+            return 21;
+        if (diff < 100.0f)
+            return 22;
+    }
+    p.width = 101u;
+    return choppah_akai_stretch_process(ramp, 8000u, a, 160000u, &p) ? 23 : 0;
+}
 int main(void)
 {
     choppah_akai_stretch_params_t p;
     size_t n, i, crossings = 0u;
     for (i = 0; i < INPUT_FRAMES; i++)
-        input[i] = sinf(6.28318530718f * 440.0f * (float)i / 44100.0f);
+        input[i] = sinf(6.28318530718f * 441.0f * ((float)i + 0.5f) / 44100.0f);
     p.ratio = 1.0f;
     p.cycle_samples = 1000u;
-    p.width = 1u;
+    p.width = 25u;
     n = choppah_akai_stretch_process(input, INPUT_FRAMES, output, OUTPUT_FRAMES, &p);
     if (n != INPUT_FRAMES)
         return 1;
@@ -44,7 +78,7 @@ int main(void)
     for (i = 1; i < OUTPUT_FRAMES; i++)
         if (output[i - 1u] <= 0.0f && output[i] > 0.0f)
             crossings++;
-    if (crossings < 875u || crossings > 885u)
+    if (crossings < 877u || crossings > 887u)
         return 6;
     p.ratio = 0.5f;
     n = choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio);
@@ -65,5 +99,5 @@ int main(void)
     p.ratio = INFINITY;
     if (choppah_akai_stretch_output_frames(INPUT_FRAMES, p.ratio) != 0u)
         return 13;
-    return 0;
+    return splices();
 }

@@ -41,6 +41,44 @@ static float grain_at(brk_engine_context_t *ctx, const brk_break_t *b, float p) 
         p += n;
     return brk_hermite(ctx, b, p);
 }
+/* CYCLIC, a sample: one head (g_pos[0]) reads at the break's own speed while pos goes by at the ratio. A cycle apart, it
+ * goes back (under 1x: on) to pos, the head it was (g_pos[1]) fading out: a cycle played again, or one left out. The first
+ * cycle of a slice is the hit itself. inc: a head's step; rate: pos's own step without the stretch */
+static float cyclic_at(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o, float step, float rate)
+{
+    float x, d = brk_absf(step) * ctx->modifier.cyc_len, n = (float)b->len;
+    if (!o->cyc) {                       /* from the voice itself, or from STRETCH's grains: those fade out */
+        o->cyc = 1u;
+        o->drift = 0.0f;
+        o->fade = 0.0f;
+        if (o->grain_on) {
+            o->fade = 1.0f;
+            if (o->g_age * 2.0f > ctx->control.grain * 0.5f && o->g_age * 2.0f < ctx->control.grain * 1.5f)
+                o->g_pos[1] = o->g_pos[0];   /* (the louder of the two) */
+        }
+        o->g_pos[0] = o->pos;
+        o->grain_on = 0u;
+    }
+    x = grain_at(ctx, b, o->g_pos[0]);
+    if (o->fade > 0.0f) {
+        x += (grain_at(ctx, b, o->g_pos[1]) - x) * o->fade;
+        o->fade -= ctx->modifier.cyc_fade;
+        o->g_pos[1] += step;
+    }
+    o->g_pos[0] += step;
+    if (o->g_pos[0] >= n)                /* (round the break) */
+        o->g_pos[0] -= n;
+    else if (o->g_pos[0] < 0.0f)
+        o->g_pos[0] += n;
+    o->drift += step - rate / o->stretch;
+    if (o->fade <= 0.0f && (brk_absf(o->drift) > d || (!o->stretch_on && o->drift != 0.0f))) {
+        o->g_pos[1] = o->g_pos[0];
+        o->g_pos[0] = o->pos + rate / o->stretch;
+        o->drift = 0.0f;
+        o->fade = 1.0f;
+    }
+    return x;
+}
 static float voice_fx_run(voice_t *o, float x)
 {
     switch (o->fxt) {
@@ -85,23 +123,25 @@ void brk_voice_tick(brk_engine_context_t *ctx, const brk_break_t *b, voice_t *o,
     {
         float target = brk_stretch_now(ctx);
         int stretching;
-        if (o->stretch < 1.0f)
+        if (o->stretch < 0.25f)
             o->stretch = 1.0f;             /* layer voices may be born outside voice_start_in */
         o->stretch += (target - o->stretch) * 0.005f;  /* ease the ratio: no zipper when it moves live */
         if (brk_absf(target - o->stretch) < 0.001f)
             o->stretch = target;
-        stretching = o->stretch > 1.0001f;
+        stretching = BRK_STRETCHED(o->stretch);
         if (stretching && !o->stretch_on) {            /* entering Stretch: seed both grains at the current read head */
             o->g_pos[0] = o->g_pos[1] = o->pos;
             o->g_age = 0.0f;
         }
         o->stretch_on = (uint8_t)stretching;
-        if (o->stretch > 1.05f)
+        if (o->stretch > 1.05f || o->stretch < 0.95f)
             o->late = 1u;
         float corr = 1.0f;                 /* RESAMPLE: the tempo moves the anchor, not the pitch */
         if (resample && b->bpm_x100 > 0u && ctx->control.tempo > 0.01f)
             corr = (float)b->bpm_x100 / (ctx->control.tempo * 100.0f);
-        if (!stretching && pf > 0.9999f && pf < 1.0001f && corr > 0.9999f && corr < 1.0001f) {
+        if (ctx->modifier.cyclic ? stretching || (o->cyc && (o->drift != 0.0f || o->fade > 0.0f)) : 0)
+            x = cyclic_at(ctx, b, o, inc * pf * corr * o->dir, inc * o->dir);
+        else if (o->cyc = 0u, !stretching && pf > 0.9999f && pf < 1.0001f && corr > 0.9999f && corr < 1.0001f) {
             o->grain_on = 0u;
             x = brk_hermite(ctx, b, o->pos);
         } else {

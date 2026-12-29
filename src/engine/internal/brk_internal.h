@@ -60,6 +60,7 @@ typedef struct {
     volatile int32_t jog;
     volatile uint32_t cut;
     volatile int half_mode;
+    volatile float cyc_ratio, cyc_len, cyc_width;   /* CYCLIC (brk_cyclic_ctx): its ratio; the cycle, samples; how much of it fades, 0..1 */
     volatile int8_t half_pitch;
     volatile uint32_t random_config, glitch_config;
     volatile int half_request;
@@ -95,6 +96,8 @@ typedef struct {
     uint8_t wrap;                        /* runs on round the whole loop (playing, forwards) */
     float g_pos[2], g_age;               /* KEEP LENGTH: the two grains' read positions, samples into the cycle */
     float stretch;                        /* per-voice smoothed time expansion, 1x is bypass */
+    float drift, fade;                   /* CYCLIC: how far the head (g_pos[0]) has got from pos; the old head's (g_pos[1]) share left */
+    uint8_t cyc;                         /* CYCLIC plays it */
     float gate_left;                     /* the gate: the break's samples left before it fades (< 0: no gate) */
     /* the slice's own effect (brk_slicefx), set as it starts */
     uint8_t fxt;
@@ -115,7 +118,9 @@ typedef struct {
 typedef struct {
     float tape_speed;
     float stretch_x, stretch_at;         /* STRETCH: the ratio sounding this block (1 none); how far on its way, 0..1 */
-    uint8_t half_latched;                /* HALF SPEED's MODE as it plays: 0 HALF, 1 DOUBLE, 2 STRETCH */
+    uint8_t half_latched;                /* HALF SPEED's MODE as it plays: 0 HALF, 1 DOUBLE, 2 STRETCH, 3 CYCLIC */
+    uint8_t cyclic;                      /* the stretch sounding (or the last one) is CYCLIC's, not STRETCH's grains */
+    float cyc_len, cyc_fade;             /* CYCLIC this block: its cycle, samples; a splice's step a sample */
 } brk_modifier_state_t;
 
 
@@ -303,10 +308,14 @@ typedef struct {
 typedef struct {
     ly_dec_t dec[2];
     float g[2], age;                     /* their places; samples into the cycle */
-    float at;                            /* a loop's slow place (its pos stays on the bars; a shot's pos is its slow place) */
+    union {
+        float at;                        /* a loop's slow place (its pos stays on the bars; a shot's pos is its slow place) */
+        float tick;                      /* a shot's envelope, in slow motion too */
+    };
     float mix;                           /* leaving: how much of the grains is left */
-    float tick;                          /* a shot's envelope, in slow motion too */
+    float fade;                          /* CYCLIC: the old head's (g[1]) share left; age is then the drift */
     uint8_t on;                          /* 0 none, 1 stretched, 2 leaving */
+    uint8_t cyc;                         /* CYCLIC's heads, not STRETCH's grains */
 } ly_grain_t;
 typedef struct { ly_grain_t loop[BRK_LY_LV], shot[BRK_LY_SV]; } ly_stretch_t;
 
@@ -402,11 +411,13 @@ static inline uint32_t brk_dbl_hits(const brk_engine_context_t *ctx)   /* DOUBLE
     return 2u + ctx->control.padset.dbl_rate % BRK_DBL_RATES;
 }
 
-/* HALF SPEED held, by the MODE it is in (half_latched): the three have nothing in common but the pad. DOUBLE takes the
+/* HALF SPEED held, by the MODE it is in (half_latched): the modes share the pad and no setting. DOUBLE takes the
  * loop's voice over; STRETCH slows the break's time (brk_slow_state_t) */
 #define HALF_IS(ctx, m) ((((ctx)->scheduler.pads_now >> PAD_HALF) & 1u) && (ctx)->modifier.half_latched == (m))
 #define DBL_HELD(ctx) HALF_IS(ctx, 1u)
 #define STR_HELD(ctx) HALF_IS(ctx, 2u)
+#define CYC_HELD(ctx) HALF_IS(ctx, 3u)   /* CYCLIC: STRETCH's slow time (or a quick one, under 1x), its own sound and settings */
+#define BRK_STRETCHED(x) ((x) > 1.0001f || (x) < 0.9999f)
 
 
 

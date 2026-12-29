@@ -28,6 +28,8 @@ void brk_context_defaults(brk_engine_context_t *ctx)
     ctx->control.stretch = 1.0f;
     ctx->control.stretch_steps = 0.0f;
     ctx->control.stretch_release = 0.0f;
+    brk_cyclic_ctx(ctx, 2.0f, 500u, 12u);
+    ctx->modifier.cyclic = 0u;
     ctx->modifier.stretch_x = 1.0f;
     ctx->modifier.stretch_at = 0.0f;
     ctx->slow.held = ctx->slow.on = ctx->slow.now = 0u;
@@ -135,6 +137,8 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
     ctx->control.stretch = 1.0f;          /* brk_engine_context_reset must leave Stretch bypassed */
     ctx->control.stretch_steps = 0.0f;
     ctx->control.stretch_release = 0.0f;
+    brk_cyclic_ctx(ctx, 2.0f, 500u, 12u);
+    ctx->modifier.cyclic = 0u;
     ctx->modifier.stretch_x = 1.0f;
     ctx->modifier.stretch_at = 0.0f;
     ctx->slow.held = ctx->slow.on = ctx->slow.now = 0u;

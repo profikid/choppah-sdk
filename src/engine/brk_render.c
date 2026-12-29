@@ -443,7 +443,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             fxp += ctx->voice.lanes[0].pitch;
             pf = brk_exp2f((ctx->control.pitch + ctx->repeat.step_pitch + fxp) * (1.0f / 12.0f));
             inc = ratio * half * ctx->modifier.tape_speed;
-            if (!keep && brk_stretch_now(ctx) <= 1.0001f) { /* SPEED: Stretch keeps pitch, even in SPEED mode */
+            if (!keep && !BRK_STRETCHED(brk_stretch_now(ctx))) { /* SPEED: Stretch keeps pitch, even in SPEED mode */
                 inc *= pf;
                 pf = 1.0f;
             }
@@ -474,7 +474,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
         }
         if (ctx->voice.layer_voices[0].active | ctx->voice.layer_voices[1].active) {   /* the layer: the tempo, HALF, REVERSE's speed, the tape, its own pitch */
             float lpf = brk_exp2f((ctx->control.pitch + ctx->voice.lanes[1].pitch) * (1.0f / 12.0f)), linc = ratio * half * ctx->modifier.tape_speed;
-            if (!keep && brk_stretch_now(ctx) <= 1.0001f) {
+            if (!keep && !BRK_STRETCHED(brk_stretch_now(ctx))) {
                 linc *= lpf;
                 lpf = 1.0f;
             }

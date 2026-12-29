@@ -27,10 +27,10 @@ float choppah_akai_stretch_read(const float *input, size_t input_frames, size_t 
                                 const choppah_akai_stretch_params_t *params)
 {
     size_t out_frames, cycle, event_index;
-    double ratio, interval, fade, position, phase, source, jump;
+    double ratio, interval, fade, position, phase, source, jump, last;
     float a;
     if (!input || !params || input_frames < 2u ||
-        params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 4u)
+        params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 100u)
         return 0.0f;
     ratio = (double)params->ratio;
     out_frames = choppah_akai_stretch_output_frames(input_frames, params->ratio);
@@ -42,19 +42,23 @@ float choppah_akai_stretch_read(const float *input, size_t input_frames, size_t 
     if (cycle > input_frames)
         return 0.0f;
     interval = (double)cycle * ratio / (ratio > 1.0 ? ratio - 1.0 : 1.0 - ratio);
-    fade = (double)(params->width + 1u) * (double)cycle;
+    fade = (double)params->width * 0.01 * (double)cycle;
     if (fade > interval)
-        fade = interval;
+        fade = interval;                 /* (compressing by more than half: splices come sooner than a cycle) */
     jump = ratio > 1.0 ? -(double)cycle : (double)cycle;
     position = (double)output_frame;
     event_index = (size_t)(position / interval);
     phase = position - (double)event_index * interval;
     source = position + (double)event_index * jump;
     a = read_linear(input, input_frames, source);
-    if (phase >= interval - fade) {
-        double blend = (phase - (interval - fade)) / fade;
-        float b = read_linear(input, input_frames, source + jump);
-        return a + (b - a) * (float)blend;
+    if (event_index && phase < fade) {   /* just spliced: the head it was runs on, fading out */
+        float b = read_linear(input, input_frames, source - jump);
+        return b + (a - b) * (float)(phase / fade);
+    }
+    last = (double)(input_frames - 1u) - fade;
+    if (ratio > 1.0 && source > last) {  /* the head is at the sample's end before the slow place is: the cycle once more */
+        double w = fade > 0.0 && source < last + fade ? (source - last) / fade : 1.0;
+        a += (read_linear(input, input_frames, source - (double)cycle) - a) * (float)w;
     }
     return a;
 }
@@ -68,7 +72,7 @@ size_t choppah_akai_stretch_process(const float *input, size_t input_frames,
     out_frames = choppah_akai_stretch_output_frames(input_frames, params->ratio);
     if (!out_frames || out_frames > output_capacity)
         return 0u;
-    if (params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 4u ||
+    if (params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 100u ||
         params->cycle_samples > input_frames)
         return 0u;
     for (i = 0; i < out_frames; i++)

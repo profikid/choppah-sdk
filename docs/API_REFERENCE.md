@@ -7,8 +7,8 @@ declarations, comments, constants, types, ownership rules and C/C++ linkage deta
 
 | Header | Contents |
 | --- | --- |
-| [akai_stretch.h](../include/choppah/engine/akai_stretch.h) | Public declarations and header-level contract comments. |
 | [adpcm.h](../include/choppah/engine/adpcm.h) | Public declarations and header-level contract comments. |
+| [akai_stretch.h](../include/choppah/engine/akai_stretch.h) | Public declarations and header-level contract comments. |
 | [brk.h](../include/choppah/engine/brk.h) | Public declarations and header-level contract comments. |
 | [brk_context.h](../include/choppah/engine/brk_context.h) | Public declarations and header-level contract comments. |
 | [brk_fx.h](../include/choppah/engine/brk_fx.h) | Public declarations and header-level contract comments. |
