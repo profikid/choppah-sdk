@@ -197,6 +197,9 @@ if(BUILD_TESTING)
 
     add_executable(choppah_sdk_akai_stretch_component tests/components/akai_stretch.c)
     target_link_libraries(choppah_sdk_akai_stretch_component PRIVATE choppah::akai_stretch)
+    if(NOT MSVC)
+        target_link_libraries(choppah_sdk_akai_stretch_component PRIVATE m)
+    endif()
     add_test(NAME choppah_sdk_akai_stretch_component COMMAND choppah_sdk_akai_stretch_component)
 
     # The test packs (tools/make_test_packs.mjs): what the reader finds, against what the hub's own module finds.
