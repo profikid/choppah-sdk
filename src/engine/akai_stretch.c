@@ -23,48 +23,55 @@ size_t choppah_akai_stretch_output_frames(size_t input_frames, float ratio)
         return 0u;
     return (size_t)count;
 }
-size_t choppah_akai_stretch_process(const float *input, size_t input_frames,
-                                    float *output, size_t output_capacity,
-                                    const choppah_akai_stretch_params_t *params)
+float choppah_akai_stretch_read(const float *input, size_t input_frames, size_t output_frame,
+                                const choppah_akai_stretch_params_t *params)
 {
-    size_t out_frames, i, cycle;
-    double ratio, interval, fade, jump;
-    if (!input || !output || !params || input_frames < 2u)
-        return 0u;
-    if (params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 4u)
-        return 0u;
+    size_t out_frames, cycle, event_index;
+    double ratio, interval, fade, position, phase, source, jump;
+    float a;
+    if (!input || !params || input_frames < 2u ||
+        params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 4u)
+        return 0.0f;
     ratio = (double)params->ratio;
     out_frames = choppah_akai_stretch_output_frames(input_frames, params->ratio);
-    if (!out_frames || out_frames > output_capacity)
-        return 0u;
-    if (ratio == 1.0) {
-        for (i = 0; i < input_frames; i++)
-            output[i] = input[i];
-        return input_frames;
-    }
+    if (!out_frames || output_frame >= out_frames)
+        return 0.0f;
+    if (ratio == 1.0)
+        return read_linear(input, input_frames, (double)output_frame);
     cycle = (size_t)params->cycle_samples;
     if (cycle > input_frames)
-        return 0u;
-    /* One cycle is inserted/removed every interval output frames. */
+        return 0.0f;
     interval = (double)cycle * ratio / (ratio > 1.0 ? ratio - 1.0 : 1.0 - ratio);
     fade = (double)(params->width + 1u) * (double)cycle;
     if (fade > interval)
         fade = interval;
     jump = ratio > 1.0 ? -(double)cycle : (double)cycle;
-    for (i = 0; i < out_frames; i++) {
-        double position = (double)i;
-        double event = (double)i / interval;
-        size_t event_index = (size_t)event;
-        double phase = position - (double)event_index * interval;
-        double source = position + (double)event_index * jump;
-        float a = read_linear(input, input_frames, source);
-        if (phase >= interval - fade) {
-            double blend = (phase - (interval - fade)) / fade;
-            float b = read_linear(input, input_frames, source + jump);
-            output[i] = a + (b - a) * (float)blend;
-        } else {
-            output[i] = a;
-        }
+    position = (double)output_frame;
+    event_index = (size_t)(position / interval);
+    phase = position - (double)event_index * interval;
+    source = position + (double)event_index * jump;
+    a = read_linear(input, input_frames, source);
+    if (phase >= interval - fade) {
+        double blend = (phase - (interval - fade)) / fade;
+        float b = read_linear(input, input_frames, source + jump);
+        return a + (b - a) * (float)blend;
     }
+    return a;
+}
+size_t choppah_akai_stretch_process(const float *input, size_t input_frames,
+                                    float *output, size_t output_capacity,
+                                    const choppah_akai_stretch_params_t *params)
+{
+    size_t out_frames, i;
+    if (!input || !output || !params || input_frames < 2u)
+        return 0u;
+    out_frames = choppah_akai_stretch_output_frames(input_frames, params->ratio);
+    if (!out_frames || out_frames > output_capacity)
+        return 0u;
+    if (params->cycle_samples < 20u || params->cycle_samples > 2000u || params->width > 4u ||
+        params->cycle_samples > input_frames)
+        return 0u;
+    for (i = 0; i < out_frames; i++)
+        output[i] = choppah_akai_stretch_read(input, input_frames, i, params);
     return out_frames;
 }
