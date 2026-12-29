@@ -5,19 +5,22 @@
 
 static void read_span_of(brk_engine_context_t *ctx, const voice_t *o, float ahead, float *lo, float *hi)
 {
-    float x = o->pos, y;
+    float x = o->pos, y, g = 2.0f * ctx->control.grain;
+    int cyc = o->cyc;
+    if (cyc && g < 2.0f * ctx->modifier.cyc_len)
+        g = 2.0f * ctx->modifier.cyc_len;   /* (CYCLIC's heads: a cycle and its splice from pos at most) */
     if (!o->active)
         return;
     if ((o->loop || o->dir < 0.0f) && o->lo < x)
         x = o->lo;                       /* (it turns back to its window's start) */
-    if (ctx->control.keep) {             /* KEEP LENGTH / RESAMPLE grains lag the voice by a grain at most; left further
+    if (ctx->control.keep || cyc) {            /* KEEP LENGTH / RESAMPLE grains lag the voice by a grain at most; left further
                                           * behind they're idle (no pitch: the voice reads at pos) */
-        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - 2.0f * ctx->control.grain)
+        if (o->g_pos[0] < x && o->g_pos[0] > o->pos - g)
             x = o->g_pos[0];
-        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - 2.0f * ctx->control.grain)
+        if (o->g_pos[1] < x && o->g_pos[1] > o->pos - g)
             x = o->g_pos[1];
     }
-    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + 2.0f * ctx->control.grain;
+    y = o->loop || o->dir < 0.0f ? o->hi : o->pos + ahead + g;
     if (x < *lo)
         *lo = x;
     if (y > *hi)

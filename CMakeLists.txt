@@ -47,6 +47,12 @@ if(NOT MSVC)
     target_link_libraries(choppah_synth PUBLIC m)
 endif()
 
+# Akai-style cyclic stretching of a whole sample (the engine has it live: brk_cyclic_ctx).
+add_library(choppah_akai_stretch STATIC src/engine/akai_stretch.c)
+add_library(choppah::akai_stretch ALIAS choppah_akai_stretch)
+set_target_properties(choppah_akai_stretch PROPERTIES EXPORT_NAME akai_stretch)
+choppah_configure_library(choppah_akai_stretch)
+
 # CHOPPAH's packs read: bytes in, checked views out. It stands beside the engine and links only the ADPCM decoder.
 add_library(choppah_pack STATIC src/pack/pack.c src/pack/pack_meta.c)
 add_library(choppah::pack ALIAS choppah_pack)
@@ -93,7 +99,7 @@ if(NOT MSVC)
     target_link_libraries(choppah_engine PUBLIC m)
 endif()
 
-install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_pack choppah_engine choppah_synth
+install(TARGETS choppah_math choppah_adpcm choppah_sample_tools choppah_pack choppah_engine choppah_synth choppah_akai_stretch
     EXPORT ChoppahSDKTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
@@ -188,6 +194,13 @@ if(BUILD_TESTING)
     add_executable(choppah_sdk_sample_tools_component tests/components/sample_tools.c)
     target_link_libraries(choppah_sdk_sample_tools_component PRIVATE choppah::sample_tools)
     add_test(NAME choppah_sdk_sample_tools_component COMMAND choppah_sdk_sample_tools_component)
+
+    add_executable(choppah_sdk_akai_stretch_component tests/components/akai_stretch.c)
+    target_link_libraries(choppah_sdk_akai_stretch_component PRIVATE choppah::akai_stretch)
+    if(NOT MSVC)
+        target_link_libraries(choppah_sdk_akai_stretch_component PRIVATE m)
+    endif()
+    add_test(NAME choppah_sdk_akai_stretch_component COMMAND choppah_sdk_akai_stretch_component)
 
     # The test packs (tools/make_test_packs.mjs): what the reader finds, against what the hub's own module finds.
     file(GLOB CHOPPAH_TEST_PACKS CONFIGURE_DEPENDS tests/packs/*/*.chpk tests/packs/*/*.chim tests/packs/*/*.chb)

@@ -32,6 +32,8 @@ static brk_fx_context_t *test_fx_context;
 #define brk_key_vel(...) brk_key_vel_ctx(test_engine, __VA_ARGS__)
 #define brk_step_len_samples() brk_step_len_samples_ctx(test_engine)
 #define brk_gen(...) brk_gen_ctx(test_engine, __VA_ARGS__)
+#define brk_cyclic(...) brk_cyclic_ctx(test_engine, __VA_ARGS__)
+#define brk_cyclic_auto(...) brk_cyclic_auto_ctx(test_engine)
 #define brk_half_mode(...) brk_half_mode_ctx(test_engine, __VA_ARGS__)
 #define brk_padset(...) brk_padset_ctx(test_engine, __VA_ARGS__)
 #define brk_jog(...) brk_jog_ctx(test_engine, __VA_ARGS__)
@@ -4210,6 +4212,177 @@ static void test_stretch_layer(void)
     brk_stretch_release(0.0f);
     brk_stretch(1.0f);
 }
+/* CYCLIC: the ratio asked for is heard from 0.25x to 20x, the pitch kept, a cycle comes back D-TIME later (twice is the
+ * same sound), WIDTH is heard, nothing goes quiet; let go, the break is where it would have been */
+static float cyc_echo(const float *y, uint32_t n, uint32_t lag)
+{
+    float xy = 0.0f, xx = 1e-9f, yy = 1e-9f;
+    uint32_t i;
+    for (i = 0; i + lag < n; i++)
+        xy += y[i] * y[i + lag], xx += y[i] * y[i], yy += y[i + lag] * y[i + lag];
+    return xy / sqrtf(xx * yy);
+}
+static void test_cyclic(void)
+{
+    static const float ASK[6] = {0.25f, 0.5f, 1.5f, 4.0f, 10.0f, 20.0f};
+    static float hard[16384];
+    uint32_t i, k, sl, r = 1u;
+    for (k = 0; k < 6u; k++) {
+        float held, worst = 0.0f, ups = 0.0f, quiet = 0.0f, longest = 0.0f;
+        fresh(1);
+        sl = brk_step_len_samples();
+        for (i = 0; i < brk.len; i++)    /* a tone of whole periods in the cycle: the splices can't be heard */
+            pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i * (float)(brk.len / 50u) / (float)brk.len));
+        brk_half_mode(3);
+        brk_cyclic(ASK[k], 500u, 12u);
+        brk_play(1);
+        long_key(2u);
+        brk_key(2, 1);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_pad(PAD_HALF, 1);
+        render(buf, 8192u, 0, 0, 0);
+        held = stretch_heard(4096u);
+        render(buf, 22050u, 0, 0, 0);
+        for (i = 1; i < 22050u; i++) {
+            worst = fmaxf(worst, fabsf(buf[i] - buf[i - 1u]));
+            ups += buf[i - 1u] <= 0.0f && buf[i] > 0.0f;
+            quiet = fabsf(buf[i]) < 0.01f ? quiet + 1.0f : 0.0f;
+            longest = fmaxf(longest, quiet);
+        }
+        CHECK(fabsf(held - ASK[k]) < ASK[k] * 0.03f, "CYCLIC asked for %.2fx is heard as %.2fx", (double)ASK[k], (double)held);
+        CHECK(fabsf(ups - 220.5f) < 8.0f && worst < 0.12f && longest < 0.005f * BRK_SR,
+              "%.2fx: its pitch kept (%.0f periods of 220), no click (%.3f), no hole (%.0f)", (double)ASK[k], (double)ups,
+              (double)worst, (double)longest);
+        brk_pad(PAD_HALF, 0);
+        brk_key(2, 0);
+    }
+    for (k = 0; k < 3u; k++) {           /* noise: only what the stretch repeats is like itself later on */
+        static const uint32_t D[3] = {200u, 500u, 2000u};
+        float at, off;
+        fresh(1);
+        for (i = 0; i < brk.len; i++)
+            r = r * 1664525u + 1013904223u, pcm[i] = (int16_t)((int32_t)(r >> 17) - 16384);
+        brk_half_mode(3);
+        brk_cyclic(8.0f, D[k], 0u);
+        long_key(2u);
+        brk_key(2, 1);
+        render(buf, 2048u, 0, 0, 0);
+        brk_pad(PAD_HALF, 1);
+        render(buf, 8192u, 0, 0, 0);
+        render(hard, 16384u, 0, 0, 0);
+        at = cyc_echo(hard, 16384u, D[k] * 8u / 7u);
+        off = cyc_echo(hard, 16384u, D[k]);
+        /* (a jump goes back to the slow place: D on, 8 / 7 of it in time, for the part both cycles share) */
+        CHECK(fmaxf(at, off) > 0.6f && fabsf(cyc_echo(hard, 16384u, D[k] * 3u / 5u)) < 0.3f,
+              "D-TIME %u: the sound comes back a cycle later (%.2f)", D[k], (double)fmaxf(at, off));
+        if (k == 1u) {
+            float d = 0.0f;
+            brk_cyclic(8.0f, D[k], 60u);
+            render(buf, 16384u, 0, 0, 0);
+            for (i = 1; i < 16384u; i++)
+                d += fabsf(buf[i] - buf[i - 1u]) - fabsf(hard[i] - hard[i - 1u]);
+            CHECK(d < -50.0f, "and a wide splice is softer than a hard one (%.0f)", (double)d);
+        }
+        brk_pad(PAD_HALF, 0);
+        brk_key(2, 0);
+    }
+    for (k = 0; k < 3u; k++) {           /* the pad pressed and let go: 0 never, 1 CYCLIC, 2 turned to STRETCH and back held */
+        static const brk_gen_t AS_IS = {0.0f, 1.0f, 0.0f, 0.0f, 0u};
+        static float at0;
+        brk_status_t st;
+        fresh(1);
+        brk_gen(&AS_IS);
+        sl = brk_step_len_samples();
+        brk_stretch(4.0f);
+        brk_stretch_release(32.0f);      /* (STRETCH's times aren't CYCLIC's) */
+        brk_cyclic(6.0f, 700u, 60u);
+        brk_half_mode(3);
+        brk_play(1);
+        render(buf, sl * 3u + 100u, 0, 0, 0);
+        brk_pad(PAD_HALF, k != 0u);
+        render(buf, sl * 4u, 0, 0, 0);
+        if (k == 2u)
+            brk_half_mode(2);
+        render(buf, sl * 4u, 0, 0, 0);
+        brk_half_mode(3);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_pad(PAD_HALF, 0);
+        render(buf, BLOCK * 2u, 0, 0, 0);
+        brk_status(&st);
+        CHECK(st.stretch == 1.0f, "let go, CYCLIC is off at once (%.2fx)", (double)st.stretch);
+        render(buf, sl * 2u, 0, 0, 0);
+        brk_status(&st);
+        if (!k)
+            at0 = st.pos;
+        CHECK(fabsf(st.pos - at0) < (float)brk.len / 64.0f, "and the break where it would have been (%.0f samples off)", (double)(st.pos - at0));
+    }
+    {                                    /* AUTO-D: a tone of 150 samples' period: a whole number of them, at any tempo */
+        uint32_t d, e;
+        float p;
+        fresh(1);
+        for (i = 0; i < brk.len; i++)
+            pcm[i] = (int16_t)(12000.0f * sinf(6.2831853f * (float)i / 150.0f));
+        d = brk_cyclic_auto();
+        brk_tempo(BPM * 1.25f);
+        e = brk_cyclic_auto();
+        p = (float)d / 300.0f;
+        CHECK(fabsf(p - floorf(p + 0.5f)) < 0.02f && d >= 20u && d <= 2000u, "AUTO-D finds the break's period (%u, %.2f of them)", d, (double)p);
+        CHECK(fabsf((float)e * 1.25f - (float)d) < 3.0f, "and follows the tempo (%u)", e);
+        brk_tempo(BPM);
+    }
+    brk_stretch(1.0f);
+    brk_stretch_release(0.0f);
+    brk_half_mode(0);
+}
+/* CYCLIC over the pack's loops and shots: as slow as the break, their pitch kept, no click, on the bars again after */
+static void test_cyclic_layer(void)
+{
+    static uint32_t mem[BRK_STRETCH_LAYER_BYTES / 4u];
+    static uint8_t ov[60000];
+    static float out[330000], a[330000], kept[8192];
+    static const float RATIO[2] = {4.0f, 0.5f};
+    uint32_t len = 4u * (uint32_t)(RATE * 240.0f / BPM), i, m, bar = (uint32_t)(BRK_SR * 240.0f / BPM + 0.5f), n = bar, ups[3] = {0u, 0u, 0u};
+    int16_t pred = 0;
+    uint8_t idx = 0;
+    if (len > 2u * sizeof ov)
+        len = 2u * (uint32_t)sizeof ov;
+    memset(ov, 0, sizeof ov);
+    for (i = 0; i < len; i++)
+        ov[i >> 1] |= (uint8_t)(ov_enc((int16_t)(12000.0f * sinf(6.2831853f * (float)i * 4.0f * (4.0f * (float)bar) / (400.0f * (float)len))), &pred, &idx) << (4u * (i & 1u)));
+    for (m = 0; m < 3u; m++) {
+        float step = 0.0f, diff = 0.0f;
+        fresh(2u);
+        brk_stretch_layer_buffer(mem);
+        brk_half_mode(3);
+        brk_cyclic(RATIO[m ? m - 1u : 0u], 400u, 30u);
+        brk_overlay(ov, len, 4u);
+        brk_overlay_on(1);
+        brk_overlay_out(a);
+        brk_play(1);
+        ov_render(out, a, 4096u);
+        if (m)
+            brk_pad(PAD_HALF, 1);
+        ov_render(out, a, 4096u);
+        ov_render(out, a, n);
+        ups[m] = ov_ups(a, n);
+        for (i = 1; i < n; i++)
+            step = fmaxf(step, fabsf(a[i] - a[i - 1u]));
+        brk_pad(PAD_HALF, 0);
+        ov_render(out, a, 2u * bar);
+        ov_render(out, a, 8192u);
+        if (!m)
+            memcpy(kept, a, sizeof kept);
+        for (i = 0; i < 8192u; i++)
+            diff = fmaxf(diff, fabsf(a[i] - kept[i]));
+        CHECK(ups[m] > ups[0] * 97u / 100u && ups[m] < ups[0] * 103u / 100u && step < 0.15f,
+              "CYCLIC %.1fx on a loop: its pitch kept (%u periods, %u without), no click (%.3f)", m ? (double)RATIO[m - 1u] : 1.0, ups[m], ups[0], (double)step);
+        CHECK(diff < 1e-3f, "and over, it is on its bars (off by %g)", (double)diff);
+        brk_overlay_out(0);
+        brk_play(0);
+    }
+    brk_stretch_layer_buffer(0);
+    brk_half_mode(0);
+}
 /* a long loop at a rate that is no quarter or half of BRK_SR (16 kHz): every sample of it at its own place, to the last bar.
  * Its place was one float: from 65,536 samples on a step of 0.3628 was rounded to 0.3594, 16 cents flat, and each bar line
  * pulled it back with a jump of up to 1 % of a bar */
@@ -4689,6 +4862,8 @@ int main(int argc, char **argv)
     test_stretch_release();
     test_stretch_slow();
     test_half_modes_apart();
+    test_cyclic();
+    test_cyclic_layer();
     test_stretch_keys();
     test_double_scratch();
     test_glitch();

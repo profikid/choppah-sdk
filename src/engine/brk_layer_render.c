@@ -63,7 +63,8 @@ static void ly_grains_begin(ly_grain_t *s, ly_dec_t *dv, const uint8_t *d, uint3
     s->g[0] = s->g[1] = s->at = at;
     s->age = 0.0f;
     s->mix = 1.0f;
-    s->tick = 0.0f;
+    s->fade = 0.0f;
+    s->cyc = 0u;
     s->on = 1u;
 }
 /* a sample of the two grains, inc a sample on; one at its foot begins again at `at`, unless they are leaving. Past hi they
@@ -73,6 +74,22 @@ static float ly_grains(brk_engine_context_t *ctx, ly_grain_t *s, ly_dec_t *dv, c
 {
     float g = ctx->control.grain, ph = s->age / g, w = ph > 0.5f ? 2.0f - 2.0f * ph : 2.0f * ph, x, age = s->age + 1.0f;
     uint32_t k, sow = 2u;
+    if (s->cyc != ctx->modifier.cyclic) {    /* CYCLIC's heads: g[0], and the one before it fading out */
+        s->cyc = ctx->modifier.cyclic;
+        s->age = age = 0.0f;
+        w = s->fade = 0.0f;
+        s->g[1] = s->g[0];
+        s->dec[1] = s->dec[0];
+    }
+    if (s->cyc) {
+        w = 1.0f - s->fade;
+        s->fade = s->fade > ctx->modifier.cyc_fade ? s->fade - ctx->modifier.cyc_fade : 0.0f;
+        age = s->age + brk_absf(inc - inc / ctx->slow.x);
+        if (s->on == 1u && s->fade <= 0.0f && age > inc * ctx->modifier.cyc_len) {
+            age = 0.0f;
+            sow = 0u;
+        }
+    }
     if (w < 0.0f)
         w = 0.0f;                        /* (GRAIN turned shorter meanwhile) */
     x = ly_read(&s->dec[0], d, len, 0u, s->g[0], ck) * w + ly_read(&s->dec[1], d, len, 0u, s->g[1], ck) * (1.0f - w);
@@ -81,17 +98,24 @@ static float ly_grains(brk_engine_context_t *ctx, ly_grain_t *s, ly_dec_t *dv, c
         if (hi > 0.0f && s->g[k] >= hi)
             s->g[k] -= hi - lo;
     }
-    if (s->age < 0.5f * g && age >= 0.5f * g)
+    if (s->cyc)
+        ;
+    else if (s->age < 0.5f * g && age >= 0.5f * g)
         sow = 1u;
-    if (age >= g) {
+    else if (age >= g) {
         age = age - g < g ? age - g : 0.0f;
         sow = 0u;
     }
     s->age = age;
     if (sow < 2u && s->on == 1u) {
+        if (s->cyc) {
+            s->dec[1] = s->dec[0];
+            s->g[1] = s->g[0];
+            s->fade = 1.0f;
+        }
         (void)ly_at(dv, d, len, (uint32_t)at, ck);
         s->dec[sow] = *dv;
-        s->g[sow] = at;
+        s->g[sow] = s->cyc ? at + inc / ctx->slow.x : at;   /* (CYCLIC: a cycle to the sample, so its tone stays in tune) */
     }
     return x;
 }
@@ -465,7 +489,7 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
                 s->tick += pace;
                 tick = s->tick >= 1.0f;
                 if (tick)
-                    s->tick -= 1.0f;
+                    s->tick -= (float)(int32_t)s->tick;
             }
         }
         if (o->chromatic) {

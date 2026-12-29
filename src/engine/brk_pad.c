@@ -85,6 +85,47 @@ void brk_pad_double_hit(brk_engine_context_t *ctx, const brk_break_t *b)
     ctx->repeat.step_pitch = (float)p->pitch;
 }
 
+/* CYCLIC's AUTO-D (main loop): the cycle the break itself repeats at. Its loudest 2048 samples against what follows
+ * them, 50 to 1000 samples on: the lag that matches best, as the cycle that long at the tempo. A splice of a whole
+ * period runs on, so the tone keeps its pitch and the metal goes */
+#define AD_WIN 2048u
+#define AD_MAX 1000u
+BRK_COLD uint32_t brk_cyclic_auto_ctx(brk_engine_context_t *ctx)
+{
+    const brk_break_t *b = ctx->lifecycle.current_break;
+    uint32_t k, i, at = 0u, lag = 0u, loud = 0u;
+    float best = 0.0f;
+    if (!b || !b->pcm || b->len <= AD_WIN + AD_MAX || !b->rate || !b->bpm_x100)
+        return 500u;
+    for (k = 0; k + AD_WIN + AD_MAX < b->len; k += 512u) {
+        uint32_t s = 0u;
+        for (i = 0; i < AD_WIN; i += 8u) {
+            int32_t v = b->pcm[k + i];
+            s += (uint32_t)(v < 0 ? -v : v);
+        }
+        if (s > loud) {
+            loud = s;
+            at = k;
+        }
+    }
+    for (k = 50u; k <= AD_MAX; k += 2u) {
+        float xy = 0.0f, yy = 1.0f;
+        for (i = 0; i < AD_WIN; i += 4u) {
+            float y = (float)b->pcm[at + i + k];
+            xy += (float)b->pcm[at + i] * y;
+            yy += y * y;
+        }
+        if (xy > 0.0f && xy * (xy / yy) > best) {
+            best = xy * (xy / yy);
+            lag = k;
+        }
+    }
+    if (!lag)
+        return 500u;
+    return (uint32_t)(brk_clampf((float)lag * (float)BRK_SR / (float)b->rate * (float)b->bpm_x100 / (ctx->control.tempo * 100.0f),
+                                 20.0f, 2000.0f) + 0.5f);
+}
+
 /* Shared pad roll divisions used by pad transitions and the render loop. */
 const float BRK_ROLL_STEPS[BRK_ROLL_DIVS] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f,
                                              3.0f, 6.0f, 8.0f, 8.0f / 3.0f};
@@ -115,7 +156,7 @@ static float bounce(float at)
 static int stretch_back(brk_engine_context_t *ctx, uint32_t n, float sl)
 {
     float steps = ctx->control.stretch_release, h;
-    if (!ctx->slow.held || steps <= 0.01f || ((ctx->scheduler.pads_now >> PAD_HALF) & 1u))
+    if (!ctx->slow.held || ctx->modifier.cyclic || steps <= 0.01f || ((ctx->scheduler.pads_now >> PAD_HALF) & 1u))
         return 0;
     if (!ctx->slow.back) {
         ctx->slow.back = 1u;
@@ -135,9 +176,21 @@ static int stretch_back(brk_engine_context_t *ctx, uint32_t n, float sl)
  * own steps begin where the transport's are, and a key's loop goes back to the grid it left */
 void brk_stretch_block(brk_engine_context_t *ctx, uint32_t n, float sl)
 {
-    float steps = ctx->control.stretch_steps, r = brk_stretch_set(ctx);
+    int cyc = CYC_HELD(ctx);
+    float steps = cyc ? 0.0f : ctx->control.stretch_steps, r = cyc ? ctx->control.cyc_ratio : brk_stretch_set(ctx);
     uint32_t j;
-    if (!STR_HELD(ctx)) {
+    ctx->modifier.cyc_len = ctx->control.cyc_len;
+    {                                    /* a splice fades over WIDTH of the cycle, and is over by the next one */
+        float w = 1.0f / (ctx->control.cyc_width * ctx->control.cyc_len + 4.0f),
+              k = brk_absf(1.0f - 1.0f / (cyc ? r : 1.0f)) / ctx->control.cyc_len;
+        ctx->modifier.cyc_fade = w > k ? w : k;
+    }
+    if (cyc || STR_HELD(ctx)) {
+        if (ctx->modifier.cyclic != cyc) /* from the other one on its way back, or turned to it held: from its start */
+            ctx->slow.back = 0u;
+        ctx->modifier.cyclic = (uint8_t)cyc;
+    }
+    if (!cyc && !STR_HELD(ctx)) {
         if (stretch_back(ctx, n, sl))
             return;
         if (ctx->slow.held)
@@ -210,7 +263,7 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
         c->dir = 1.0f;
         c->hi = (float)b->len;
     }
-    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, DOUBLE or pitch-preserving STRETCH */
+    if (on & 1u << PAD_HALF) {           /* HALF SPEED: HALF, DOUBLE, STRETCH or CYCLIC */
         ctx->modifier.half_latched = (uint8_t)ctx->control.half_mode;
         ctx->dbl.arm = (uint8_t)(ctx->control.half_mode == 1 && ctx->control.playing);
     }

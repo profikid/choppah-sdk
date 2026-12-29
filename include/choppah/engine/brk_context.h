@@ -87,6 +87,16 @@ void brk_stretch_release_ctx(brk_engine_context_t *ctx, float steps);
  * change (brk_cut_swap_ctx) is never slowed. Give it while nothing renders. */
 #define BRK_STRETCH_LAYER_BYTES 3336u
 void brk_stretch_layer_buffer_ctx(brk_engine_context_t *ctx, void *mem);   /* BRK_STRETCH_LAYER_BYTES, 4-byte aligned */
+/* CYCLIC (brk_half_mode_ctx 3): the old Akai samplers' time stretch, beside STRETCH and with none of its settings. The
+ * break is read at its own speed and pitch; every time that has got a cycle ahead of the slowed break, the cycle is
+ * played again (under 1x: one is left out), spliced with a fade. ratio 0.25..20: how much longer it lasts; cycle
+ * 20..2000: D-TIME, in samples at 44.1 kHz; width 0..100: how much of a cycle a splice fades over, in percent (short:
+ * hard and metallic, long: smoother). Heard only while HALF SPEED is held in it; it slows the same things STRETCH does,
+ * the layer too with brk_stretch_layer_buffer_ctx's memory. It starts and stops at once: STRETCH's times aren't its. */
+void brk_cyclic_ctx(brk_engine_context_t *ctx, float ratio, uint32_t cycle, uint32_t width);
+/* AUTO-D: the cycle that suits the break on now at this tempo, for brk_cyclic_ctx: its strongest period. It reads the
+ * break's samples, ~250,000 multiplies: from the main loop, when the break or the tempo changes; 500 without a break. */
+uint32_t brk_cyclic_auto_ctx(brk_engine_context_t *ctx);
 void brk_half_ctx(brk_engine_context_t *ctx, int h);
 void brk_phrase_ctx(brk_engine_context_t *ctx, uint32_t bits, uint32_t n);
 int brk_get_half_ctx(brk_engine_context_t *ctx);
@@ -109,7 +119,7 @@ void brk_key_ctx(brk_engine_context_t *ctx, int slice, int down);
 int brk_key_at_ctx(brk_engine_context_t *ctx, int slice, int down, uint32_t vel, uint32_t at);
 void brk_pad_ctx(brk_engine_context_t *ctx, int pad, int down);
 void brk_jog_ctx(brk_engine_context_t *ctx, int32_t detents);
-/* HALF SPEED pad mode: 0 HALF, 1 DOUBLE, 2 STRETCH. */
+/* HALF SPEED pad mode: 0 HALF, 1 DOUBLE, 2 STRETCH, 3 CYCLIC. */
 void brk_half_mode_ctx(brk_engine_context_t *ctx, int mode);
 void brk_half_pitch_ctx(brk_engine_context_t *ctx, int pitch);
 void brk_glitch_ctx(brk_engine_context_t *ctx, uint32_t word);
