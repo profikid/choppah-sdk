@@ -16,7 +16,7 @@ static float read_linear(const float *x, size_t n, double pos)
 size_t choppah_akai_stretch_output_frames(size_t input_frames, float ratio)
 {
     double count;
-    if (!input_frames || ratio < 0.25f || ratio > 20.0f)
+    if (!input_frames || !(ratio >= 0.25f && ratio <= 20.0f))
         return 0u;
     count = (double)input_frames * (double)ratio + 0.5;
     if (count < 1.0 || count > (double)(size_t)-1)
