@@ -21,6 +21,7 @@ It is **not** a complete instrument firmware or operating-system abstraction. De
 | Break engine + FX | `brk.h`, `brk_context.h`, `brk_fx.h` | `choppah::engine` | Yes, as the complete runtime; each playback/FX instance is caller-owned |
 | DSP math | `brk_math.h` | `choppah::math` | Yes |
 | Sample preparation | `brk_split.h` | `choppah::sample_tools` | Yes, depends on math |
+| Vintage cyclic stretch | `akai_stretch.h` | `choppah::akai_stretch` | Yes, standalone offline sample preparation |
 | ADPCM | `adpcm.h` | `choppah::adpcm` | Yes |
 
 Playback and FX remain one linkable runtime target, but both support independent caller-owned contexts. The application pairs one playback context with one FX context and supplies unique external work buffers. See [Playback contexts](docs/PLAYBACK_CONTEXTS.md), [Architecture](docs/ARCHITECTURE.md), [Module guide](docs/MODULES.md), [State ownership audit](docs/STATE_OWNERSHIP_AUDIT.md) and [Modularization roadmap](docs/MODULARIZATION_ROADMAP.md).
@@ -54,9 +55,9 @@ find_package(ChoppahSDK CONFIG REQUIRED)
 target_link_libraries(my_pack_tool PRIVATE choppah::sample_tools choppah::adpcm)
 ```
 
-Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahSDK` and the targets `choppah::engine`, `choppah::math`, `choppah::adpcm` and `choppah::sample_tools`.
+Public headers are installed below `include/choppah/engine/`. The package exports `ChoppahSDK` and the targets `choppah::engine`, `choppah::math`, `choppah::adpcm`, `choppah::sample_tools`, and `choppah::akai_stretch`.
 
-See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup, [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle and memory guidance, [Public API reference](docs/API_REFERENCE.md) for the generated header index, and [Runnable examples](docs/EXAMPLES.md) for compile-tested integration code.
+See [Akai-style cyclic stretching](docs/AKAI_CYCLIC_STRETCH.md) for the vintage sample-preparation DSP component. See [Playback contexts](docs/PLAYBACK_CONTEXTS.md) for paired instance setup, [Device integration](docs/DEVICE_INTEGRATION.md) for lifecycle and memory guidance, [Public API reference](docs/API_REFERENCE.md) for the generated header index, and [Runnable examples](docs/EXAMPLES.md) for compile-tested integration code.
 
 ## Important constraints
 
