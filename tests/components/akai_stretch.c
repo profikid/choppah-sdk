@@ -36,6 +36,11 @@ int main(void)
         return 4;
     if (!finite_buffer(output, OUTPUT_FRAMES))
         return 5;
+    for (i = 0; i < OUTPUT_FRAMES; i++)
+        if (choppah_akai_stretch_read(input, INPUT_FRAMES, i, &p) != output[i])
+            return 14;
+    if (choppah_akai_stretch_read(input, INPUT_FRAMES, OUTPUT_FRAMES, &p) != 0.0f)
+        return 15;
     for (i = 1; i < OUTPUT_FRAMES; i++)
         if (output[i - 1u] <= 0.0f && output[i] > 0.0f)
             crossings++;
