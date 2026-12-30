@@ -2420,7 +2420,39 @@ static void test_clock(void)
         brk_sync(240u, 0.0f);
         render(buf, sl / 2u, 0, 0, 0);
         brk_status(&st);
-        CHECK(st.step == 41 % 16, "clock in, far off: the loop jumps to the clock's 16th (step %d, want %d)", st.step, 41 % 16);
+        CHECK(st.step == 40 % 16, "clock in, far off: the loop jumps to the clock's 16th (step %d, want %d)", st.step, 40 % 16);
+        render(buf, sl * 3u / 4u, 0, 0, 0);
+        brk_status(&st);
+        CHECK(st.step == 41 % 16, "clock in, far off: the next 16th at its time (step %d, want %d)", st.step, 41 % 16);
+    }
+    /* swing is kept under an outside clock: its ticks are straight, the pairs of 16ths are not */
+    {
+        uint32_t beat = sl * 4u, nb = 0u, at = 0u, was = 0u, begun = 0u, n = 0u;
+        float even = 0.0f;
+        brk_status_t st;
+        fresh(1);
+        brk_swing(0.66f);
+        brk_play(1);
+        for (t = 0; t < beat * 12u; t += 16u) {
+            while (t >= at) {
+                brk_sync(nb, (float)(t - at));
+                nb++;
+                at = (uint32_t)((float)nb * (float)sl / 6.0f);
+            }
+            brk_render(buf, 16);
+            brk_status(&st);
+            if (st.steps != was) {
+                if (was && !(st.steps & 1u) && t > beat * 4u) {   /* (an even 16th over: how long it was) */
+                    even += (float)(t - begun);
+                    n++;
+                }
+                was = st.steps;
+                begun = t;
+            }
+        }
+        even = n ? even / ((float)n * (float)sl) : 0.0f;
+        CHECK(even > 1.31f && even < 1.33f, "clock in: SWING 66 kept (the even 16th %.3f of a straight one, want 1.32)", (double)even);
+        brk_swing(0.5f);
     }
 }
 

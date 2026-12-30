@@ -202,22 +202,30 @@ BRK_COLD void brk_roles_ctx(brk_engine_context_t *ctx, const uint8_t *roles, uin
         bits[i] = ctx->event.role_bits[i];
     }
     return n;
-}void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age)
+}
+void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age)
 {
     float sl = brk_voice_step_len(ctx), len, pos, err;
     if (!ctx->control.playing || !ctx->event.steps_total || !ctx->repeat.step_length)
         return;
     len = (float)ctx->repeat.step_length;
-    pos = (float)(ctx->event.steps_total - 1u) + (len - ctx->timing.to_next) / len;   /* local position in 16ths */
+    pos = (len - ctx->timing.to_next) / len;
+    {                                    /* the clock's 16ths are straight: a swung pair measured on its straight grid */
+        float sw = brk_clampf(ctx->control.swing, 0.5f, 0.75f);
+        pos = (ctx->scheduler.step & 1) ? 2.0f * sw - 1.0f + pos * (2.0f - 2.0f * sw) : pos * 2.0f * sw;
+    }
+    pos += (float)(ctx->event.steps_total - 1u);         /* local position in 16ths */
     err = pos - ((float)n24 * (1.0f / 6.0f) + age / sl);       /* > 0: follower is ahead */
     if (err > 1.5f || err < -1.5f) {
         uint32_t n = brk_voice_loop_steps(ctx->lifecycle.current_break);
-        uint32_t want = n24 / 6u + (uint32_t)(age / sl) + 1u;
+        uint32_t want = (uint32_t)((float)n24 * (1.0f / 6.0f) + (age > 0.0f ? age / sl : 0.0f)) + 1u;
         ctx->scheduler.step = (int32_t)((want + n - 1u) % n);
         if (ctx->split.active_half >= 0)
             ctx->scheduler.step = (int32_t)((uint32_t)ctx->split.active_half * (n / 2u) + ((uint32_t)ctx->scheduler.step + 1u) % (n / 2u) + n - 1u) % (int32_t)n;
         ctx->event.steps_total = want;
-        ctx->timing.to_next = 1.0f;
+        pos = (float)want - ((float)n24 * (1.0f / 6.0f) + age / sl);   /* (what is left of the 16th it is in) */
+        ctx->timing.to_next = pos > 0.0f ? pos * sl + 1.0f : 1.0f;
+        ctx->repeat.step_length = (uint32_t)sl;
         ctx->event.clock_phase = 12u;
         ctx->timing.sync_rate = 1.0f;
         return;
