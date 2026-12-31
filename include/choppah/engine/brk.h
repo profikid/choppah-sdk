@@ -222,9 +222,12 @@ void roles_end(roles_acc_t *a, uint8_t *roles);
  * the generator's, RANDOM's) fold into that half; keys still play any slice. Without a split it does nothing */
 /* the split's PHRASE: with no half latched (brk_half -1) bar k of every n (1..16) after PLAY plays the half in bit
  * k of bits (0 the first, 1 the second); a latched half wins, SEL + a key gives it back. n 0: off (both halves) */
-/* the gate (PRD B-30): how much of each slice the loop plays sounds, 0.05..1 (1: all of it). A slice gated at g
+/* the gate (PRD B-30): how much of each slice the loop plays sounds, 0..1 (1: all of it). A slice gated at g
  * fades out once it has played g of its own length (at whatever speed), so it follows the tempo and the pitch. For
- * the loop's slices, ratchets and the RANDOM pad; key loops and rolls have their own lengths */
+ * the loop's slices, ratchets and the RANDOM pad; key loops and rolls have their own lengths. 0 is a silent break: its
+ * steps count on without a sound, and what is played over it is heard whole. A key let go then ends with its window
+ * instead of running on into the loop, and no slice of the loop cuts it short; a role hit ends with its slice; a roll
+ * sounds from its first hit, SCRATCH from the record as it is */
 /* the snap (PRD B-31): where a white key pressed while playing begins, in slices of the break: 0 at once, else at the
  * next point of a grid that many slices apart from the pattern's start (1/8 .. 4; 0.5 is the next 16th on a 2-bar
  * break of 16 slices, the default). Whole steps follow the swing; less than a step is timed straight */

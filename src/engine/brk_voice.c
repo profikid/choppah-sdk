@@ -150,6 +150,14 @@ void brk_voice_trigger(brk_engine_context_t *ctx, const brk_break_t *b, int32_t 
         ctx->voice.voices[ctx->voice.current].gate_left = ctx->control.gate * (float)(b->slice[s + 1] - b->slice[s]);
 }
 
+/* the gate at 0: a hit played by hand (a key let go, a role's) still sounding to its end, which the silent loop leaves
+ * alone. The loop's own voices, a roll's too, run on round the break (wrap) or are faded out already */
+int brk_voice_rings(const brk_engine_context_t *ctx)
+{
+    const voice_t *c = &ctx->voice.voices[ctx->voice.current];
+    return ctx->control.gate <= 0.0f && c->active && !c->wrap && c->amp_to > 0.0f;
+}
+
 static brk_keyset_t keyset_of(brk_engine_context_t *ctx, int32_t s)
 {
     keyword_t u;
@@ -208,7 +216,7 @@ void brk_voice_key_begin(brk_engine_context_t *ctx, lane_t *k, const brk_break_t
 void brk_voice_key_let_go(brk_engine_context_t *ctx, lane_t *k, const brk_break_t *b)
 {
     voice_t *c = &k->pv[*k->pc];
-    int run = ctx->control.playing && k == &ctx->voice.lanes[0];
+    int run = ctx->control.playing && k == &ctx->voice.lanes[0] && ctx->control.gate > 0.0f;   /* (a silent break: no loop to run into) */
     k->slice = -1;
     if (!c->active)
         return;
@@ -288,6 +296,8 @@ void brk_voice_roll_begin(brk_engine_context_t *ctx, const brk_break_t *b)   /* 
     }
     if (ctx->repeat.roll_gain > 1.0f)
         ctx->repeat.roll_gain = 1.0f;
+    if (ctx->control.gate <= 0.0f && (c->gate_left >= 0.0f || c->amp_to <= 0.0f))   /* over a silent break its first hit is its own */
+        brk_voice_start(ctx, b, ctx->repeat.roll_slice, c->dir < 0.0f, ctx->repeat.roll_pos, ctx->repeat.roll_gain);
 }
 
 /* a key pressed while playing, at its snap point: its loop starts here (released already: one hit) */
