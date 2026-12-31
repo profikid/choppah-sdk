@@ -66,7 +66,7 @@ int32_t brk_scheduler_pattern_hit(brk_engine_context_t *ctx, const brk_break_t *
         *reverse ^= 1;
     ctx->repeat.step_pitch = (float)step->pitch;
 
-    if (step->ratchet > 1u) {
+    if (step->ratchet > 1u && ctx->control.gate > 0.0f) {   /* (nothing to repeat in a silent break) */
         ctx->repeat.ratchet_count = step->ratchet - 1u;
         ctx->repeat.ratchet_len = (float)ctx->repeat.step_length / (float)step->ratchet;
         ctx->repeat.ratchet_left = ctx->repeat.ratchet_len;
@@ -85,6 +85,11 @@ static void sound_step(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t
     const brk_step_t *p = &ctx->control.pattern[ctx->scheduler.step];
     int32_t s;
     int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
+    if (brk_voice_rings(ctx)) {          /* a silent break: the hit played over it keeps the voice, and its pitch */
+        if (ctx->repeat.roll_arm)
+            brk_voice_roll_begin(ctx, b);
+        return;
+    }
     if ((s = brk_pad_drum_slice(ctx, b, at & 15u)) >= 0) {   /* the pattern's drum lanes: their slice in the loop's place */
         ctx->repeat.step_pitch = 0.0f;
     } else if (((ctx->scheduler.pads_now >> PAD_RANDOM) & 1u) && brk_randf(&ctx->scheduler.rng) < ctx->control.padset.rnd_amount) {

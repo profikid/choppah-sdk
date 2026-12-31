@@ -2639,6 +2639,106 @@ static void test_gate(void)
           early[1], late[1], late[0]);
 }
 
+/* the gate at 0: the loop is silent to the last sample, and what is played over it sounds: a tapped key whole, to its
+ * window's end and no further, not cut by the loop's next slice; a held one round; a role hit; a roll from its first
+ * hit; SCRATCH's record. Turned up again the loop is back */
+static float gate0_peak(uint32_t from, uint32_t to)
+{
+    float m = 0.0f;
+    for (; from < to; from++)
+        if (fabsf(buf[from]) > m)
+            m = fabsf(buf[from]);
+    return m;
+}
+static void test_gate_silent(void)
+{
+    uint32_t sl, i;
+    float quiet, faded, back, low, held = 1.0f, hit, after;
+    brk_keyset_t ks;
+    brk_padset_t ps;
+    fresh(1);                            /* 1 bar, 16 slices: a slice a step */
+    sl = brk_step_len_samples();
+    brk_gate(0.0f);
+    brk_play(1);
+    render(buf, sl * 16u, 0, 0, 0);
+    quiet = gate0_peak(0u, sl * 16u);
+    brk_gate(1.0f);
+    render(buf, sl * 4u, 0, 0, 0);
+    back = gate0_peak(sl * 2u, sl * 4u);
+    brk_gate(0.0f);                      /* turned down while it plays: gone from the next slice on */
+    render(buf, sl * 8u, 0, 0, 0);
+    faded = gate0_peak(sl * 2u, sl * 8u);
+    CHECK(quiet == 0.0f && faded == 0.0f && back > 0.05f,
+          "gate 0: the loop is silent (%.6f, turned down %.6f), and back when it is up (%.3f)", quiet, faded, back);
+
+    brk_keyset_defaults(&ks);            /* a key of four slices, tapped: whole over the silent loop's steps, then quiet */
+    ks.len = 5u;
+    brk_keyset(4, &ks);
+    brk_key(4, 1);
+    brk_key(4, 0);
+    render(buf, sl * 8u, 0, 0, 0);
+    low = 1.0f;                          /* its quietest step */
+    for (i = 1u; i < 4u; i++)
+        if (gate0_peak(i * sl, i * sl + sl) < low)
+            low = gate0_peak(i * sl, i * sl + sl);
+    after = gate0_peak(sl * 6u, sl * 8u);
+    CHECK(low > 0.02f && after == 0.0f, "gate 0: a tapped key sounds to its window's end (%.3f), then quiet (%.6f)", low, after);
+    brk_keyset_defaults(&ks);
+    brk_keyset(4, &ks);
+
+    brk_key(4, 1);                       /* held: it loops; let go: quiet */
+    render(buf, sl * 2u, 0, 0, 0);
+    render(buf, sl * 8u, 0, 0, 0);
+    for (i = 0; i < 8u; i++)
+        if (gate0_peak(i * sl, i * sl + sl) < held)
+            held = gate0_peak(i * sl, i * sl + sl);
+    brk_key(4, 0);
+    render(buf, sl * 6u, 0, 0, 0);
+    after = gate0_peak(sl * 2u, sl * 6u);
+    CHECK(held > 0.05f && after == 0.0f, "gate 0: a held key loops (%.3f), let go it is quiet (%.6f)", held, after);
+
+    {   /* a role hit (MIDI's drum notes): its slice */
+        uint8_t roles[BRK_MAX_SLICES] = {0};
+        roles[0] = 1u << ROLE_KICK;
+        brk_roles(roles, 16u);
+        brk_role_hit(0u);
+        render(buf, sl * 6u, 0, 0, 0);
+        hit = gate0_peak(0u, sl / 2u);
+        after = gate0_peak(sl * 2u, sl * 6u);
+        CHECK(hit > 0.05f && after == 0.0f, "gate 0: a role hit sounds (%.3f), then quiet (%.6f)", hit, after);
+    }
+
+    brk_padset_defaults(&ps);
+    brk_padset(&ps);
+    brk_pad(PAD_ROLL8, 1);           /* a roll: from its first hit, quiet after it */
+    render(buf, sl + sl / 2u, 0, 0, 0);
+    hit = gate0_peak(0u, sl + sl / 2u);
+    render(buf, sl * 4u, 0, 0, 0);
+    brk_pad(PAD_ROLL8, 0);
+    render(buf, sl * 6u, 0, 0, 0);
+    after = gate0_peak(sl * 3u, sl * 6u);
+    CHECK(hit > 0.05f && after == 0.0f, "gate 0: a roll sounds from its first hit (%.3f), then quiet (%.6f)", hit, after);
+
+    ps.stop_mode = STOP_SCRATCH;         /* SCRATCH: the record under the hand */
+    brk_padset(&ps);
+    brk_pad(PAD_TAPESTOP, 1);
+    hit = 0.0f;
+    for (i = 0; i < 24u; i++) {
+        brk_jog(i / 6u & 1u ? -2 : 2);
+        render(buf, sl / 4u, 0, 0, 0);
+        if (gate0_peak(0u, sl / 4u) > hit)
+            hit = gate0_peak(0u, sl / 4u);
+    }
+    brk_pad(PAD_TAPESTOP, 0);
+    render(buf, sl * 24u, 0, 0, 0);
+    after = gate0_peak(sl * 20u, sl * 24u);
+    CHECK(hit > 0.02f && after == 0.0f, "gate 0: SCRATCH plays the record (%.3f), then quiet (%.6f)", hit, after);
+    brk_padset_defaults(&ps);
+    brk_padset(&ps);
+    brk_play(0);
+    brk_gate(1.0f);
+}
+
 /* a break change (ALGORITHM): muted, the break runs on silent; the next one swapped in waits for the next step,
  * then sounds; stopped, it is in at once */
 static void test_swap(void)
@@ -4866,6 +4966,7 @@ int main(int argc, char **argv)
     test_resample();
     test_stretch();
     test_gate();
+    test_gate_silent();
     test_swap();
     test_snap();
     test_timed_keys();

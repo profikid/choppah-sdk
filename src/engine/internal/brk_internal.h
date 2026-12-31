@@ -460,6 +460,7 @@ void brk_voice_key_let_go(brk_engine_context_t *context, lane_t *lane, const brk
 void brk_voice_chromatic_start(brk_engine_context_t *context, const brk_break_t *break_data, int32_t slice, int32_t pitch);
 int brk_voice_half_of(const brk_break_t *break_data, int32_t slice);
 int brk_voice_suppressed(brk_engine_context_t *context);
+int brk_voice_rings(const brk_engine_context_t *context);
 void brk_voice_roll_begin(brk_engine_context_t *context, const brk_break_t *break_data);
 void brk_voice_key_snapped(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data);
 void brk_voice_key_press(brk_engine_context_t *context, lane_t *lane, const brk_break_t *break_data, int32_t slice, int playing, float slice_length);

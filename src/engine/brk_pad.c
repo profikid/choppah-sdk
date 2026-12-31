@@ -13,12 +13,13 @@ void brk_pad_chop_hit(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s
     brk_voice_role_event(ctx, s);
     brk_voice_start(ctx, b, s, rev, -1.0f, gain);
     n = &ctx->voice.voices[ctx->voice.current];
-    if (!ctx->control.playing) {  /* (dry: to the slice's end) */
+    if (!ctx->control.playing || ctx->control.gate <= 0.0f) {  /* (dry, or over a silent break: to the slice's end) */
         n->hi = (float)b->slice[s + 1];
         n->wrap = 0u;
     }
-    {                                    /* the hit's gate times HOME's GATE (the loop's): this much, then a fade */
-        float gl = (gate < 100u ? (float)gate * 0.01f : 1.0f) * ctx->control.gate;
+    {                                    /* the hit's gate times HOME's GATE (the loop's; at 0 only the loop is silent):
+                                          * this much, then a fade */
+        float gl = (gate < 100u ? (float)gate * 0.01f : 1.0f) * (ctx->control.gate > 0.0f ? ctx->control.gate : 1.0f);
         if (gl < 0.999f)
             n->gate_left = gl * (float)(b->slice[s + 1] - b->slice[s]);
     }
@@ -72,7 +73,7 @@ void brk_pad_double_hit(brk_engine_context_t *ctx, const brk_break_t *b)
     const brk_step_t *p = &ctx->control.pattern[vs];
     int rev = (ctx->scheduler.pads_now >> PAD_REVERSE) & 1u;
     int32_t s;
-    if (!p->on)
+    if (!p->on || brk_voice_rings(ctx))
         return;
     s = p->slice >= 0 ? p->slice : brk_follow_slice(b, vs);
     if (s < 0)
@@ -277,6 +278,10 @@ void brk_pad_state_changed(brk_engine_context_t *ctx, const brk_break_t *b, uint
         if (!c->active && b->nslices) {  /* (nothing sounding: the record where the break last was) */
             brk_voice_start(ctx, b, ctx->scheduler.last_slice >= 0 && (uint32_t)ctx->scheduler.last_slice < b->nslices ? ctx->scheduler.last_slice : 0, 0, -1.0f, 1.0f);
             c = &ctx->voice.voices[ctx->voice.current];
+        }
+        if (ctx->control.gate <= 0.0f && c->amp_to <= 0.0f) {   /* (over a silent break the record is heard) */
+            c->amp_to = 1.0f;
+            c->amp_step = 1.0f / FADE_IN;
         }
         c->lo = 0.0f;
         c->hi = (float)b->len;
