@@ -14,7 +14,7 @@
 
 const char *const BRK_FXT_NAME[BRK_NFXT] = {"EMPTY", "FILTER", "CRUNCH", "DRIVE", "PUNCH", "FLANGER", "RING MOD",
                                             "TREMOLO", "REVERB", "DELAY", "EQ", "RESERVED", "MB COMP", "CLIP",
-                                            "BAND GATE"};
+                                            "BAND GATE", "SHAPER"};
 const char *const BRK_BG_PAT_NAME[BRK_BG_PATS] = {"1/4", "1/8", "1/16", "OFFBEAT", "OFF 16", "BACKBEAT", "TRESILLO",
                                                   "SKIP"};
 const uint16_t BRK_BG_PAT[BRK_BG_PATS] = {0x1111u, 0x5555u, 0xFFFFu, 0x4444u, 0xAAAAu, 0x1010u, 0x4949u, 0x2D2Du};

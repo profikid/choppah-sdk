@@ -22,6 +22,7 @@ BRK_COLD void brk_fxx_defaults(brk_fxx_t *x, int type)
         {0.0f, 0.0f, 0.0f, 0.0f},        /* MB COMP (its detail is brk_mbc_t) */
         {0.0f, 1.0f, 0.0f, 0.0f},        /* CLIP: no bias, 0 dB out */
         {0.2822f, 0.6f, 0.0f, 1.0f / 3.0f},   /* BAND GATE: 0.5 ms in, 120 ms out, LEVEL, the BAND alone */
+        {0.6f, 0.5f, 1.0f, 0.0f},        /* SHAPER: hears from 100 Hz up, 0 dB out, soft clip on */
     };
     uint32_t t = (uint32_t)type < BRK_NFXT ? (uint32_t)type : 0u, i;
     for (i = 0; i < 4u; i++)
@@ -52,6 +53,7 @@ BRK_COLD void brk_fx_slot_defaults(brk_fxslot_t *s, int type)
         {0.5f, 0.35f, 0.45f, 1.0f},      /* MULTIBAND: the low held down, the rest lighter */
         {0.4f, 0.5f, 0.06f, 1.0f},       /* CLIP: +10 dB in, a middling knee, -0.7 dB */
         {1.0f / 3.0f, 0.2508f, 2.0f / 3.0f, 1.0f},   /* BAND GATE: -40 dB, keyed at 180 Hz, -40 dB closed */
+        {0.7f, 0.35f, 0.53f, 1.0f},      /* SHAPER: a break tightened: +40 % front, -30 % tail, 12 ms */
     };
     uint32_t t = (uint32_t)type < BRK_NFXT ? (uint32_t)type : 0u;
     s->type = (uint8_t)t;

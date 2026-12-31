@@ -89,6 +89,7 @@ typedef struct {
         } mbcomp;
         struct { svf_t f[2]; float env, gr; uint32_t w, mb_n; } bgate;
         struct { float lp[2]; } tremolo;
+        struct { float hp, env, front, tail, want, gain, rate; uint32_t n; } shaper;
     } fx;
 } slot_st_t;
 typedef char slot_state_matches_public_stride[sizeof(slot_st_t) == BRK_PAD_ST_BYTES ? 1 : -1];

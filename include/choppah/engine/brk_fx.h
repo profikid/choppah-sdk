@@ -61,9 +61,14 @@ brk_fx_context_t *brk_fx_context_init(void *memory, size_t bytes);
  *            band it listens to, 40 Hz .. 16 kHz, an octave wide), range (how far it closes: 0 .. -60 dB); MAIN:
  *            threshold, key and what it gates (ALL the sound, the BAND alone, BELOW the band, ABOVE it: the rest
  *            passes untouched); MORE: range, attack, release, trigger (LEVEL: open over threshold; DUCK: closed
- *            while it is; STEP: open on the pattern's 16ths; SLICE: open on the Slice Map's role hits) */
+ *            while it is; STEP: open on the pattern's 16ths; SLICE: open on the Slice Map's role hits)
+ *   SHAPER   a transient shaper made for breaks: attack (-100..+100 %, 0.5 none: each hit's front up or down, 12 dB at
+ *            most), sustain (-100..+100 %, 0.5 none: what rings after it, 24 dB down to 12 dB up), length (how long the
+ *            front lasts, 2..60 ms). It goes by how fast the level moves, not how loud it is: a ghost note is shaped as
+ *            the snare is, and starts a tail of its own */
 enum { FXT_EMPTY, FXT_FILTER, FXT_CRUNCH, FXT_DRIVE, FXT_PUNCH, FXT_FLANGER, FXT_RING, FXT_TREMOLO, FXT_REVERB,
-       FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP, FXT_BGATE, BRK_NFXT };
+       FXT_DELAY, FXT_EQ, FXT_TAPE, FXT_MBCOMP, FXT_CLIP, FXT_BGATE, FXT_SHAPER,
+       BRK_NFXT };
 /* FXT_TAPE remains a reserved legacy ID and is always bypassed. */
 enum { BG_LEVEL, BG_DUCK, BG_STEP, BG_SLICE, BG_TRIGS };   /* BAND GATE's trigger (x[2]) */
 enum { BG_ALL, BG_BAND, BG_BELOW, BG_ABOVE, BG_SCOPES };   /* what it gates (x[3]) */
@@ -78,6 +83,10 @@ static inline float brk_bg_key_hz(float v) { return 40.0f * brk_exp2f(v * 8.6439
 static inline float brk_bg_range_db(float v) { return -60.0f * v; }           /* 0 .. -60 */
 static inline float brk_bg_att_ms(float v) { return 0.1f * brk_exp2f(v * 8.2288f); }    /* 0.1 .. 30 */
 static inline float brk_bg_rel_ms(float v) { return 5.0f * brk_exp2f(v * 7.6439f); }    /* 5 .. 1000 */
+static inline float brk_shp_len_ms(float v) { return 2.0f * brk_exp2f(v * 4.9069f); }    /* SHAPER's length: 2 .. 60 */
+#define BRK_SHP_ATT_OCT 2.0f              /* what SHAPER does at most, in octaves of level: the front either way, */
+#define BRK_SHP_UP_OCT 2.0f              /* the tail up, */
+#define BRK_SHP_DOWN_OCT 4.0f            /* the tail down */
 #define BRK_DLY_DIVS 8u
 extern const char *const BRK_DLY_DIV_NAME[BRK_DLY_DIVS];
 #define BRK_DUB_MS_COUNT 19u
@@ -189,6 +198,8 @@ BRK_INL float brk_mb_reduce(float over, float slope, float w)
  *   CLIP     bias (lopsided: even harmonics), output (-12..0 dB)
  *   BAND GATE attack (0.1..30 ms), release (5..1000 ms), trigger (BG_*: LEVEL DUCK STEP SLICE), what it gates (ALL
  *            BAND BELOW ABOVE)
+ *   SHAPER   side-chain high-pass (off .. 300 Hz: the lows' own swing is not taken for hits), output (-12..+12 dB),
+ *            clip (OFF, SOFT: clean to -2 dB, rounded off under full scale)
  * x[4..7]: its MOD page, a modulator on one of its settings: RATE on the tempo (BRK_MOD_DIV_NAME), DEPTH (0.5 none;
  * below, the other way), SHAPE (BRK_MOD_SHAPE_NAME: ENV follows the slot's own input), TARGET (its K1, K2, K3, MIX) */
 #define BRK_FXX 8u

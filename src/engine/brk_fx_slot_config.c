@@ -39,6 +39,8 @@ BRK_COLD void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_s
             s->fx.punch.gr = 1.0f;
         if (t == FXT_BGATE)
             s->fx.bgate.gr = 1.0f;
+        if (t == FXT_SHAPER)
+            s->fx.shaper.want = s->fx.shaper.gain = 1.0f;
         if (t == FXT_REVERB && !block->reverb_taken)
             brk_fx_reverb_clear(r);                  /* a reverb put in: its tail from silence (not one that is in use) */
     }
@@ -187,6 +189,15 @@ BRK_COLD void brk_fx_slot_config_block(fx_runtime_context_t *runtime, fx_block_s
         s->fx.bgate.mb_n = 0u;
         break;
     }
+    case FXT_SHAPER:                     /* a: the front, b: the tail (-1..1), g: how fast the front is over (per
+                                          * sample); q[0] the side-chain's high-pass, q[1] the output, qi the soft clip */
+        c->a = 2.0f * p0 - 1.0f;
+        c->b = 2.0f * p1 - 1.0f;
+        c->g = 1.0f / (1.0f + 0.7f * 2.0f * c_exp2(p2 * 4.9069f) * 44.1f);
+        c->q[0] = x0 > 0.005f ? 6.2832f * 20.0f * c_exp2(x0 * 3.907f) / (float)BRK_SR : 0.0f;
+        c->q[1] = c_exp2((x1 - 0.5f) * 24.0f * 0.16610f);
+        c->qi = (uint8_t)(x2 >= 0.5f);
+        break;
     case FXT_TREMOLO: {                  /* a: the cycle's step (on the tempo), b: depth, g: pan */
         uint32_t d = (uint32_t)(p0 * (float)(BRK_TREM_DIVS - 1u) + 0.5f);
         c->a = 1.0f / (TREM_STEPS[d < BRK_TREM_DIVS ? d : 0u] * (float)BRK_SR * 60.0f / (runtime->control->bpm * 4.0f));
