@@ -50,6 +50,12 @@ BRK_INL float peak2(float a, float b)
     return a > b ? a : b;
 }
 
+/* SHAPER's followers' falls: ~5 ms, ~8 ms (a sample), ~200 ms (every 4th) */
+#define SHP_ENV 0.0045f
+#define SHP_FRONT 0.0028f
+#define SHP_TAIL 0.00045f
+#define SHP_FLOOR 0.001f
+
 /* slot k over m samples of w (left, right), from the block's sample o on; thr, vrb: their throws. The effect is looked
  * up once and has a loop of its own: EACH starts one sample's yl, yr, MIXED ends it with the slot's mix */
 #define EACH for (i = 0; i < m; i++) { float yl = w[i][0], yr = w[i][1];
@@ -319,6 +325,42 @@ BRK_INL void slot_run(fx_runtime_context_t *runtime, uint32_t k, float (*w)[2], 
         MIXED
         break;
     }
+    case FXT_SHAPER:                     /* three followers of the level (left and right together). env jumps to each peak
+                                          * and falls in ~5 ms; front climbs after it over LENGTH and falls a little
+                                          * slower: env over front is a hit's front (over 3 dB: a low note's own swing
+                                          * is less). tail falls slowly: tail over the level is what rings after. A front
+                                          * pulls the tail to itself, so every hit, a ghost too, has a tail of its own
+                                          * and is not taken for the last one's */
+        EACH
+        float pk;
+        if (c->q[0] > 0.0f) {
+            float mid = 0.5f * (yl + yr);
+            s->fx.shaper.hp += (mid - s->fx.shaper.hp) * c->q[0];
+            pk = brk_absf(mid - s->fx.shaper.hp);
+        } else
+            pk = peak2(yl, yr);
+        pk += SHP_FLOOR;                 /* (under -60 dB nothing is a hit; and no denormals) */
+        s->fx.shaper.env = pk > s->fx.shaper.env ? pk : s->fx.shaper.env + (pk - s->fx.shaper.env) * SHP_ENV;
+        s->fx.shaper.front += (s->fx.shaper.env - s->fx.shaper.front) *
+                              (s->fx.shaper.env > s->fx.shaper.front ? c->g : SHP_FRONT);
+        if (!(s->fx.shaper.n++ & 3u)) {  /* the tail and the gain, every 4th sample, in octaves */
+            float up = brk_log2f(s->fx.shaper.env) - brk_log2f(s->fx.shaper.front) - 0.5f;
+            float now = s->fx.shaper.env > s->fx.shaper.front ? s->fx.shaper.env : s->fx.shaper.front, ring;
+            s->fx.shaper.tail += (now - s->fx.shaper.tail) * (now > s->fx.shaper.tail ? 1.0f : up > 0.2f ? 0.2f : SHP_TAIL);
+            ring = brk_log2f(s->fx.shaper.tail) - brk_log2f(now) - 0.15f;
+            s->fx.shaper.rate = up > 0.0f ? 0.08f : 0.01f;   /* (0.3 ms on a front, 2 ms after it: no clicks) */
+            s->fx.shaper.want = brk_exp2f(c->a * brk_clampf(2.0f * up, 0.0f, BRK_SHP_ATT_OCT) +
+                                          c->b * brk_clampf(ring, 0.0f, c->b > 0.0f ? BRK_SHP_UP_OCT : BRK_SHP_DOWN_OCT));
+        }
+        s->fx.shaper.gain += (s->fx.shaper.want - s->fx.shaper.gain) * s->fx.shaper.rate;
+        yl *= s->fx.shaper.gain * c->q[1];
+        yr *= s->fx.shaper.gain * c->q[1];
+        if (c->qi) {
+            yl = knee(yl);
+            yr = knee(yr);
+        }
+        MIXED
+        break;
     default:                             /* (FXT_TAPE, a reserved ID: bypassed) */
         break;
     }

@@ -114,7 +114,7 @@ BRK_COLD static void fx_order(fx_runtime_context_t *runtime, fx_q_t *q, int thru
 BRK_COLD static void fx_guard(fx_runtime_context_t *runtime, fx_q_t *q)
 {
     /* an effect's cost against the others' (instructions a sample / 8, measured on the host) */
-    static const uint8_t COST[BRK_NFXT] = {0, 12, 5, 12, 7, 20, 17, 14, 48, 33, 26, 0, 35, 12, 18};
+    static const uint8_t COST[BRK_NFXT] = {0, 12, 5, 12, 7, 20, 17, 14, 48, 33, 26, 0, 35, 12, 18, 14};
     fx_slot_state_pool_t *pool = runtime->slots;
     fx_load_state_t *g = runtime->load;
     uint32_t k, i, want = 0u, off = 0u, was = g->off;

@@ -3372,6 +3372,78 @@ static void tone_in(float hz, float amp, uint32_t n)
     for (i = 0; i < n; i++)
         buf[i] = amp * sinf(6.2831853f * hz * (float)i / (float)BRK_SR);
 }
+/* SHAPER: untouched at 0 / 0; a front up and down, a tail up and down, each alone; a ghost note 100 ms after a snare and
+ * 16 dB under it gets a front of its own and isn't cut as the snare's tail; a steady low note isn't taken for hits; the
+ * soft clip holds a front under full scale */
+#define SHP_N 22016u
+static float shp_db(uint32_t from, uint32_t to)     /* what came out over what went in, dB */
+{
+    float a = 1e-9f, b = 1e-9f;
+    uint32_t i;
+    for (i = from; i < to; i++) {
+        a += buf[i] * buf[i];
+        b += bl[i] * bl[i];
+    }
+    return 10.0f * log10f(b / a);
+}
+static void shp_hits(float amp)          /* a snare at 0.1 s, a ghost at 0.2 s: noise dying away over ~25 ms */
+{
+    uint32_t i, rng = 1u;
+    for (i = 0; i < SHP_N; i++) {
+        float t = (float)i / (float)BRK_SR, e = 0.0f;
+        if (t >= 0.1f)
+            e = amp * expf(-(t - 0.1f) / 0.025f);
+        if (t >= 0.2f)
+            e += 0.158f * amp * expf(-(t - 0.2f) / 0.025f);
+        buf[i] = e * 2.0f * (brk_randf(&rng) - 0.5f);
+    }
+}
+static void test_shaper(void)
+{
+    const uint32_t sn = 4410u, gh = 8820u;
+    float worst = 0.0f, a, b, c, d;
+    brk_fxx_t x;
+    uint32_t i;
+    brk_fxx_defaults(&x, FXT_SHAPER);
+    x.x[2] = 0.0f;                       /* (no soft clip but where it is what is heard) */
+    shp_hits(0.3f);
+    fx1(FXT_SHAPER, 0.5f, 0.5f, 0.5f, 1.0f, &x, SHP_N);
+    for (i = 0; i < SHP_N; i++)
+        worst = fmaxf(worst, fabsf(bl[i] - buf[i]));
+    CHECK(worst < 1e-3f, "SHAPER at 0 / 0: the sound as it came (%.5f off at most)", worst);
+    fx1(FXT_SHAPER, 1.0f, 0.5f, 0.5f, 1.0f, &x, SHP_N);
+    a = shp_db(sn + 44u, sn + 350u);
+    b = shp_db(gh + 44u, gh + 350u);
+    c = shp_db(sn + 2200u, sn + 3500u);
+    CHECK(a > 6.0f && b > 5.0f && fabsf(c) < 1.0f, "SHAPER ATTACK +100: the snare's front %+.1f dB, the ghost's %+.1f, the tail %+.1f",
+          a, b, c);
+    fx1(FXT_SHAPER, 0.0f, 0.5f, 0.5f, 1.0f, &x, SHP_N);
+    a = shp_db(sn + 44u, sn + 350u);
+    CHECK(a < -5.0f, "SHAPER ATTACK -100: the front %+.1f dB", a);
+    fx1(FXT_SHAPER, 0.5f, 0.0f, 0.5f, 1.0f, &x, SHP_N);
+    a = shp_db(sn, sn + 350u);
+    b = shp_db(gh + 44u, gh + 350u);
+    c = shp_db(sn + 2200u, sn + 3500u);
+    CHECK(a > -1.0f && b > -2.5f && c < -8.0f, "SHAPER SUSTAIN -100: the tail %+.1f dB, the snare's front %+.1f, the ghost's %+.1f", c, a, b);
+    fx1(FXT_SHAPER, 0.5f, 1.0f, 0.5f, 1.0f, &x, SHP_N);
+    c = shp_db(sn + 2200u, sn + 3500u);
+    CHECK(c > 6.0f, "SHAPER SUSTAIN +100: the tail %+.1f dB", c);
+    fx1(FXT_SHAPER, 1.0f, 0.5f, 0.0f, 1.0f, &x, SHP_N);
+    a = shp_db(sn + 200u, sn + 900u);
+    fx1(FXT_SHAPER, 1.0f, 0.5f, 1.0f, 1.0f, &x, SHP_N);
+    d = shp_db(sn + 200u, sn + 900u);
+    CHECK(d > a + 4.0f, "SHAPER LENGTH: 5 to 20 ms in, %+.1f dB at 2 ms, %+.1f at 60 ms", a, d);
+    tone_in(80.0f, 0.3f, SHP_N);
+    fx1(FXT_SHAPER, 1.0f, 0.0f, 0.5f, 1.0f, &x, SHP_N);
+    a = shp_db(SHP_N / 2u, SHP_N);
+    CHECK(fabsf(a) < 0.5f, "SHAPER: a steady 80 Hz note left alone (%+.2f dB)", a);
+    x.x[2] = 1.0f;
+    shp_hits(0.9f);
+    fx1(FXT_SHAPER, 1.0f, 0.5f, 0.5f, 1.0f, &x, SHP_N);
+    for (worst = 0.0f, i = 0; i < SHP_N; i++)
+        worst = fmaxf(worst, fabsf(bl[i]));
+    CHECK(worst > 0.8f && worst <= 1.0f, "SHAPER CLIP SOFT: a loud front held under full scale (%.3f)", worst);
+}
 static float peak_of(const float *b, uint32_t from, uint32_t to)
 {
     float pk = 0.0f;
@@ -4977,6 +5049,7 @@ int main(int argc, char **argv)
     test_delay_slices();
     test_eq();
     test_mb_clip();
+    test_shaper();
     test_band_gate();
     test_mb_detail();
     test_fx_extras();
