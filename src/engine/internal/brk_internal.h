@@ -337,6 +337,9 @@ typedef struct {
     struct { int8_t shot; uint8_t q, note; } pending_shots[BRK_LY_SV];
     volatile uint16_t shot_queue[SQ_LEN];
     volatile uint32_t shot_queue_write, shot_queue_read;
+    volatile uint32_t timed;             /* brk_ly_hit_at_ctx: the tick << 4 | the shot, 0 none waits */
+    uint32_t timed_in;                   /* it starts this many samples into the block, 0 not in this one */
+    uint8_t timed_shot;
     float cut, loop_level, shot_level, *overlay_output, *shot_output, overlay_sample;
 } brk_layer_state_t;
 

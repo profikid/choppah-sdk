@@ -57,21 +57,51 @@ static void key_up(brk_engine_context_t *ctx, const brk_break_t *b, int32_t s, i
     }
 }
 
+/* samples from this block's start to the transport's tick at (BRK_KEY_TPS a 16th), 0 when it is behind or a bar or more
+ * ahead (stale): the rest of this step, then steps at the straight 16th the swing shares with this one (2 sl - this
+ * step's). Only while playing and begun */
+static float tick_wait(brk_engine_context_t *ctx, uint32_t at, float sl)
+{
+    float len = (float)ctx->repeat.step_length, into = len - ctx->timing.to_next, t16, left = ctx->timing.to_next / len, other;
+    int32_t d = (int32_t)(at - (ctx->event.steps_total - 1u) * BRK_KEY_TPS);   /* (ticks from the step's start) */
+    into = into < 0.0f ? 0.0f : into > len ? len : into;   /* (how far into it, in samples) */
+    t16 = (float)d / (float)BRK_KEY_TPS - into / len;
+    if (t16 <= 0.0f || d > (int32_t)(32u * BRK_KEY_TPS))
+        return 0.0f;
+    if (t16 <= left)
+        return t16 * len;
+    other = 2.0f * sl - len;
+    return ctx->timing.to_next + (t16 - left) * (other > 0.0f ? other : sl);
+}
+/* the timed shot (brk_ly_hit_at_ctx): in the block it falls in, on its own sample there */
+static void timed_shot(brk_engine_context_t *ctx, int playing, float sl, uint32_t n)
+{
+    uint32_t w = ctx->layer.timed;
+    float wait;
+    ctx->layer.timed_in = 0u;
+    if (!w)
+        return;
+    if (!playing || !ctx->event.steps_total || !ctx->repeat.step_length) {
+        ctx->layer.timed = 0u;
+        return;
+    }
+    wait = tick_wait(ctx, w >> 4, sl);
+    if (wait < (float)n) {
+        ctx->layer.timed_in = (uint32_t)wait + 1u;
+        ctx->layer.timed_shot = (uint8_t)(w & 15u);
+        ctx->layer.timed = 0u;
+    }
+}
+
 /* the timed keys (brk_key_at_ctx): each in the block it falls in, a down on its own sample there, never snapped.
  * Behind a flush, stopped or not begun: the ups applied, the downs dropped. One a bar or more ahead is stale too. */
 static void timed_keys(brk_engine_context_t *ctx, const brk_break_t *b, int playing, float sl, uint32_t n)
 {
-    uint32_t r = ctx->event.timed_read, w = ctx->event.timed_write, f = r, j, base = 0u;
-    float len = (float)ctx->repeat.step_length, into = 0.0f;
+    uint32_t r = ctx->event.timed_read, w = ctx->event.timed_write, f = r, j;
     int begun = playing && ctx->event.steps_total && ctx->repeat.step_length;
     for (j = r; j != w; j++)             /* (the last flush: what is before it no longer comes) */
         if (ctx->event.timed[j % TQLEN].slice < 0)
             f = j + 1u;
-    if (begun) {
-        into = len - ctx->timing.to_next;  /* (the step's start in whole ticks, how far into it in samples) */
-        into = into < 0.0f ? 0.0f : into > len ? len : into;
-        base = (ctx->event.steps_total - 1u) * BRK_KEY_TPS;
-    }
     for (; r != w; r++) {
         tkev_t e = ctx->event.timed[r % TQLEN];
         float wait = 0.0f;
@@ -80,21 +110,9 @@ static void timed_keys(brk_engine_context_t *ctx, const brk_break_t *b, int play
         if ((uint32_t)e.slice >= b->nslices || e.slice >= 32)
             continue;
         if (begun && r >= f) {
-            int32_t d = (int32_t)(e.at - base);   /* (ticks from the step's start) */
-            float t16 = (float)d / (float)BRK_KEY_TPS - into / len, left = ctx->timing.to_next / len;
-            if (d > (int32_t)(32u * BRK_KEY_TPS))
-                t16 = 0.0f;              /* (stale) */
-            if (t16 > 0.0f) {            /* samples to it: the rest of this step, then steps at the straight 16th
-                                          * the swing shares with this one (2 sl - this step's) */
-                if (t16 <= left)
-                    wait = t16 * len;
-                else {
-                    float other = 2.0f * sl - len;
-                    wait = ctx->timing.to_next + (t16 - left) * (other > 0.0f ? other : sl);
-                }
-                if (wait >= (float)n)
-                    break;               /* a later block's (they come in order) */
-            }
+            wait = tick_wait(ctx, e.at, sl);
+            if (wait >= (float)n)
+                break;                   /* a later block's (they come in order) */
         } else if (e.down)
             continue;                    /* (flushed, stopped: the down never comes) */
         if (e.down) {
@@ -216,6 +234,7 @@ void brk_render_context(brk_engine_context_t *ctx, float *out, uint32_t n)
             key_up(ctx, b, e.slice, playing, sl);
     }
     timed_keys(ctx, b, playing, sl, n);
+    timed_shot(ctx, playing, sl, n);
     if (pads != ctx->scheduler.pads_now)
         brk_pad_state_changed(ctx, b, pads, sl);
     brk_stretch_block(ctx, n, sl);

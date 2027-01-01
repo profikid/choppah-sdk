@@ -37,6 +37,9 @@ void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg);
 void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release);
 void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down);
 void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down);
+/* A shot's down at its own time while playing, whatever its quantise: at as brk_key_at_ctx takes it. One waits at a time:
+ * another takes its place, i >= BRK_LY_SHOTS takes it back. Its up is brk_ly_hit_ctx's. Stopped, it is dropped. */
+void brk_ly_hit_at_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t at);
 void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots);
 void brk_ly_gain_ctx(brk_engine_context_t *ctx, float loops, float shots);
 void brk_ly_stop_ctx(brk_engine_context_t *ctx);

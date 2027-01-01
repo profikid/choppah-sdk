@@ -4123,6 +4123,37 @@ static void test_layer(void)
     CHECK((ls.shots & 3u) == 2u, "a choke cuts the other within 5 ms (%04x)", (unsigned)ls.shots);
     for (i = 0; i < 20u; i++)
         ov_render(out, ovo, BLOCK);
+    {   /* a shot at its own tick (brk_ly_hit_at_ctx): a quarter of a 16th before a step, on it, after it; and taken back */
+        brk_status_t bs;
+        float st16 = (float)BRK_SR * 15.0f / BPM;
+        int k;
+        for (k = -1; k <= 1; k++) {
+            uint32_t want, got = 0u;
+            ov_render(out, ovo, 30000u);
+            brk_status(&bs);
+            want = (uint32_t)((float)bs.to_next + st16 * (1.0f + 0.25f * (float)k));
+            brk_ly_status(&ls);
+            t = ls.starts;
+            brk_ly_hit_at_ctx(test_engine, 0u, (uint32_t)((int32_t)((bs.steps + 1u) * BRK_KEY_TPS) + k * 30));
+            for (i = 0; i < 20000u && !got; i += 8u) {
+                ov_render(out, ovo, 8u);
+                brk_ly_status(&ls);
+                if (ls.starts != t)
+                    got = i + 8u;
+            }
+            CHECK(got && fabsf((float)got - (float)want) < 20.0f, "a shot %+d/4 of a 16th off its step: %u samples on, due at %u", k, got, want);
+        }
+        ov_render(out, ovo, 30000u);
+        brk_ly_status(&ls);
+        t = ls.starts;
+        brk_status(&bs);
+        brk_ly_hit_at_ctx(test_engine, 0u, (bs.steps + 1u) * BRK_KEY_TPS);
+        ov_render(out, ovo, 64u);
+        brk_ly_hit_at_ctx(test_engine, BRK_LY_SHOTS, 0u);
+        ov_render(out, ovo, 30000u);
+        brk_ly_status(&ls);
+        CHECK(ls.starts == t, "a shot taken back before its tick never sounds");
+    }
     /* a CUT shot: the break silent under it, back after */
     brk_ly_shot_cfg(0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 1u));
     {

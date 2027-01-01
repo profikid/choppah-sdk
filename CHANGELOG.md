@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `brk_ly_hit_at_ctx`: a one-shot at its own tick, on its sample, as `brk_key_at_ctx` does for a slice; it can be taken back before it sounds.
 - Add SHAPER (`FXT_SHAPER`, 15, appended to the library): a transient shaper made for breaks. Attack and sustain either way, the front's length; on its MORE page a side-chain high-pass, an output and a soft clip. Asked for by the maintainer on 31 December 2026. The FX context does not grow; `BRK_NFXT` is 16, so a table by effect needs its row.
 - The gate goes down to silence: `brk_gate_ctx` takes 0..1 (it stopped at 0.05). At 0 the break counts on without a sound and what is played over it is heard whole: a key let go ends with its window (the silent loop neither cuts it nor carries it on), a role hit ends with its slice, a roll sounds from its first hit, SCRATCH plays the record. Above 0 nothing changes. Same signature, no context change. Asked for by the maintainer on 31 December 2026 for the FM-1's GATE knob.
 - Fix an outside clock followed (`brk_sync_ctx`): the clock's ticks are measured on the straight grid of a swung pair, so SWING is kept (at 75 % it was pulled to 72 and the beats came 30 ms early); far off, the jump lands on the clock's 16th with what is left of it, not a 16th ahead. Same signature, no context change. Asked for by the maintainer on 30 December 2026.
