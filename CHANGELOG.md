@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `brk_ly_hit_vel_ctx`, `brk_ly_note_vel_ctx` and `brk_role_hit_vel_ctx`: a one-shot, a chromatic note and a Slice Map hit at a velocity, 1..16, its level the square as `brk_key_vel_ctx`'s. The calls without one play full, sample for sample as before. Add `bass_set_bend`: a pitch wheel for the bass, up to an octave either way. For the FM-1's MIDI in (M-014, M-016). The engine context grows by a few bytes, the bass's by 4; the caller's storage must follow `brk_engine_context_size` and `bass_context_size`.
 - Add `brk_ly_hit_at_ctx`: a one-shot at its own tick, on its sample, as `brk_key_at_ctx` does for a slice; it can be taken back before it sounds.
 - Add SHAPER (`FXT_SHAPER`, 15, appended to the library): a transient shaper made for breaks. Attack and sustain either way, the front's length; on its MORE page a side-chain high-pass, an output and a soft clip. Asked for by the maintainer on 31 December 2026. The FX context does not grow; `BRK_NFXT` is 16, so a table by effect needs its row.
 - The gate goes down to silence: `brk_gate_ctx` takes 0..1 (it stopped at 0.05). At 0 the break counts on without a sound and what is played over it is heard whole: a key let go ends with its window (the silent loop neither cuts it nor carries it on), a role hit ends with its slice, a roll sounds from its first hit, SCRATCH plays the record. Above 0 nothing changes. Same signature, no context change. Asked for by the maintainer on 31 December 2026 for the FM-1's GATE knob.

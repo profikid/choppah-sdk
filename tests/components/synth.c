@@ -144,6 +144,23 @@ static int mod_tests(void)
     bass_set_lfo_phase(c, 0.25f);   /* its high half: full */
     bass_render(c, block, 256u);
     if (!(block_rms(block + 32, 128u) > 0.05f)) return 9;
+    {   /* the pitch wheel: an octave up, zero crossings twice as many; NaN and 0 back on the note */
+        static const float AT[4] = {0.0f, 12.0f, -12.0f, NAN};
+        int n[4], k, j;
+        size_t i;
+        mod.lfo_depth = 0.0f;
+        bass_set_mod(c, &mod);
+        for (k = 0; k < 4; k++) {
+            bass_set_bend(c, AT[k]);
+            bass_note_on(c, 48u, 120u);
+            for (n[k] = 0, j = 0; j < 40; j++) {
+                bass_render(c, block, FRAMES);
+                for (i = 1; i < FRAMES; i++)
+                    n[k] += block[i - 1] < 0.0f && block[i] >= 0.0f;
+            }
+        }
+        if (n[0] < 40 || abs(n[1] - 2 * n[0]) > 4 || abs(2 * n[2] - n[0]) > 4 || abs(n[3] - n[0]) > 2) return 20;
+    }
     /* NaN and out of range clamp */
     mod.attack = -1.0f;
     mod.lfo_hz = 1000.0f;

@@ -3808,6 +3808,13 @@ static void test_roles(void)
     role_run(BLOCK * 8u, 0, &pl);
     brk_status(&st);
     CHECK(pl > 0.1f && st.slice == 4, "role hit: the SNARE slice at once (%.3f, slice %d)", pl, st.slice + 1);
+    {
+        float soft = 0.0f;
+        role_run(BLOCK * 200u, 0, 0);
+        brk_role_hit_vel_ctx(test_engine, ROLE_SNARE, 8u);
+        role_run(BLOCK * 8u, 0, &soft);
+        CHECK(fabsf(soft - pl * 0.25f) < pl * 0.02f, "a role hit at velocity 8 is a quarter (%.3f of %.3f)", soft, pl);
+    }
 }
 
 /* the overlay effects (ARP): nothing on passes the sound through as it is; each one changes it and stays bounded;
@@ -4153,6 +4160,33 @@ static void test_layer(void)
         ov_render(out, ovo, 30000u);
         brk_ly_status(&ls);
         CHECK(ls.starts == t, "a shot taken back before its tick never sounds");
+    }
+    {   /* a shot's velocity: 16 is the plain hit sample for sample, 8 a quarter of it; waiting for its QUANT too */
+        static float full[2048], v16[2048], v8[2048];
+        static float zz[2048];
+        float worst = 0.0f, off = 0.0f, pk = 0.0f;
+        brk_play(0);
+        for (i = 0; i < 40u; i++)
+            ov_render(out, ovo, BLOCK);
+        brk_ly_shot_cfg(0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 0u));
+        for (t = 0; t < 3u; t++) {
+            float *to = t == 0u ? full : t == 1u ? v16 : v8;
+            if (t == 0u)
+                brk_ly_hit(0u, 1);
+            else
+                brk_ly_hit_vel_ctx(test_engine, 0u, 1, t == 1u ? 16u : 8u);
+            ov_render(zz, to, 2048u);
+            for (i = 0; i < 200u; i++)
+                ov_render(out, ovo, BLOCK);
+        }
+        for (i = 0; i < 2048u; i++) {
+            worst = fmaxf(worst, fabsf(full[i] - v16[i]));
+            off = fmaxf(off, fabsf(full[i] * 0.25f - v8[i]));
+            pk = fmaxf(pk, fabsf(full[i]));
+        }
+        CHECK(pk > 0.01f && worst == 0.0f && off < 1e-4f, "a shot at velocity 16 is the plain hit, at 8 a quarter (%g, %g, %g)", (double)pk, (double)worst, (double)off);
+        brk_play(1);
+        ov_render(out, ovo, BLOCK);
     }
     /* a CUT shot: the break silent under it, back after */
     brk_ly_shot_cfg(0u, BRK_LY_SCFG(100u, 0, 0u, SHM_ONE, 0u, SHQ_NOW, 1u));

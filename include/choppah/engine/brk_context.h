@@ -37,6 +37,10 @@ void brk_ly_shot_cfg_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t cfg);
 void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chromatic, uint8_t root, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release);
 void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down);
 void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down);
+/* The same two at a velocity, 1..16 (16 full, what the calls above play; its level is the square, as brk_key_vel_ctx's:
+ * 8 is -12 dB). An up ignores it. */
+void brk_ly_note_vel_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down, uint32_t vel);
+void brk_ly_hit_vel_ctx(brk_engine_context_t *ctx, uint32_t i, int down, uint32_t vel);
 /* A shot's down at its own time while playing, whatever its quantise: at as brk_key_at_ctx takes it. One waits at a time:
  * another takes its place, i >= BRK_LY_SHOTS takes it back. Its up is brk_ly_hit_ctx's. Stopped, it is dropped. */
 void brk_ly_hit_at_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t at);
@@ -138,6 +142,7 @@ uint32_t brk_role_events_ctx(brk_engine_context_t *ctx, uint16_t *off, uint8_t *
 void brk_roles_ctx(brk_engine_context_t *ctx, const uint8_t *roles, uint32_t n);
 void brk_drum_lanes_ctx(brk_engine_context_t *ctx, uint16_t kick, uint16_t snare, uint16_t hat);
 void brk_role_hit_ctx(brk_engine_context_t *ctx, uint32_t role);
+void brk_role_hit_vel_ctx(brk_engine_context_t *ctx, uint32_t role, uint32_t vel);   /* at a velocity, 1..16 (16 full) */
 void brk_sync_ctx(brk_engine_context_t *ctx, uint32_t n24, float age);
 uint32_t brk_step_len_samples_ctx(brk_engine_context_t *ctx);
 

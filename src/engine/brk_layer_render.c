@@ -138,7 +138,7 @@ static void ly_bar(brk_engine_context_t *ctx, uint32_t i, uint32_t bar_n)
         ctx->layer.loops[i].rest = p - (float)ctx->layer.loops[i].at;
     }
 }
-static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note)
+static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note, uint32_t vel)
 {
     uint32_t c = ctx->layer.shot_config[s], nv = ctx->layer.voice_config >> 4, v, best = 0u, ch = c >> 20 & 7u;
     ly_shot_t *o;
@@ -171,6 +171,7 @@ static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t 
     o->shot = (int8_t)s;
     o->pos = 0.0f;
     o->amp = 0.0f;
+    o->gain = (float)(vel * vel) * (1.0f / 256.0f);
     o->chromatic = ctx->layer.instruments[s].chromatic ? 1u : 0u;
     o->root = ctx->layer.instruments[s].root & 127u;
     o->note = (uint8_t)(note & 127u);
@@ -307,11 +308,11 @@ static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t 
             ctx->layer.loops[ctx->layer.loop_voice_map[old]].on = 0u;   /* (it fades, then its voice is this one's) */
     }
     while (ctx->layer.shot_queue_read != ctx->layer.shot_queue_write) {               /* the shots' keys */
-        uint32_t e = ctx->layer.shot_queue[ctx->layer.shot_queue_read % SQ_LEN], s = e & 15u, note = e >> 5 & 127u, q = ctx->layer.shot_config[s] >> 23 & 3u, md = ctx->layer.shot_config[s] >> 18 & 3u;
+        uint32_t e = ctx->layer.shot_queue[ctx->layer.shot_queue_read % SQ_LEN], s = e & 15u, note = e >> 5 & 127u, vel = 16u - (e >> 12), q = ctx->layer.shot_config[s] >> 23 & 3u, md = ctx->layer.shot_config[s] >> 18 & 3u;
         ctx->layer.shot_queue_read++;
         if (e & 16u) {
             if (!playing || q == SHQ_NOW)
-                ly_start_shot(ctx, s, note);
+                ly_start_shot(ctx, s, note, vel);
             else {
                 for (v = 0; v < BRK_LY_SV; v++)
                     if (ctx->layer.pending_shots[v].shot < 0 || (ctx->layer.pending_shots[v].shot == (int8_t)s && ctx->layer.pending_shots[v].note == (uint8_t)note))
@@ -320,6 +321,7 @@ static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t 
                     ctx->layer.pending_shots[v].shot = (int8_t)s;
                     ctx->layer.pending_shots[v].q = (uint8_t)q;
                     ctx->layer.pending_shots[v].note = (uint8_t)note;
+                    ctx->layer.pending_shots[v].vel = (uint8_t)vel;
                 }
             }
         } else {
@@ -379,12 +381,12 @@ void brk_layer_step(brk_engine_context_t *ctx, uint32_t st)
     }
     for (i = 0; i < BRK_LY_SV; i++)
         if (ctx->layer.pending_shots[i].shot >= 0 && (ctx->layer.pending_shots[i].q == SHQ_16 || !(st & 3u))) {
-            ly_start_shot(ctx, (uint32_t)ctx->layer.pending_shots[i].shot, ctx->layer.pending_shots[i].note);
+            ly_start_shot(ctx, (uint32_t)ctx->layer.pending_shots[i].shot, ctx->layer.pending_shots[i].note, ctx->layer.pending_shots[i].vel);
             ctx->layer.pending_shots[i].shot = -1;
         }
     if (e > BRK_EV_SHOT0 && e <= BRK_EV_SHOT0 + BRK_LY_SHOTS) {   /* the pattern's shot: at once (the ctx->scheduler.step is its
                                           * point), let go at the next ctx->scheduler.step */
-        ly_shot_t *o = ly_start_shot(ctx, e - BRK_EV_SHOT0 - 1u, ctx->layer.instruments[e - BRK_EV_SHOT0 - 1u].root);
+        ly_shot_t *o = ly_start_shot(ctx, e - BRK_EV_SHOT0 - 1u, ctx->layer.instruments[e - BRK_EV_SHOT0 - 1u].root, 16u);
         if (o)
             o->held = 2u;
     }
@@ -396,7 +398,7 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
     ly_stretch_t *str = ctx->layer.stretch;
     int slow = str && ctx->slow.held;    /* STRETCH, held or on its way back */
     if (ctx->layer.timed_in && !--ctx->layer.timed_in)
-        ly_start_shot(ctx, ctx->layer.timed_shot, ctx->layer.instruments[ctx->layer.timed_shot].root);
+        ly_start_shot(ctx, ctx->layer.timed_shot, ctx->layer.instruments[ctx->layer.timed_shot].root, 16u);
     for (i = 0; i < BRK_LY_LOOPS; i++) {
         ly_loop_t *l = &ctx->layer.loops[i];
         const uint8_t *d = ctx->layer.source[i].d;
@@ -528,7 +530,7 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
                 (void)ly_at(&o->dec, d, len, (uint32_t)o->pos, 0);
         } else
             x = ly_read(&o->dec, d, len, 0u, o->pos, 0);
-        ys += x * o->amp * o->env * (float)(c & 127u) * 0.01f;
+        ys += x * o->amp * o->gain * o->env * (float)(c & 127u) * 0.01f;
         if (!o->chromatic && tick) o->env *= o->dk;
         o->pos += inc * pace;
         if (o->pos >= (float)len) {
@@ -581,5 +583,5 @@ void brk_layer_status(brk_engine_context_t *ctx)
 
 int brk_layer_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t note)
 {
-    return ly_start_shot(ctx, s, note) != 0;
+    return ly_start_shot(ctx, s, note, 16u) != 0;
 }
