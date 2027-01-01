@@ -197,7 +197,7 @@ static ly_shot_t *ly_start_shot(brk_engine_context_t *ctx, uint32_t s, uint32_t 
 {
     uint32_t i, v, nlv = ctx->layer.voice_config & 15u, nsv = ctx->layer.voice_config >> 4;
     if (ctx->layer.stop) {                      /* flash write requested: stop new triggers, then let the render fade */
-        ctx->layer.stop = 0u;
+        ctx->layer.stop = ctx->layer.timed = 0u;
         ctx->layer.shot_queue_read = ctx->layer.shot_queue_write;
         for (i = 0; i < BRK_LY_LOOPS; i++) {
             ctx->layer.loops[i].on = ctx->layer.loops[i].pon = ctx->layer.loops[i].pend = 0u;
@@ -395,6 +395,8 @@ float brk_layer_sample(brk_engine_context_t *ctx, int playing, float sl, float h
     uint32_t i, v, nsv = ctx->layer.voice_config >> 4;
     ly_stretch_t *str = ctx->layer.stretch;
     int slow = str && ctx->slow.held;    /* STRETCH, held or on its way back */
+    if (ctx->layer.timed_in && !--ctx->layer.timed_in)
+        ly_start_shot(ctx, ctx->layer.timed_shot, ctx->layer.instruments[ctx->layer.timed_shot].root);
     for (i = 0; i < BRK_LY_LOOPS; i++) {
         ly_loop_t *l = &ctx->layer.loops[i];
         const uint8_t *d = ctx->layer.source[i].d;

@@ -110,6 +110,7 @@ static void brk_init_ctx(brk_engine_context_t *ctx)
     for (j = 0; j < BRK_LY_SHOTS; j++)
         ctx->layer.shot_sources[j].d = 0;
     ctx->layer.shot_queue_read = ctx->layer.shot_queue_write;
+    ctx->layer.timed = ctx->layer.timed_in = 0u;
     ctx->layer.cut = 1.0f;
     ctx->voice.voices[0].active = ctx->voice.voices[1].active = ctx->voice.layer_voices[0].active = ctx->voice.layer_voices[1].active = 0u;
     ctx->voice.voices[0].loop = ctx->voice.voices[1].loop = ctx->voice.layer_voices[0].loop = ctx->voice.layer_voices[1].loop = 0u;

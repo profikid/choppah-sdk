@@ -66,6 +66,7 @@ void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) {
     ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(ctx->layer.instruments[i].root & 127u) << 5));
     ctx->layer.shot_queue_write++;
 }
+void brk_ly_hit_at_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t at) { ctx->layer.timed = i < BRK_LY_SHOTS ? (at ? at : 1u) << 4 | i : 0u; }
 void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots) {
     loops = loops < 1u ? 1u : loops > BRK_LY_LV ? BRK_LY_LV : loops;
     shots = shots < 1u ? 1u : shots > BRK_LY_SV ? BRK_LY_SV : shots;
