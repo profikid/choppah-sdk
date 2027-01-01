@@ -176,11 +176,13 @@ BRK_COLD void brk_roles_ctx(brk_engine_context_t *ctx, const uint8_t *roles, uin
     ctx->role.drum_lanes[0] = kick;
     ctx->role.drum_lanes[1] = snare;
     ctx->role.drum_lanes[2] = hat;
-}BRK_COLD void brk_role_hit_ctx(brk_engine_context_t *ctx, uint32_t role)
+}BRK_COLD void brk_role_hit_vel_ctx(brk_engine_context_t *ctx, uint32_t role, uint32_t vel)
 {
-    if (role < N_ROLES)
+    if (role < N_ROLES) {
+        ctx->role.hit_vel[role] = (uint8_t)(vel < 1u ? 1u : vel > 16u ? 16u : vel);
         ctx->role.hit_requests[role]++;
-}uint32_t brk_renders_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.render_count; }uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max)
+    }
+}BRK_COLD void brk_role_hit_ctx(brk_engine_context_t *ctx, uint32_t role) { brk_role_hit_vel_ctx(ctx, role, 16u); }uint32_t brk_renders_ctx(brk_engine_context_t *ctx) { return ctx->lifecycle.render_count; }uint32_t brk_clock_ticks_ctx(brk_engine_context_t *ctx, uint16_t *off, uint32_t max)
 {
     uint32_t i, n = ctx->event.clock_count < max ? ctx->event.clock_count : max;
     for (i = 0; i < n; i++)

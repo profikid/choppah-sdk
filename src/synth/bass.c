@@ -31,6 +31,7 @@ struct bass_context {
     float lfo_phase;
     float lfo_value;          /* -1..1 */
     float lfo_pitch;          /* the frequency's factor from the LFO */
+    float bend;               /* and from the pitch wheel (bass_set_bend) */
     float lfo_amp;            /* the level's */
     uint32_t lfo_seed;
     uint8_t lfo_count;
@@ -177,6 +178,7 @@ bass_context_t *bass_context_init(void *memory, size_t bytes)
     params_default(&ctx->params, ctx->engine);
     ctx->live = ctx->params;
     ctx->lfo_pitch = 1.0f;
+    ctx->bend = 1.0f;
     ctx->lfo_amp = 1.0f;
     ctx->lfo_seed = 0x2545F491u;
     return ctx;
@@ -258,6 +260,16 @@ void bass_set_lfo_phase(bass_context_t *ctx, float phase)
         ctx->lfo_seed = ctx->lfo_seed * 1664525u + 1013904223u;   /* (it went round: a new random value) */
     ctx->lfo_phase = phase;
     ctx->lfo_count = 0u;
+}
+
+void bass_set_bend(bass_context_t *ctx, float semitones)
+{
+    float half;
+    if (!ctx || ctx->magic != BASS_MAGIC) return;
+    if (!(semitones == semitones)) semitones = 0.0f;
+    semitones = semitones < -12.0f ? -12.0f : semitones > 12.0f ? 12.0f : semitones;
+    half = exp2_small(semitones * (1.0f / 24.0f));   /* (half an octave at most: the series' range) */
+    ctx->bend = half * half;
 }
 
 void bass_get_params(const bass_context_t *ctx, bass_params_t *params)
@@ -363,7 +375,7 @@ static float fold_sample(float x, float amount)
 static float render_voice(bass_context_t *ctx, float env)
 {
     const bass_params_t *p = &ctx->live;
-    float hz = ctx->current_hz * ctx->lfo_pitch;
+    float hz = ctx->current_hz * ctx->lfo_pitch * ctx->bend;
     float increment;
     float increment2;
     float sample = 0.0f;

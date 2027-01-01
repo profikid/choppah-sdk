@@ -55,17 +55,18 @@ void brk_ly_shot_instrument_ctx(brk_engine_context_t *ctx, uint32_t i, int chrom
     ctx->layer.instruments[i].attack = attack & 127u; ctx->layer.instruments[i].decay = decay & 127u;
     ctx->layer.instruments[i].sustain = sustain & 127u; ctx->layer.instruments[i].release = release & 127u;
 }
-void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down) {
-    if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN) return;
-    ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(note & 127u) << 5));
-    ctx->layer.shot_queue_write++;
-}
-void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) {
+/* a queued key: the shot (bits 0-3), down (4), the note (5-11), 16 - velocity (12-15: 0 full) */
+static void shot_key(brk_engine_context_t *ctx, uint32_t i, uint32_t note, int down, uint32_t vel) {
     if (i >= BRK_LY_SHOTS || ctx->layer.shot_queue_write - ctx->layer.shot_queue_read >= SQ_LEN)
         return;
-    ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | ((uint16_t)(ctx->layer.instruments[i].root & 127u) << 5));
+    vel = vel < 1u ? 1u : vel > 16u ? 16u : vel;
+    ctx->layer.shot_queue[ctx->layer.shot_queue_write % SQ_LEN] = (uint16_t)(i | (down ? 16u : 0u) | (note & 127u) << 5 | (16u - vel) << 12);
     ctx->layer.shot_queue_write++;
 }
+void brk_ly_note_vel_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down, uint32_t vel) { shot_key(ctx, i, note, down, vel); }
+void brk_ly_note_ctx(brk_engine_context_t *ctx, uint32_t i, uint8_t note, int down) { shot_key(ctx, i, note, down, 16u); }
+void brk_ly_hit_vel_ctx(brk_engine_context_t *ctx, uint32_t i, int down, uint32_t vel) { if (i < BRK_LY_SHOTS) shot_key(ctx, i, ctx->layer.instruments[i].root, down, vel); }
+void brk_ly_hit_ctx(brk_engine_context_t *ctx, uint32_t i, int down) { brk_ly_hit_vel_ctx(ctx, i, down, 16u); }
 void brk_ly_hit_at_ctx(brk_engine_context_t *ctx, uint32_t i, uint32_t at) { ctx->layer.timed = i < BRK_LY_SHOTS ? (at ? at : 1u) << 4 | i : 0u; }
 void brk_ly_voices_ctx(brk_engine_context_t *ctx, uint32_t loops, uint32_t shots) {
     loops = loops < 1u ? 1u : loops > BRK_LY_LV ? BRK_LY_LV : loops;

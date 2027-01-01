@@ -41,7 +41,8 @@ static int32_t role_first(brk_engine_context_t *ctx, const brk_break_t *b, uint3
 }
 void brk_pad_role_hit(brk_engine_context_t *ctx, const brk_break_t *b, uint32_t role)
 {
-    brk_pad_chop_hit(ctx, b, role_first(ctx, b, role), 1.0f, 0, 100u, 0.0f);
+    uint32_t vel = ctx->role.hit_vel[role];
+    brk_pad_chop_hit(ctx, b, role_first(ctx, b, role), (float)(vel * vel) * (1.0f / 256.0f), 0, 100u, 0.0f);
 }
 /* the pattern's drum lanes at this default_context.scheduler.step (bit at, the default_context.scheduler.bar's 16th): the slice they put in the loop's place, -1 none.
  * One voice, so one wins: the snare, then the kick, then the hat */

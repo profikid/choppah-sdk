@@ -91,6 +91,9 @@ void bass_get_mod(const bass_context_t *context, bass_mod_t *mod);
 /* Puts the LFO at phase 0..1 now (a caller locks it to its bar: call it before each render with the transport's phase;
  * between calls it runs on at lfo_hz). */
 void bass_set_lfo_phase(bass_context_t *context, float phase);
+/* A pitch wheel: the voice this many semitones off its note, -12..12 (NaN reads as 0), at once and on any engine, what
+ * sounds and what comes. Kept by bass_context_reset() and bass_set_engine(); 0 until it is called. */
+void bass_set_bend(bass_context_t *context, float semitones);
 
 /* MIDI note 0..127; velocity 0 is treated as note-off. One monophonic voice per context. */
 void bass_note_on(bass_context_t *context, uint8_t midi_note, uint8_t velocity);

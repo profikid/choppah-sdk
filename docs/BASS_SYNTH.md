@@ -68,6 +68,9 @@ is the pitch fall's time (`decay` set it before) and its `accent` the attack's o
 16 samples (its value held between), so it costs little; `bass_context_reset()` and `bass_set_engine()` keep the
 modulation.
 
+`bass_set_bend()` is a pitch wheel: the voice up to 12 semitones off its note, at once, on any engine, with the LFO's
+PITCH and the glide on top. It is the caller's to put back to 0.
+
 ## Example
 
 ```c

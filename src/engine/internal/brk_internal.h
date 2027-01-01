@@ -296,6 +296,7 @@ typedef struct { uint8_t chromatic, root, attack, decay, sustain, release; } ly_
 
 typedef struct {
     float pos, inc, amp, env, dk, env_a, env_d, env_r;
+    float gain;                          /* its velocity, squared */
     uint32_t age;
     int8_t shot;                         /* -1: free */
     uint8_t held, rel, cut, chromatic, env_stage, root, note, sustain;
@@ -334,7 +335,7 @@ typedef struct {
     struct { const uint8_t *d; uint32_t len, rate, bpm_x100; } shot_sources[BRK_LY_SHOTS];
     ly_shot_t shots[BRK_LY_SV];
     volatile ly_sinst_t instruments[BRK_LY_SHOTS];
-    struct { int8_t shot; uint8_t q, note; } pending_shots[BRK_LY_SV];
+    struct { int8_t shot; uint8_t q, note, vel; } pending_shots[BRK_LY_SV];
     volatile uint16_t shot_queue[SQ_LEN];
     volatile uint32_t shot_queue_write, shot_queue_read;
     volatile uint32_t timed;             /* brk_ly_hit_at_ctx: the tick << 4 | the shot, 0 none waits */
@@ -370,6 +371,7 @@ typedef struct {
     volatile uint16_t drum_lanes[3];     /* kick, snare, hat */
     volatile uint32_t hit_requests[N_ROLES];
     uint32_t hit_seen[N_ROLES];
+    volatile uint8_t hit_vel[N_ROLES];   /* the last hit's velocity, 1..16 */
     uint8_t miss;                        /* bit r: role r found no slice (a drum lane or a role hit silent) */
 } brk_role_state_t;
 
